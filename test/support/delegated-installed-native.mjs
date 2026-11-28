@@ -1,5 +1,7 @@
 // A delegated check in a checkout that has its own installed dependencies (SD-297), with the production hook and the
-// real system sandbox. Only CodeBook's queue and report address are stand-ins. Nothing here reaches a network: the
+// real system sandbox. Only CodeBook's queue and report address are stand-ins (and the sandbox itself where a second
+// one cannot be applied: then its profile is read and the operating system's part is left out, which a NOTE line says).
+// Nothing here reaches a network: the
 // fixture's node_modules is written by hand in the shape npm leaves, and there is no npm cache at all, so a passing
 // import can only have come from the checkout's own node_modules.
 import assert from 'node:assert/strict'
@@ -10,7 +12,7 @@ import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { loadHook } from './native-hooks.mjs'
+import { loadHook, readableIn, systemSandbox } from './native-hooks.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temp = await realpath(await mkdtemp(join(tmpdir(), 'codebook-delegated-installed-')))
@@ -30,6 +32,9 @@ const sys = async (argv, cwd, timeout = 310000) => {
 }
 try {
   const { runProof } = await loadHook(root, temp, 'proof')
+  // Where a second sandbox cannot be applied (inside a proof's own box), what the hook asks of the sandbox is read from
+  // its profile and the operating system's part is not observed: see systemSandbox.
+  const sandbox = await systemSandbox(sys)
   const repo = join(temp, 'fixture')
   const modules = join(repo, 'node_modules')
   const record = join(modules, '.package-lock.json')
@@ -63,6 +68,20 @@ try {
   await writeFile(
     join(repo, 'test', 'unit.mjs'),
     "import assert from 'node:assert/strict'\nimport value from 'unit-dep'\nassert.equal(value, 42)\nconsole.log('PASS lockfile dependency loaded')\n"
+  )
+  await writeFile(
+    join(repo, 'test', 'staged.mjs'),
+    `import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import value from 'unit-dep'
+// The command runs in a copy of the commit: what Git ignores was never copied there, and the dependency is.
+assert.notEqual(fs.realpathSync(process.cwd()), ${JSON.stringify(repo)})
+assert.equal(fs.existsSync('log'), false)
+assert.equal(fs.existsSync('local.sqlite3'), false)
+assert.equal(fs.existsSync('test/staged.mjs'), true)
+assert.equal(value, 42)
+console.log('PASS ignored folders are not in the source')
+`
   )
   await writeFile(
     join(repo, 'test', 'hidden.mjs'),
@@ -161,7 +180,7 @@ console.log('PASS box hides home and outside hosts')
     cwd: async () => repo,
     process: {
       run: async (argv, opt) => {
-        const res = await sys(argv, opt?.cwd || repo, opt?.timeoutMs)
+        const res = await sandbox.run(argv, opt?.cwd || repo, opt?.timeoutMs)
         if (res.exitCode && argv.includes('-I')) console.error('Native preparer:', res.stderr.slice(-900))
         return res
       }
@@ -199,6 +218,7 @@ console.log('PASS box hides home and outside hosts')
     line = command
     reports = []
     calls = []
+    sandbox.profiles.length = 0
     const result = await runProof($, { proof: 123, known: [{ repository: target.repository, checkoutPath: repo }], hint: { worktree: repo, branch: 'main' } })
     assert.equal(result.isRun, true, JSON.stringify(result))
     assert.equal(reports.length, 1, JSON.stringify(result))
@@ -206,8 +226,11 @@ console.log('PASS box hides home and outside hosts')
     assert.equal(calls.some((one) => one.dependency_wait), false)
     assert.equal(reports[0].sandbox, process.platform === 'darwin' ? 'seatbelt' : 'bubblewrap')
     assert.equal(reports[0].network, 'loopback')
-    return { report: reports[0], text: result.text }
+    // The box the hook put around the command itself (macOS: the Seatbelt profile and the environment it was given).
+    const box = sandbox.profiles.find((one) => one.argv.at(-1) === command.split(' ').at(-1) && one.argv.includes('node'))
+    return { report: reports[0], text: result.text, box }
   }
+  const covered = (box, path) => readableIn(box.profile).some((folder) => path === folder || path.startsWith(folder + '/'))
   const passed = (report, said) => {
     assert.equal(report.exit_code, 0, report.output + (report.error ?? ''))
     assert.match(report.output, said)
@@ -254,7 +277,20 @@ console.log('PASS box hides home and outside hosts')
   console.log('PASS delegated proof still refuses an untracked or changed file')
 
   // 3. log/ and a local database are ignored, so they are present, refuse nothing, and cannot be read.
-  passed((await prove('node test/hidden.mjs')).report, /PASS ignored folders are not readable/)
+  const staged = await prove('node test/staged.mjs')
+  passed(staged.report, /PASS ignored folders are not in the source/)
+  if (process.platform === 'darwin') {
+    // What the hook asks of the sandbox: nothing is readable but what it names, and of the checkout it names only
+    // node_modules, with the entry that is no lockfile package refused again after it.
+    const { profile } = staged.box
+    assert.ok(profile.split('\n').includes('(deny file-read* file-write* (subpath "/"))'))
+    for (const path of ['/log/app.log', '/local.sqlite3', '/test/unit.mjs', '']) assert.equal(covered(staged.box, repo + path), false, path)
+    assert.equal(covered(staged.box, modules + '/unit-dep/index.cjs'), true)
+    const refusal = profile.indexOf('(deny file-read* (subpath "' + modules + '/.cache"))')
+    assert.ok(refusal > profile.indexOf('(allow file-read* '), 'the build cache in node_modules is refused after the folder is allowed')
+  }
+  // And what the operating system then does with it.
+  if (sandbox.applies) passed((await prove('node test/hidden.mjs')).report, /PASS ignored folders are not readable/)
   console.log('PASS delegated proof ignores and hides non-dependency ignored folders')
 
   // 4. Dependencies that are not the lockfile's, or cannot be shown to be, end the proof with that reason.
@@ -292,7 +328,27 @@ console.log('PASS box hides home and outside hosts')
   console.log('PASS delegated proof names a dependency preparation failure')
 
   // 5. With dependencies readable, the box is otherwise what it was: no home folder, no Git folder, loopback only.
-  passed((await prove('node test/box.mjs')).report, /PASS box hides home and outside hosts/)
+  const boxed = await prove('node test/unit.mjs')
+  passed(boxed.report, /PASS lockfile dependency loaded/)
+  if (process.platform === 'darwin') {
+    const lines = boxed.box.profile.split('\n')
+    for (const path of [temp + '/home-note.txt', temp + '/.ssh/id_fixture', realHome + '/.ssh/id_ed25519', realHome + '/Documents', repo + '/.git/HEAD', repo + '/package-lock.json'])
+      assert.equal(covered(boxed.box, path), false, path)
+    // No network but this computer.
+    assert.ok(lines.includes('(deny network*)'))
+    assert.deepEqual(lines.filter((one) => one.startsWith('(allow network')), [
+      '(allow network-outbound (remote ip "localhost:*"))',
+      '(allow network-inbound (local ip "localhost:*"))',
+      '(allow network-bind (local ip "localhost:*"))'
+    ])
+    // One folder to write in, which is also the only home the command is told of.
+    const writes = [...(lines.find((one) => one.startsWith('(allow file-write* ')) ?? '').matchAll(/\(subpath "([^"]*)"\)/g)].map((found) => found[1])
+    assert.equal(writes.length, 1)
+    assert.match(writes[0], /^(?:\/private)?\/tmp\/codebook-delegated-[A-Za-z0-9]+\/work$/)
+    assert.deepEqual(boxed.box.argv.filter((one) => /^(?:HOME|TMPDIR)=/.test(one)), ['HOME=' + writes[0], 'TMPDIR=' + writes[0]])
+    assert.deepEqual(boxed.box.argv.slice(0, 2), ['/usr/bin/env', '-i'])
+  }
+  if (sandbox.applies) passed((await prove('node test/box.mjs')).report, /PASS box hides home and outside hosts/)
   console.log('PASS delegated proof box still hides home and blocks outside hosts')
 } finally {
   await rm(temp, { recursive: true, force: true })

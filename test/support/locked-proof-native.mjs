@@ -1,4 +1,5 @@
 // Exercise the actual production hook and local sandbox. Only the Bookbag RPC/report services are disposable stand-ins.
+// Inside a sandbox that allows no second one (the recipe's test step in a proof), the sandbox is a stand-in too.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -7,7 +8,7 @@ import { promisify } from 'node:util'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { loadHook } from './native-hooks.mjs'
+import { loadHook, systemSandbox } from './native-hooks.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temp = await realpath(await mkdtemp(join(tmpdir(), 'codebook-locked-proof-test-')))
 const exec = promisify(execFile)
@@ -26,6 +27,7 @@ const sys = async (argv, cwd, env = {}) => {
 }
 try {
   const { runProof } = await loadHook(root, temp, 'proof')
+  const sandbox = await systemSandbox((argv, cwd) => sys(argv, cwd))
   const repo = join(temp, 'fixture'),
     pkg = join(temp, 'package')
   await mkdir(join(repo, 'test'), { recursive: true })
@@ -72,9 +74,12 @@ try {
   await writeFile(sentinel, 'unavailable to the test')
   await writeFile(
     join(repo, 'test', 'unit.mjs'),
-    "import assert from 'node:assert/strict';import fs from 'node:fs';import value from 'unit-fixture';assert.equal(value,42);assert.throws(()=>fs.readFileSync(" +
-      JSON.stringify(sentinel) +
-      "));assert.throws(()=>fs.writeFileSync('package-lock.json','changed'));console.log('PASS verified offline fixture');\n"
+    "import assert from 'node:assert/strict';import fs from 'node:fs';import value from 'unit-fixture';assert.equal(value,42);" +
+      // What the operating system refuses is only observed where the sandbox is applied (native-hooks.mjs).
+      (sandbox.applies
+        ? 'assert.throws(()=>fs.readFileSync(' + JSON.stringify(sentinel) + "));assert.throws(()=>fs.writeFileSync('package-lock.json','changed'));"
+        : '') +
+      "console.log('PASS verified offline fixture');\n"
   )
   await git('add', '.')
   await git('commit', '-m', 'pinned offline fixture')
@@ -110,7 +115,7 @@ try {
           supplied.runtime.node = '0.0.0'
           await writeFile(destination, JSON.stringify(supplied))
         }
-        const res = await sys(argv, opt?.cwd || repo)
+        const res = await sandbox.run(argv, opt?.cwd || repo)
         if (argv.includes('-I') && argv.includes('stage')) stagedAttempts++
         if (res.exitCode && argv.includes('-I')) console.error('Native preparer:', res.stderr.slice(-900))
         return res

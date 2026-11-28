@@ -34,3 +34,9 @@ not yet in a released version.
   while it could not run and are corrected: the queue read carries the computer's capabilities, and a checkout with
   its own `node_modules` is now the installed-dependency path, covered by
   `test/support/delegated-installed-native.mjs`.
+- With the imports mended the step still exited 1 inside a proof: macOS applies no second sandbox inside one that
+  already limits files, and a proof runs the `test` step in the plugin's own box, so the fixtures that use the real
+  sandbox could not start theirs. There they now run the plugin's own part for real (the clean-checkout test, the
+  staged source, the dependency check) and read the profile the hook writes for the sandbox instead of applying it;
+  a `NOTE` line in the output says which happened. Outside a box they apply the sandbox and observe what the operating
+  system refuses, as before.
