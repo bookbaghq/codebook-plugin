@@ -74,19 +74,26 @@ type Raises = { classic: { SessionStart: (e: { source: 'startup'; session_id?: s
  */
 function session($: Raises, on: On, name: string, answer: (args: Record<string, unknown>) => unknown) {
   const store = new Map<string, unknown>(), disk = new Map<string, Entry>()
-  const briefs: Record<string, unknown>[] = [], read: string[] = [], submitted: string[] = []
+  const briefs: Record<string, unknown>[] = [], read: string[] = [], asked: string[] = [], submitted: string[] = []
   const clock = mock.clock(on, { now: 1_000_000 })
-  // The engine takes either separator, and answers a real path with its computer's own. A test host that is not
-  // Windows may hand a hook a Windows path with its working folder before it: the drive letter starts the key.
+  // The engine takes either separator, and answers a real path with its computer's own. It resolves a path by its
+  // computer's rules before the disk is asked: a test host that is not Windows may hand a hook a Windows path with its
+  // working folder before it (the drive letter starts the key), and a Windows host a POSIX path with its own drive
+  // before it (`at` finds the path the test put, with that drive or without it).
   const key = (path: string) => path.replace(/\\/g, '/').replace(/^.*?(?=[A-Za-z]:\/)/, '')
   const native = (path: string) => /^[A-Za-z]:\//.test(key(path)) ? key(path).replace(/\//g, '\\') : key(path)
   const put = (path: string, entry: Entry) => { disk.set(key(path), entry) }
+  const at = (path: string) => {
+    const whole = key(path), bare = whole.replace(/^[A-Za-z]:(?=\/)/, '')
+    return disk.has(whole) || !disk.has(bare) ? whole : bare
+  }
   const open = async (path: string, lands?: string, of: string = name) => {
     if (path) put(path.slice(0, -'.jsonl'.length) + '/tool-results', { kind: 'dir', ...(lands !== undefined && { lands }) })
     await $.classic.SessionStart({ source: 'startup', session_id: of, transcript_path: path })
   }
   on('fs.stat', (_, e) => {
-    const entry = disk.get(key(e.path))
+    asked.push(e.path)
+    const entry = disk.get(at(e.path))
     if (entry === undefined) return { deny: 'fs.stat failed: ENOENT' } as never
     const lands = entry.lands === undefined ? native(e.path) : entry.lands
     return { value: { kind: entry.kind, size: entry.text?.length ?? 0, mtimeMs: 0, isLink: entry.isLink ?? false,
@@ -104,9 +111,10 @@ function session($: Raises, on: On, name: string, answer: (args: Record<string, 
   on('store.delete', (_, e) => { store.delete(e.key); return { value: undefined } })
   on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
   on('fs.read', (_, e) => {
-    const path = String((e as { path?: unknown }).path)
+    // Kept as the test spelled it, whichever computer runs the test.
+    const path = at(String((e as { path?: unknown }).path))
     read.push(path)
-    const saved = disk.get(key(path))?.text
+    const saved = disk.get(path)?.text
     return (saved === undefined ? { deny: 'ENOENT: no such file' } : { value: saved }) as never
   })
   on('mcp.call', (_, e) => {
@@ -117,13 +125,15 @@ function session($: Raises, on: On, name: string, answer: (args: Record<string, 
   })
   on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text, context: e.context } as never })
   const checkpoint = () => (store.get(CONTINUATION_STORE + name) as { value: CodebookContinuation } | undefined)?.value
-  return { clock, open, put, briefs, read, submitted, checkpoint }
+  /** For a failure's message: the last paths the plugin asked the disk about, as the engine handed them over. */
+  const lastAsked = () => 'the disk was last asked about ' + (asked.slice(-3).join(' | ') || 'nothing')
+  return { clock, open, put, briefs, read, lastAsked, submitted, checkpoint }
 }
 
 test('factory manage starts for a large brief that grants run here', async ($, on) => {
   let form: Form = 'saved', saves = 0
   const sizes: number[] = []
-  const { clock, open, put, briefs, read, checkpoint } = session($, on, 'large-brief', args => {
+  const { clock, open, put, briefs, read, lastAsked, checkpoint } = session($, on, 'large-brief', args => {
     const data = largeBrief(args), text = JSON.stringify(data, null, 2), json = JSON.stringify(data)
     sizes.push(text.length, json.length)
     if (form === 'text') return { content: [{ type: 'text', text }] }
@@ -139,7 +149,7 @@ test('factory manage starts for a large brief that grants run here', async ($, o
   for (form of ['saved', 'saved-windows', 'text', 'structured'] as Form[]) {
     await open((form === 'saved-windows' ? WINDOWS : POSIX) + '.jsonl')
     const said = (await $.command.run(typed('manage Stand-in Factory'))).text
-    expect(said).toContain('Watching Software delivery (standin293, wf22) for local manager work.')
+    expect(said, `${form}: ${lastAsked()}`).toContain('Watching Software delivery (standin293, wf22) for local manager work.')
     expect(said).not.toContain(OLD_SENTENCE)
     expect(checkpoint()?.manager?.workflow).toBe('wf22')
     if (form !== 'structured') await $.command.run(typed('stop'))
@@ -249,7 +259,7 @@ test("a saved answer is read only from this session's own tool-results folder", 
       of: 'another-session', disk: [], refused: unsaid },
   ]
   let now = cases[0]!
-  const { open, put, read, checkpoint } = session($, on, 'own-folder', () => ({ content: [{ type: 'text', text: savedNote(now.path, json) }] }))
+  const { open, put, read, lastAsked, checkpoint } = session($, on, 'own-folder', () => ({ content: [{ type: 'text', text: savedNote(now.path, json) }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   // Before the engine has said anything of this session, no folder is its own: the real saved answer is not read.
@@ -265,7 +275,7 @@ test("a saved answer is read only from this session's own tool-results folder", 
     const before = read.length
     const said = (await $.command.run(typed('manage Stand-in Factory'))).text ?? ''
     // Nothing is opened but the session's own file, by where it really is.
-    expect(read.slice(before), now.name).toEqual(now.reads ?? [])
+    expect(read.slice(before), `${now.name}: ${lastAsked()}`).toEqual(now.reads ?? [])
     if (now.refused === undefined) {
       expect(said, now.name).toContain('Watching Software delivery (standin293, wf22) for local manager work.')
       await $.command.run(typed('stop'))
