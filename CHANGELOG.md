@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.35.0 (28 November 2026)
+
 ### A failed check is compared with the default branch on the same dependencies, or says why not (SD-302)
 
 - When a check fails, the plugin runs it again on the default branch in a copy of its own. That copy now gets every
