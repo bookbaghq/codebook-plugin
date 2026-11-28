@@ -46,16 +46,22 @@ try {
   process.exitCode = result.status !== 0 ? result.status ?? 1 : (result.error || report.error || report.failed ? 1 : 0)
   let tap = report.tap
   if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
-    // The SDK mocks exercise orchestration. This fixture forwards process calls to the real OS sandbox.
-    const native = spawnSync(process.execPath, [join(root, 'test/support/locked-proof-native.mjs')], {
-      cwd: root, encoding: 'utf8', timeout: 90000, maxBuffer: 2 * 1024 * 1024,
-    })
-    process.stderr.write(native.stderr || '')
-    const observed = (native.stdout || '').split(/\r?\n/).filter(line => line.startsWith('PASS ')).map(line => line.slice(5))
-    if (native.error || native.status !== 0 || observed.length !== 2) {
-      process.stderr.write(native.stdout || '')
-      if (native.error) console.error(native.error.message)
-      process.exitCode = native.status || 1
+    // The SDK mocks exercise orchestration. These fixtures forward process calls to the real OS sandbox: one with the
+    // packages rebuilt from the npm cache, one with the checkout's own installed node_modules. Each names what it saw.
+    const observed = []
+    for (const [file, expected] of [['locked-proof-native.mjs', 2], ['delegated-installed-native.mjs', 5]]) {
+      const native = spawnSync(process.execPath, [join(root, 'test/support', file)], {
+        cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
+      })
+      process.stderr.write(native.stderr || '')
+      const seen = (native.stdout || '').split(/\r?\n/).filter(line => line.startsWith('PASS ')).map(line => line.slice(5))
+      observed.push(...seen)
+      if (native.error || native.status !== 0 || seen.length !== expected) {
+        process.stderr.write(native.stdout || '')
+        if (native.error) console.error(native.error.message)
+        console.error(`test/support/${file}: ${seen.length} of ${expected} native observations`)
+        process.exitCode = native.status || 1
+      }
     }
     tap = tap.replace(/1\.\.(\d+)\n$/, (_, total) => {
       const count = Number(total)

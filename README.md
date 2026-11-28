@@ -34,11 +34,18 @@ claude plugin list
 
 Reload plugins in an open Claude Code session or start a new one. For Windows and WSL setup, sign-in troubleshooting, and removal, see the [CodeBook support guide](https://codebook.work/docs/claude-and-chatgpt/connect-claude).
 
-### Offline dependencies for delegated local checks
+### Dependencies for delegated local checks
 
-On a server that advertises dependency waits, the native executor reconstructs the requested Git commit in a disposable directory. For each npm v3 lockfile it reads registry tarballs from the local content-addressed cache, verifies their SHA512 digests and selects packages for the installed Node platform. Preparation disables networking and npm lifecycle scripts. The check receives read-only source and dependencies and a separate writable temporary directory with loopback access.
+A check the manager approved under your delegation runs without your approval of each one, so it runs in a tighter box than an ordinary proof. On a server that advertises dependency waits, the native executor first makes sure the run's worktree is the requested commit alone: a changed tracked file, or an untracked file Git does not ignore, ends the proof with that reason. It then rebuilds the commit's tracked files from Git in a disposable directory. Folders Git ignores (`log/`, a local database) refuse nothing and are never copied, so the check cannot read them.
 
-A missing archive, unsupported native build or runtime mismatch leaves the proof waiting in CodeBook with the affected package or runtime. After the matching offline assets are available, run `/factory prove <id>` to resume the original selection. Other waiting checks remain available.
+Dependencies come from one of two places, for each committed npm lockfile:
+
+- **The run's own `node_modules`**, when the worktree has one beside the lockfile. It is accepted only as the set npm recorded for exactly that lockfile: npm's install record (`node_modules/.package-lock.json`) must name every package of the committed `package-lock.json` with the same version, source and integrity and nothing else, and each package's own manifest must carry that version. The check then reads that folder in place, read-only; anything in it that is not a package of the lockfile (a build cache, a stray copy) is hidden. A lockfile whose folder has no `node_modules` gets none, and the proof's output says so. This shows which packages are installed; it does not hash their files against the registry.
+- **The local npm cache**, when the worktree has nothing installed. The executor reads registry tarballs from the content-addressed cache, verifies their SHA512 digests and selects packages for the installed Node platform. No npm lifecycle script runs.
+
+Preparation has no network. The check receives the read-only source and dependencies and a separate writable temporary directory, and reaches this computer only (loopback): no home folder, no credentials, no `.git`, no other host.
+
+Installed dependencies that are not the lockfile's, or that cannot be shown to be (no install record, a linked folder), end the proof with an error that names the reason and the package; install again with `npm ci` in the run's worktree and ask for the proof again. With nothing installed, a missing archive, unsupported native build or runtime mismatch leaves the proof waiting in CodeBook with the affected package or runtime. After the matching offline assets are available, or after an install in the worktree, run `/factory prove <id>` to resume the original selection. Other waiting checks remain available.
 
 ## Sign in
 
@@ -499,6 +506,8 @@ The plugin runs a confirmed Python static-site recipe or, on macOS with Seatbelt
 | `test/knowledge-contract.mjs`, `test/support/knowledge-stand-in.mjs` | The knowledge contract for both clients against a stand-in CodeBook: the same instructions everywhere, bounded reads, a changed source, withdrawn access, gap reports and absent tools. No model call. |
 | `hooks/browser-proof.ts`, `scripts/milestone-browser.mjs` | Capture an approved milestone browser interaction from the clean, pinned checkout. |
 | `hooks/proof.ts` | Proof runs: the repository's checks, run here boxed and reported by the plugin itself. |
+| `hooks/lockedDependencies.ts` | The fixed preparer of a delegated check: the clean-checkout test, the commit's files copied out of Git, and its dependencies (the run's own `node_modules` shown to be the lockfile's, or packages from the npm cache). |
+| `test/support/locked-proof-native.mjs`, `delegated-installed-native.mjs` | The delegated check against the real system sandbox, with the npm cache and with installed dependencies. `scripts/test-factory.mjs` runs them after `test/proof.test.tsx`. |
 | `hooks/egress.ts` | A proof run's list of allowed hosts: reading the list, and the filtering proxy and forwarder that enforce it. |
 | `types/index.d.ts` | The pane's state contract. |
 | `test/` | Tests for `claude plugin test`. |
