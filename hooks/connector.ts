@@ -63,25 +63,39 @@ export function savedAnswer(text: string): string | null {
   return parts.length > 2 && parts.at(-2) === 'tool-results' && parts.at(-1) && !parts.includes('..') ? path : null
 }
 
+/** What the engine last said of a session on a classic hook event: its id and where it keeps its transcript. */
+let said: { session: string; transcript: string } | null = null
+
+/**
+ * Keeps what a classic hook event says of its session (#293). The engine has no call for the transcript's path in
+ * every version this plugin runs on (Claude Code 2.1.325 has none; `$.session.info()` came later), but each classic
+ * event carries `session_id` and `transcript_path`, the fields a settings hook reads on its input. register.tsx
+ * hands over `classic.SessionStart` (startup, resume, clear, compact, fork) and `classic.UserPromptSubmit`.
+ *
+ * Kept in memory only: a reload of the hooks module forgets it until the next of those events.
+ */
+export function sessionSaid(e: { session_id?: unknown; transcript_path?: unknown }): void {
+  if (typeof e.session_id === 'string' && e.session_id && typeof e.transcript_path === 'string') {
+    said = { session: e.session_id, transcript: e.transcript_path }
+  }
+}
+
 /**
  * Whether the file a note names is this session's own saved answer: its real path to read, or why it is not read.
  *
- * The session's folder comes from the engine, never from the note: `$.session.info().transcriptPath` is
- * `…/projects/<project>/<session id>.jsonl`, and the engine keeps what it saves for that session beside it, in
- * `<session id>/tool-results/`. The file is read only when it is a regular file, is not itself a symbolic link, and
- * lands (every link followed) directly inside where that folder lands. So a link out of the folder, another session's
- * folder and any other folder named `tool-results` are refused. A session that keeps no transcript on this computer
- * names no folder, and then nothing is read. Never throws.
+ * The session's folder comes from the engine, never from the note: a classic event's `transcript_path` (`sessionSaid`)
+ * is `…/projects/<project>/<session id>.jsonl`, and the engine keeps what it saves for that session beside it, in
+ * `<session id>/tool-results/`. It counts only while the event's `session_id` is `$.session.id()`, so a path kept from
+ * before a clear or a resume names no folder. The file is read only when it is a regular file, is not itself a
+ * symbolic link, and lands (every link followed) directly inside where that folder lands. So a link out of the folder,
+ * another session's folder and any other folder named `tool-results` are refused. A session that keeps no transcript
+ * on this computer, or one no classic event has spoken of yet, names no folder, and then nothing is read. Never throws.
  *
  * Checked a moment before the read, not held until it; a hard link keeps its own spelling and is not told apart.
  */
 export async function ownSavedAnswer($: EngineInterface, path: string): Promise<{ real: string } | { refused: string }> {
-  let transcript = ''
-  try {
-    transcript = (await $.session.info()).transcriptPath
-  } catch {
-    // An engine without session.info: no folder is known.
-  }
+  const session = await $.session.id().catch(() => '')
+  const transcript = said !== null && session !== '' && said.session === session ? said.transcript : ''
   if (!/\.jsonl$/i.test(transcript)) return { refused: 'cannot be checked: Claude Code did not say where this session keeps its files' }
   const folder = await $.fs.stat(`${transcript.slice(0, -'.jsonl'.length)}/tool-results`, { resolve: true }).catch(() => undefined)
   if (folder?.kind !== 'dir' || !folder.realPath) return { refused: "cannot be checked: this session's own tool-results folder was not found" }

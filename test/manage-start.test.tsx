@@ -64,11 +64,15 @@ type Entry = { kind: 'file' | 'dir' | 'other'; isLink?: boolean; lands?: string 
 const POSIX = '/Users/dev/.claude/projects/-Users-dev-code-payments/0b798a53'
 const WINDOWS = 'C:\\Users\\dev\\.claude\\projects\\C--code-payments\\0b798a53'
 
+/** What a test's `$` raises a classic hook event with: the engine stamps the session's own fields unless given. */
+type Raises = { classic: { SessionStart: (e: { source: 'startup'; session_id?: string; transcript_path?: string }) => Promise<unknown> } }
+
 /**
  * A session whose connector answers manager_brief through `answer`. `open` says where the engine keeps this session's
- * transcript and makes its tool-results folder; `put` places a path on the stand-in disk.
+ * transcript, as the engine itself says it (on a classic event: Claude Code 2.1.325, which the repository's check
+ * runs, has no call for it), and makes its tool-results folder; `put` places a path on the stand-in disk.
  */
-function session(on: On, name: string, answer: (args: Record<string, unknown>) => unknown) {
+function session($: Raises, on: On, name: string, answer: (args: Record<string, unknown>) => unknown) {
   const store = new Map<string, unknown>(), disk = new Map<string, Entry>()
   const briefs: Record<string, unknown>[] = [], read: string[] = [], submitted: string[] = []
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -77,12 +81,10 @@ function session(on: On, name: string, answer: (args: Record<string, unknown>) =
   const key = (path: string) => path.replace(/\\/g, '/').replace(/^.*?(?=[A-Za-z]:\/)/, '')
   const native = (path: string) => /^[A-Za-z]:\//.test(key(path)) ? key(path).replace(/\//g, '\\') : key(path)
   const put = (path: string, entry: Entry) => { disk.set(key(path), entry) }
-  let transcript = ''
-  const open = (path: string, lands?: string) => {
-    transcript = path
+  const open = async (path: string, lands?: string, of: string = name) => {
     if (path) put(path.slice(0, -'.jsonl'.length) + '/tool-results', { kind: 'dir', ...(lands !== undefined && { lands }) })
+    await $.classic.SessionStart({ source: 'startup', session_id: of, transcript_path: path })
   }
-  on('session.info', () => ({ value: { transcriptPath: transcript } }))
   on('fs.stat', (_, e) => {
     const entry = disk.get(key(e.path))
     if (entry === undefined) return { deny: 'fs.stat failed: ENOENT' } as never
@@ -90,6 +92,8 @@ function session(on: On, name: string, answer: (args: Record<string, unknown>) =
     return { value: { kind: entry.kind, size: entry.text?.length ?? 0, mtimeMs: 0, isLink: entry.isLink ?? false,
       ...(e.resolve && lands !== null && { realPath: lands }) } }
   })
+  // Beneath the plugin's own hook on the event, which is what hears it.
+  on('classic.SessionStart', () => ({}))
   on('session.id', () => ({ value: name }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -119,15 +123,13 @@ function session(on: On, name: string, answer: (args: Record<string, unknown>) =
 test('factory manage starts for a large brief that grants run here', async ($, on) => {
   let form: Form = 'saved', saves = 0
   const sizes: number[] = []
-  const { clock, open, put, briefs, read, checkpoint } = session(on, 'large-brief', args => {
+  const { clock, open, put, briefs, read, checkpoint } = session($, on, 'large-brief', args => {
     const data = largeBrief(args), text = JSON.stringify(data, null, 2), json = JSON.stringify(data)
     sizes.push(text.length, json.length)
     if (form === 'text') return { content: [{ type: 'text', text }] }
     if (form === 'structured') return { structuredContent: data, content: [] }
     // The engine names the saved file with this computer's separators, in this session's own folder.
-    const windows = form === 'saved-windows'
-    open((windows ? WINDOWS : POSIX) + '.jsonl')
-    const path = (windows ? WINDOWS + '\\tool-results\\' : POSIX + '/tool-results/') + `toolu_plugin_${++saves}.txt`
+    const path = (form === 'saved-windows' ? WINDOWS + '\\tool-results\\' : POSIX + '/tool-results/') + `toolu_plugin_${++saves}.txt`
     put(path, { kind: 'file', text: json })
     return { content: [{ type: 'text', text: savedNote(path, json) }] }
   })
@@ -135,6 +137,7 @@ test('factory manage starts for a large brief that grants run here', async ($, o
 
   // What the engine really hands over first, then the same answer in the other forms.
   for (form of ['saved', 'saved-windows', 'text', 'structured'] as Form[]) {
+    await open((form === 'saved-windows' ? WINDOWS : POSIX) + '.jsonl')
     const said = (await $.command.run(typed('manage Stand-in Factory'))).text
     expect(said).toContain('Watching Software delivery (standin293, wf22) for local manager work.')
     expect(said).not.toContain(OLD_SENTENCE)
@@ -150,6 +153,7 @@ test('factory manage starts for a large brief that grants run here', async ($, o
 
   // The watch's own polls read the same large answer, a page at a time, to the end of the backlog.
   form = 'saved'
+  await open(POSIX + '.jsonl')
   for (let tick = 0; tick < 6; tick++) await clock.advance(65000)
   const polls = briefs.slice(4)
   expect(polls[0]).toEqual({ factory: 'standin293', workflow: 'wf22' })
@@ -189,9 +193,9 @@ test('factory manage names what is missing when it cannot start', async ($, on) 
       says: ['has no backlog list for Software delivery'] },
   ]
   let now = cases[0]!
-  const { open, read, checkpoint } = session(on, 'cannot-start', () => now.answer)
-  open('/Users/dev/.claude/projects/p/s.jsonl')
+  const { open, read, checkpoint } = session($, on, 'cannot-start', () => now.answer)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await open('/Users/dev/.claude/projects/p/s.jsonl')
 
   const answers: string[] = []
   for (now of cases) {
@@ -215,7 +219,8 @@ test("a saved answer is read only from this session's own tool-results folder", 
   const own = POSIX + '/tool-results', other = POSIX.replace('0b798a53', '7c11d2e9') + '/tool-results'
   const outside = '/Users/dev/.claude/settings.json', volume = '/Volumes/dot/claude/0b798a53/tool-results'
   const elsewhere = "is not in this session's own tool-results folder"
-  type Case = { name: string; path: string; disk: [string, Entry][]; transcript?: string; lands?: string; refused?: string; reads?: string[] }
+  const unsaid = 'cannot be checked: Claude Code did not say where this session keeps its files'
+  type Case = { name: string; path: string; disk: [string, Entry][]; transcript?: string; of?: string; lands?: string; refused?: string; reads?: string[] }
   const cases: Case[] = [
     { name: 'the real saved answer', path: own + '/toolu_plugin_1.txt', disk: [[own + '/toolu_plugin_1.txt', brief]], reads: [own + '/toolu_plugin_1.txt'] },
     { name: 'the real saved answer, where the home folder is a link to another volume', path: own + '/toolu_plugin_2.txt', lands: volume,
@@ -239,14 +244,23 @@ test("a saved answer is read only from this session's own tool-results folder", 
     { name: 'a saved answer that is not JSON', path: own + '/toolu_plugin_7.txt', disk: [[own + '/toolu_plugin_7.txt', { kind: 'file', text: '<html>' }]],
       refused: 'could not be read as JSON', reads: [own + '/toolu_plugin_7.txt'] },
     { name: 'a session whose transcript the engine does not name', path: own + '/toolu_plugin_1.txt', transcript: '', disk: [],
-      refused: 'cannot be checked: Claude Code did not say where this session keeps its files' },
+      refused: unsaid },
+    { name: 'a transcript the engine named for another session', path: other + '/toolu_plugin_1.txt', transcript: other.slice(0, -'/tool-results'.length) + '.jsonl',
+      of: 'another-session', disk: [], refused: unsaid },
   ]
   let now = cases[0]!
-  const { open, put, read, checkpoint } = session(on, 'own-folder', () => ({ content: [{ type: 'text', text: savedNote(now.path, json) }] }))
+  const { open, put, read, checkpoint } = session($, on, 'own-folder', () => ({ content: [{ type: 'text', text: savedNote(now.path, json) }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
+  // Before the engine has said anything of this session, no folder is its own: the real saved answer is not read.
+  put(own, { kind: 'dir' })
+  put(own + '/toolu_plugin_1.txt', brief)
+  const early = (await $.command.run(typed('manage Stand-in Factory'))).text ?? ''
+  expect(early).toContain(`(${own}/toolu_plugin_1.txt) ${unsaid}.`)
+  expect(read.filter(path => path.includes('tool-results'))).toEqual([])
+
   for (now of cases) {
-    open(now.transcript ?? POSIX + '.jsonl', now.lands)
+    await open(now.transcript ?? POSIX + '.jsonl', now.lands, now.of)
     for (const [path, entry] of now.disk) put(path, entry)
     const before = read.length
     const said = (await $.command.run(typed('manage Stand-in Factory'))).text ?? ''
