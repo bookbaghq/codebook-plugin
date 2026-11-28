@@ -30,10 +30,22 @@ import type { HostRule } from './egress'
 export const MAX_COMMAND_MS = 10 * 60 * 1000
 /** What is sent of a command's output: its last million characters. */
 export const MAX_SENT_OUTPUT = 1_000_000
-/** Folders a repository's dependencies live in: linked into the baseline worktree instead of installed again. */
+/**
+ * Folders a repository's dependencies live in: linked into the baseline worktree instead of installed again. The one at
+ * the repository's root, and the one beside every committed lock file below it (a web app's `nextjs-app/node_modules`).
+ */
 export const DEPENDENCY_FOLDERS = ['node_modules', '.venv', 'venv', 'vendor', 'target']
 /** Files that pin dependencies: when the default branch's differ, the baseline is installed afresh. */
 export const LOCK_FILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'poetry.lock', 'uv.lock', 'requirements.txt', 'Cargo.lock', 'go.sum', 'Gemfile.lock', 'composer.lock']
+/** The lock files whose packages are installed beside them, in `node_modules`. */
+const NODE_LOCK_FILES = LOCK_FILES.slice(0, 5)
+/** No more folders with a lock file than this are looked at for the baseline's dependencies. */
+export const MAX_LOCKED_FOLDERS = 40
+/**
+ * How the reason starts when a failure was not compared with the default branch. It is sent to CodeBook as the `error`
+ * of the default-branch step, one sentence, and CodeBook keeps it as that step's output.
+ */
+export const NOT_COMPARED = 'Not compared with the default branch: '
 /** Folders under the home folder that hold credentials: a boxed command cannot read them. */
 export const SECRET_FOLDERS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gh', '.config/gcloud', '.azure', '.claude']
 export const SECRET_FILES = ['.netrc', '.npmrc', '.pypirc', '.git-credentials']
@@ -64,7 +76,21 @@ export type Egress = { kind: 'tcp'; port: number } | { kind: 'unix'; socket: str
 /** What a run may reach: the computer itself, it and the hosts on a list, or everything. */
 export type Reach = { network: 'loopback' | 'hosts' | 'full'; rules: HostRule[]; refused: { entry: string; reason: string; from: string }[] }
 type Ran = { exitCode: number | null; output: string; isTruncated: boolean; isTimedOut: boolean; error: string | null; ms: number }
-export type StepOutcome = { name: string; baseline: boolean; status: string; exitCode: number | null; tests: number; newFailures: number | null; isDirty: boolean; commit: string | null }
+export type StepOutcome = { name: string; baseline: boolean; status: string; exitCode: number | null; tests: number; newFailures: number | null; isDirty: boolean; commit: string | null; notCompared?: string | null }
+
+/** One line of text for a reason: no line breaks, no closing full stop. */
+const clause = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')
+/** The one sentence CodeBook is sent when a failure was not compared with the default branch. */
+export const notComparedSentence = (reason: string) => `${NOT_COMPARED}${clause(reason)}.`
+/**
+ * Why a check that did not end leaves nothing to compare: it ran into its time limit, or the engine could not start it
+ * (the first sentence of what the engine said). Null when it ended, whatever it exited with.
+ */
+export function unfinished(name: string, where: string, ran: { isTimedOut: boolean; error: string | null }, timeoutSeconds: number): string | null {
+  if (ran.isTimedOut) return `${name} timed out ${where} after ${Math.min(MAX_COMMAND_MS / 1000, Math.max(10, timeoutSeconds))} seconds`
+  if (ran.error !== null) return `${name} could not be started ${where} (${clause(clause(ran.error).split(/[.!?] /)[0] ?? '')})`
+  return null
+}
 
 /** `owner/name` of any git address (https, ssh, a host with a port), lower case; null when it has no two last parts. */
 export function slugOf(remote: string): string | null {
@@ -784,7 +810,7 @@ export function summaryOf(repository: string, sandbox: Sandbox, outcomes: StepOu
     .map(one => {
       const verdict = one.status === 'passed' ? 'passed' : one.status === 'failed' ? `FAILED (exit ${one.exitCode ?? '?'})` : one.status
       const tests = one.tests > 0 ? `, ${one.tests} tests read` : ''
-      const compared = one.status === 'failed' ? (one.newFailures === null ? ', not compared with the default branch' : `, ${one.newFailures} new ${one.newFailures === 1 ? 'failure' : 'failures'}`) : ''
+      const compared = one.status === 'failed' ? (one.newFailures === null ? `, not compared with the default branch${one.notCompared ? `: ${one.notCompared}` : ''}` : `, ${one.newFailures} new ${one.newFailures === 1 ? 'failure' : 'failures'}`) : ''
       const at = one.commit ? ` at ${one.commit.slice(0, 7)}` : ''
       return `  ${one.name}: ${verdict}${tests}${compared}${at}${one.isDirty ? ' — ON UNCOMMITTED CHANGES, so it proves no commit' : ''}`
     })
@@ -956,14 +982,17 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   }
   const network = reach.network
   const box = (line: string, cwd: string, dirs: string[], wanted: string = network, stdoutOnly = false) => boxedArgv({stdoutOnly, sandbox, line, cwd, dirs, home, hidden, network: wanted, env: environment, egress })
-  const send = async (step: ProofStep, ran: Ran | null, commit: string | null, dirty: boolean): Promise<void> => {
+  // `reason` is why a default-branch step gives no comparison (sent as its `error`); `notCompared` is the same reason on
+  // the head's own line of the summary; `comparedWith` is the default branch's commit the head is to be compared at.
+  const send = async (step: ProofStep, ran: Ran | null, commit: string | null, dirty: boolean, { reason = null, notCompared = null, comparedWith = base }: { reason?: string | null; notCompared?: string | null; comparedWith?: string } = {}): Promise<void> => {
+    const error = reason ? notComparedSentence(reason) : ran?.error
     const complete = Boolean(step.case_report && ran && !ran.isTruncated && ran.output && ran.output.length <= 60000 && new TextEncoder().encode(ran.output).length <= 60000)
     const output = step.case_report ? (complete ? ran!.output : '') : ran?.output.slice(-MAX_SENT_OUTPUT) ?? ''
     const answered = await report($, work, ran === null
-      ? { run: step.run, skipped: true }
-      : { run: step.run, ...(step.case_report ? {case_report:step.case_report, case_checkout:dir, complete} : {}), exit_code: ran.exitCode, output, output_sha256: await sha256Hex(output), commit, dirty, duration_ms: ran.ms, sandbox: sandbox.kind, ...(network === 'hosts' && !step.case_report ? { network, hosts: reach.rules.map(ruleText) } : {}), timed_out: ran.isTimedOut, ...(ran.error ? { error: ran.error } : {}), ...(/^[0-9a-f]{40,64}$/.test(base) ? { base_commit: base } : {}) })
+      ? { run: step.run, skipped: true, ...(error ? { error } : {}) }
+      : { run: step.run, ...(step.case_report ? {case_report:step.case_report, case_checkout:dir, complete} : {}), exit_code: ran.exitCode, output, output_sha256: await sha256Hex(output), commit, dirty, duration_ms: ran.ms, sandbox: sandbox.kind, ...(network === 'hosts' && !step.case_report ? { network, hosts: reach.rules.map(ruleText) } : {}), timed_out: ran.isTimedOut, ...(error ? { error } : {}), ...(/^[0-9a-f]{40,64}$/.test(comparedWith) ? { base_commit: comparedWith } : {}) })
     if (!answered.ok) notes.push(`  ${step.name}${step.baseline ? ' (default branch)' : ''}: CodeBook did not record it — ${answered.message}`)
-    outcomes.push({ name: step.name, baseline: step.baseline, status: answered.status ?? (ran === null ? 'not run' : 'not recorded'), exitCode: ran?.exitCode ?? null, tests: answered.tests ?? 0, newFailures: answered.newFailures ?? null, isDirty: dirty, commit })
+    outcomes.push({ name: step.name, baseline: step.baseline, status: answered.status ?? (ran === null ? 'not run' : 'not recorded'), exitCode: ran?.exitCode ?? null, tests: answered.tests ?? 0, newFailures: answered.newFailures ?? null, isDirty: dirty, commit, notCompared })
   }
 
   const steps = work.steps
@@ -989,16 +1018,29 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
       const ran = await runBoxed($, box(step.line, dir, [dir, cache]), dir, step.timeout_seconds)
       const failed = ran.exitCode !== 0 && !ran.isTimedOut && ran.error === null
       const baseline = isAllBaseline ? undefined : steps.find(one => one.baseline && one.for_run === step.run)
-      // The same check on the default branch first, so CodeBook can compare when the head's result arrives.
+      // The same check on the default branch first, so CodeBook can compare when the head's result arrives: its output
+      // (CodeBook reads the failed tests' names from it) and the commit it ran, which the head's report names again.
+      // When there is nothing to compare with, the reason goes with the default-branch step, in one sentence.
+      let notCompared: string | null = null
       if (baseline) {
         if (failed && baseline.commit) {
           await $.ui.status(`CodeBook proof: ${step.name} on ${baseline.ref ?? branch}…`)
           const compared = await runBaseline($, { dir, cache, baseline, work, box })
-          if (compared.note) notes.push(compared.note)
-          await send(baseline, compared.ran, baseline.commit, false)
-        } else await send(baseline, null, null, false)
+          notes.push(...compared.notes)
+          notCompared = compared.reason
+          await send(baseline, compared.ran, baseline.commit, false, { reason: compared.reason, comparedWith: baseline.commit })
+        } else {
+          const stopped = unfinished(step.name, 'at the head', ran, step.timeout_seconds)
+          if (failed) notCompared = 'CodeBook named no commit of the default branch'
+          else if (stopped) notCompared = `${stopped}, so there was no failure to compare`
+          await send(baseline, null, null, false, { reason: notCompared })
+        }
+      } else if (failed && !isAllBaseline) {
+        // No default-branch step came with this check. CodeBook may still hold an earlier run of it to compare with; when
+        // its answer says it does not, this is why.
+        notCompared = /^[0-9a-f]{40,64}$/.test(base) ? 'CodeBook sent no default-branch step for this check' : `this checkout has no origin/${branch}`
       }
-      await send(step, ran, head || null, isDirty)
+      await send(step, ran, head || null, isDirty, { notCompared, ...(baseline?.commit ? { comparedWith: baseline.commit } : {}) })
     }
   } finally {
     if (stopEgress) refusedHosts = await stopEgress()
@@ -1009,26 +1051,88 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   return { isRun: true, text: summaryOf(target.repository, sandbox, outcomes, notes, reachLine(reach, sandbox, refusedHosts)) }
 }
 
-/** The failed check again, on the default branch, in a worktree of its own. Nothing of the person's checkout is touched. */
+/** The folder of a repository-relative path: "" for the root. */
+const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
+
+/**
+ * The folders of the checkout that have a committed lock file, the root first ("" is the root), and the lock files that
+ * differ between the default branch's commit and the head (null when git could not say). A lock file inside a dependency
+ * folder is someone else's and is left out.
+ */
+async function lockedFolders($: EngineInterface, dir: string, commit: string): Promise<{ folders: { rel: string; locks: string[] }[]; changed: string[] | null }> {
+  const everywhere = LOCK_FILES.map(name => `:(glob)**/${name}`)
+  const paths = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('"') && !line.split('/').some(part => DEPENDENCY_FOLDERS.includes(part)))
+  const listed = await quiet($, ['git', '-C', dir, 'ls-files', '--', ...everywhere], undefined, 30000, true)
+  const differing = await quiet($, ['git', '-C', dir, 'diff', '--name-only', commit, 'HEAD', '--', ...everywhere], undefined, 30000, true)
+  const byFolder = new Map<string, string[]>([['', []]])
+  for (const path of listed.exitCode === 0 ? paths(listed.stdout) : []) byFolder.set(folderOf(path), [...(byFolder.get(folderOf(path)) ?? []), path])
+  const folders = [...byFolder].map(([rel, locks]) => ({ rel, locks })).sort((a, b) => a.rel.split('/').length - b.rel.split('/').length || (a.rel < b.rel ? -1 : 1)).slice(0, MAX_LOCKED_FOLDERS)
+  return { folders, changed: differing.exitCode === 0 ? paths(differing.stdout) : null }
+}
+
+/**
+ * The failed check again, on the default branch, in a worktree of its own. Nothing of the person's checkout is touched.
+ * The worktree gets the dependencies the story folder has: the dependency folder at the root and the one beside every
+ * committed lock file below it, each linked when both commits pin the same ones there. Where they pin different ones the
+ * recipe's install line runs in the worktree; dependencies it leaves missing are not guessed. → what ran (null when
+ * nothing could be compared), why not in a few words, and what to tell the person.
+ */
 async function runBaseline(
   $: EngineInterface,
   { dir, cache, baseline, work, box }: { dir: string; cache: string; baseline: ProofStep; work: ProofWork; box: (line: string, cwd: string, dirs: string[], wanted?: string) => string[] },
-): Promise<{ ran: Ran | null; note: string | null }> {
+): Promise<{ ran: Ran | null; reason: string | null; notes: string[] }> {
   const tree = `${cache}/baseline/${(work.repository?.full_name ?? 'repository').replace(/[^A-Za-z0-9._-]+/g, '__')}`
+  const commit = baseline.commit ?? ''
+  const notes: string[] = []
+  const stopped = (reason: string, ran: Ran | null = null) => ({ ran, reason, notes: [...notes, `  ${baseline.name}: ${clause(reason)}, so the failure was not compared with the default branch.`] })
   await quiet($, ['git', '-C', dir, 'worktree', 'remove', '--force', tree])
   await quiet($, ['rm', '-rf', tree])
-  const added = await quiet($, ['git', '-C', dir, 'worktree', 'add', '--detach', '--force', tree, baseline.commit ?? ''], undefined, 120000)
-  if (added.exitCode !== 0) return { ran: null, note: `  ${baseline.name}: the default branch could not be checked out beside your checkout, so the failure was not compared with it.` }
+  const added = await quiet($, ['git', '-C', dir, 'worktree', 'add', '--detach', '--force', tree, commit], undefined, 120000)
+  if (added.exitCode !== 0) return stopped(`${baseline.ref ?? 'the default branch'} at ${commit.slice(0, 7)} could not be checked out beside the story folder`)
   try {
-    // The same dependencies when both commits pin the same ones; otherwise the recipe's install, which may reach the registries.
-    const same = (await quiet($, ['git', '-C', dir, 'diff', '--quiet', baseline.commit ?? '', 'HEAD', '--', ...LOCK_FILES])).exitCode === 0
-    if (same) {
-      for (const folder of DEPENDENCY_FOLDERS) if ((await quiet($, ['test', '-e', `${dir}/${folder}`])).exitCode === 0) await quiet($, ['ln', '-s', `${dir}/${folder}`, `${tree}/${folder}`])
-    } else if (work.recipe?.install) {
-      const installed = await runBoxed($, box(work.recipe.install, tree, [tree, cache], 'full'), tree, 600)
-      if (installed.exitCode !== 0) return { ran: null, note: `  ${baseline.name}: the default branch's dependencies could not be installed (${work.recipe.install} exited ${installed.exitCode ?? '?'}), so the failure was not compared with it.` }
+    const { folders, changed } = await lockedFolders($, dir, commit)
+    if (changed === null) return stopped('git could not compare the lock files of the default branch with the head\'s')
+    const differing = (rel: string, names: string[] = LOCK_FILES) => changed.filter(path => folderOf(path) === rel && names.includes(path.slice(path.lastIndexOf('/') + 1)))
+    const install = work.recipe?.install ?? ''
+    // Where the commits pin different dependencies, the recipe's install, which may reach the registries. It runs before
+    // anything is linked, so it can never write through a link into the story folder.
+    const isInstalled = changed.length > 0 && install !== ''
+    if (isInstalled) {
+      const installed = await runBoxed($, box(install, tree, [tree, cache], 'full'), tree, 600)
+      if (installed.exitCode !== 0) return stopped(`the default branch's dependencies could not be installed (${install} exited ${installed.exitCode ?? '?'})`)
     }
-    return { ran: await runBoxed($, box(baseline.line, tree, [tree, cache]), tree, baseline.timeout_seconds), note: null }
+    const linked: string[] = []
+    const unmet: string[] = []
+    for (const { rel, locks } of folders) {
+      const under = rel ? `${rel}/` : ''
+      let found = 0
+      for (const folder of DEPENDENCY_FOLDERS) {
+        if ((await quiet($, ['test', '-e', `${dir}/${under}${folder}`])).exitCode !== 0) continue
+        found += 1
+        // node_modules is filled from the lock file beside it, so only that lock file decides for it; any other folder
+        // is left to the install line as soon as a lock file beside it differs, as it always was.
+        const pinned = folder === 'node_modules' ? differing(rel, NODE_LOCK_FILES) : differing(rel)
+        const isThere = async () => (await quiet($, ['test', '-e', `${tree}/${under}${folder}`])).exitCode === 0
+        if (!pinned.length) {
+          // The same dependencies, linked: nothing is installed again. After an install, only what it left out.
+          if (isInstalled && await isThere()) continue
+          if ((await quiet($, ['ln', '-s', `${dir}/${under}${folder}`, `${tree}/${under}${folder}`])).exitCode === 0) linked.push(`${under}${folder}`)
+        } else if (folder === 'node_modules' && !(isInstalled && await isThere())) {
+          // Other packages than the story folder has, and nothing installed them here: the check is not run without them.
+          unmet.push(...pinned)
+        }
+      }
+      // The same gap on both sides is said, not hidden: a test that needs them fails on the default branch for that too.
+      if (rel && !found && locks.some(path => NODE_LOCK_FILES.some(name => path.endsWith(`/${name}`)))) notes.push(`  ${baseline.name}: ${rel} has a lock file and no installed dependencies in the story folder, so the default branch ran without them too.`)
+    }
+    if (unmet.length) {
+      const where = [...new Set(unmet)].slice(0, 5).join(', ')
+      return stopped(`the default branch pins different dependencies in ${where} and ${install ? 'the recipe\'s install line did not install them there' : 'the recipe has no install line'}`)
+    }
+    if (linked.length) notes.push(`  ${baseline.name}: the default branch ran with the story folder's dependencies (${linked.join(', ')}).`)
+    const ran = await runBoxed($, box(baseline.line, tree, [tree, cache]), tree, baseline.timeout_seconds)
+    const unended = unfinished(baseline.name, 'on the default branch', ran, baseline.timeout_seconds)
+    return unended ? stopped(unended, ran) : { ran, reason: null, notes }
   } finally {
     await quiet($, ['git', '-C', dir, 'worktree', 'remove', '--force', tree])
     await quiet($, ['rm', '-rf', tree])
