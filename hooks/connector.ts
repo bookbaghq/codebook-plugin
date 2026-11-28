@@ -39,20 +39,21 @@ async function server($: EngineInterface): Promise<Called<string>> {
 
 /** An answer the plugin could not read as JSON: said as such, never taken for an answer with nothing in it (#293). */
 class Unreadable {
-  /** `saved`: the file the engine put the whole answer in, when its note named one that could not be read either. */
-  constructor(readonly text: string, readonly saved: string | null) {}
+  /** `saved`: the file the engine's note named, when it was not read as the answer; `why`: what stopped that. */
+  constructor(readonly text: string, readonly saved: string | null, readonly why: string | null = null) {}
 }
 
 /**
- * Where the engine saved an answer too large to hand over (#293, found with Claude Code 2.1.332). An answer with
- * structuredContent reaches a plugin as one text block of JSON; over 50,000 characters the engine saves that JSON in
- * the session's `tool-results` folder and hands over this note with a short preview instead:
+ * The file an engine's note names for an answer too large to hand over (#293, found with Claude Code 2.1.332). An
+ * answer with structuredContent reaches a plugin as one text block of JSON; over 50,000 characters the engine saves
+ * that JSON in the session's `tool-results` folder and hands over this note with a short preview instead:
  *
  *   <persisted-output>
  *   Output too large (63.7KB). Full output saved to: /…/tool-results/toolu_plugin_….txt
  *
- * Only a file in a `tool-results` folder is read, whatever the note says: the note is text, and a connector could send
- * text that looks like it.
+ * This is the first refusal, by spelling alone: a path that is not a file in a folder named `tool-results`. The note
+ * is text, and a connector could send text that looks like it, so the path is only a claim: `ownSavedAnswer` decides
+ * whether the file is read.
  */
 export function savedAnswer(text: string): string | null {
   if (!text.startsWith('<persisted-output>')) return null
@@ -60,6 +61,39 @@ export function savedAnswer(text: string): string | null {
   if (!path) return null
   const parts = path.replace(/\\/g, '/').split('/')
   return parts.length > 2 && parts.at(-2) === 'tool-results' && parts.at(-1) && !parts.includes('..') ? path : null
+}
+
+/**
+ * Whether the file a note names is this session's own saved answer: its real path to read, or why it is not read.
+ *
+ * The session's folder comes from the engine, never from the note: `$.session.info().transcriptPath` is
+ * `…/projects/<project>/<session id>.jsonl`, and the engine keeps what it saves for that session beside it, in
+ * `<session id>/tool-results/`. The file is read only when it is a regular file, is not itself a symbolic link, and
+ * lands (every link followed) directly inside where that folder lands. So a link out of the folder, another session's
+ * folder and any other folder named `tool-results` are refused. A session that keeps no transcript on this computer
+ * names no folder, and then nothing is read. Never throws.
+ *
+ * Checked a moment before the read, not held until it; a hard link keeps its own spelling and is not told apart.
+ */
+export async function ownSavedAnswer($: EngineInterface, path: string): Promise<{ real: string } | { refused: string }> {
+  let transcript = ''
+  try {
+    transcript = (await $.session.info()).transcriptPath
+  } catch {
+    // An engine without session.info: no folder is known.
+  }
+  if (!/\.jsonl$/i.test(transcript)) return { refused: 'cannot be checked: Claude Code did not say where this session keeps its files' }
+  const folder = await $.fs.stat(`${transcript.slice(0, -'.jsonl'.length)}/tool-results`, { resolve: true }).catch(() => undefined)
+  if (folder?.kind !== 'dir' || !folder.realPath) return { refused: "cannot be checked: this session's own tool-results folder was not found" }
+  const file = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
+  if (file === undefined) return { refused: 'is not there' }
+  if (file.realPath === undefined) return { refused: 'leads nowhere, or Claude Code withheld it' }
+  if (file.isLink) return { refused: 'is a symbolic link' }
+  if (file.kind !== 'file') return { refused: 'is not a regular file' }
+  // Real path against real path, with the separator the engine itself wrote.
+  const root = folder.realPath.replace(/[\\/]$/, '') + (folder.realPath.startsWith('/') ? '/' : '\\')
+  const name = file.realPath.startsWith(root) ? file.realPath.slice(root.length) : ''
+  return name && !/[\\/]/.test(name) ? { real: file.realPath } : { refused: "is not in this session's own tool-results folder" }
 }
 
 async function payload($: EngineInterface, result: McpToolResult): Promise<unknown> {
@@ -72,14 +106,15 @@ async function payload($: EngineInterface, result: McpToolResult): Promise<unkno
     // Not JSON: a saved answer, a cut one, or plain words.
   }
   const saved = savedAnswer(text)
-  if (saved !== null) {
-    try {
-      return JSON.parse(await $.fs.read(saved))
-    } catch {
-      // The file is gone, too large to read or not JSON: say so below.
-    }
+  if (saved === null) return new Unreadable(text, null)
+  const own = await ownSavedAnswer($, saved)
+  if ('refused' in own) return new Unreadable(text, saved, own.refused)
+  try {
+    return JSON.parse(await $.fs.read(own.real))
+  } catch {
+    // Gone since the look, too large to read or not JSON.
+    return new Unreadable(text, saved, 'could not be read as JSON')
   }
-  return new Unreadable(text, saved)
 }
 
 /** Calls one connector tool. A refusal (NOT_FOUND, CONFLICT, ...) is a result, never a throw. */
@@ -116,7 +151,7 @@ export async function call<T>($: EngineInterface, tool: string, args: Record<str
       ok: false,
       code: 'UNREADABLE',
       message: read.saved !== null
-        ? `CodeBook's answer to ${tool} could not be read: it was too large for Claude Code to hand to the plugin, and the file Claude Code saved it in (${read.saved}) could not be read as JSON.`
+        ? `CodeBook's answer to ${tool} could not be read: it was too large for Claude Code to hand to the plugin, and the file its note names (${read.saved}) ${read.why ?? 'was not read'}.`
         : `CodeBook's answer to ${tool} could not be read: ${read.text.length.toLocaleString('en-US')} characters that are not JSON, starting "${read.text.slice(0, 80).replace(/\s+/g, ' ')}".`,
       isSignIn: false,
     }

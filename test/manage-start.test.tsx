@@ -54,11 +54,42 @@ function largeBrief(args: { backlog_limit?: unknown; backlog_offset?: unknown })
 const savedNote = (path: string, json: string) =>
   `<persisted-output>\nOutput too large (${(json.length / 1024).toFixed(1)}KB). Full output saved to: ${path}\n\nPreview (first 2KB):\n${json.slice(0, 2000)}\n...\n</persisted-output>`
 
-/** A session whose connector answers manager_brief through `answer`; `files` are the engine's saved answers. */
+/**
+ * One path on the stand-in disk, as `$.fs.stat` answers it. `lands`: where it leads with every link followed (left
+ * out: where it is; null: nowhere, or a look the engine withheld). `text`: what a read of the path gives, links
+ * followed, so a refused path that holds a whole brief would start the watch if it were read.
+ */
+type Entry = { kind: 'file' | 'dir' | 'other'; isLink?: boolean; lands?: string | null; text?: string }
+
+const POSIX = '/Users/dev/.claude/projects/-Users-dev-code-payments/0b798a53'
+const WINDOWS = 'C:\\Users\\dev\\.claude\\projects\\C--code-payments\\0b798a53'
+
+/**
+ * A session whose connector answers manager_brief through `answer`. `open` says where the engine keeps this session's
+ * transcript and makes its tool-results folder; `put` places a path on the stand-in disk.
+ */
 function session(on: On, name: string, answer: (args: Record<string, unknown>) => unknown) {
-  const store = new Map<string, unknown>(), files = new Map<string, string>()
+  const store = new Map<string, unknown>(), disk = new Map<string, Entry>()
   const briefs: Record<string, unknown>[] = [], read: string[] = [], submitted: string[] = []
   const clock = mock.clock(on, { now: 1_000_000 })
+  // The engine takes either separator, and answers a real path with its computer's own. A test host that is not
+  // Windows may hand a hook a Windows path with its working folder before it: the drive letter starts the key.
+  const key = (path: string) => path.replace(/\\/g, '/').replace(/^.*?(?=[A-Za-z]:\/)/, '')
+  const native = (path: string) => /^[A-Za-z]:\//.test(key(path)) ? key(path).replace(/\//g, '\\') : key(path)
+  const put = (path: string, entry: Entry) => { disk.set(key(path), entry) }
+  let transcript = ''
+  const open = (path: string, lands?: string) => {
+    transcript = path
+    if (path) put(path.slice(0, -'.jsonl'.length) + '/tool-results', { kind: 'dir', ...(lands !== undefined && { lands }) })
+  }
+  on('session.info', () => ({ value: { transcriptPath: transcript } }))
+  on('fs.stat', (_, e) => {
+    const entry = disk.get(key(e.path))
+    if (entry === undefined) return { deny: 'fs.stat failed: ENOENT' } as never
+    const lands = entry.lands === undefined ? native(e.path) : entry.lands
+    return { value: { kind: entry.kind, size: entry.text?.length ?? 0, mtimeMs: 0, isLink: entry.isLink ?? false,
+      ...(e.resolve && lands !== null && { realPath: lands }) } }
+  })
   on('session.id', () => ({ value: name }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -68,11 +99,10 @@ function session(on: On, name: string, answer: (args: Record<string, unknown>) =
   on('store.set', (_, e) => { store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', (_, e) => { store.delete(e.key); return { value: undefined } })
   on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
-  // The engine names the saved file with this computer's separators: match it with either, or both.
   on('fs.read', (_, e) => {
     const path = String((e as { path?: unknown }).path)
     read.push(path)
-    const saved = files.get(path.replace(/\\/g, '/').split('/').at(-1) ?? '')
+    const saved = disk.get(key(path))?.text
     return (saved === undefined ? { deny: 'ENOENT: no such file' } : { value: saved }) as never
   })
   on('mcp.call', (_, e) => {
@@ -83,23 +113,23 @@ function session(on: On, name: string, answer: (args: Record<string, unknown>) =
   })
   on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text, context: e.context } as never })
   const checkpoint = () => (store.get(CONTINUATION_STORE + name) as { value: CodebookContinuation } | undefined)?.value
-  return { clock, files, briefs, read, submitted, checkpoint }
+  return { clock, open, put, briefs, read, submitted, checkpoint }
 }
 
 test('factory manage starts for a large brief that grants run here', async ($, on) => {
   let form: Form = 'saved', saves = 0
   const sizes: number[] = []
-  const { clock, files, briefs, read, checkpoint } = session(on, 'large-brief', args => {
+  const { clock, open, put, briefs, read, checkpoint } = session(on, 'large-brief', args => {
     const data = largeBrief(args), text = JSON.stringify(data, null, 2), json = JSON.stringify(data)
     sizes.push(text.length, json.length)
     if (form === 'text') return { content: [{ type: 'text', text }] }
     if (form === 'structured') return { structuredContent: data, content: [] }
-    const file = `toolu_plugin_${++saves}.txt`
-    files.set(file, json)
-    const folder = form === 'saved-windows'
-      ? 'C:\\Users\\dev\\.claude\\projects\\C--code-payments\\0b798a53\\tool-results\\'
-      : '/Users/dev/.claude/projects/-Users-dev-code-payments/0b798a53/tool-results/'
-    return { content: [{ type: 'text', text: savedNote(folder + file, json) }] }
+    // The engine names the saved file with this computer's separators, in this session's own folder.
+    const windows = form === 'saved-windows'
+    open((windows ? WINDOWS : POSIX) + '.jsonl')
+    const path = (windows ? WINDOWS + '\\tool-results\\' : POSIX + '/tool-results/') + `toolu_plugin_${++saves}.txt`
+    put(path, { kind: 'file', text: json })
+    return { content: [{ type: 'text', text: savedNote(path, json) }] }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -138,7 +168,7 @@ test('factory manage names what is missing when it cannot start', async ($, on) 
       says: ["CodeBook's answer to manager_brief could not be read", '65,000 characters that are not JSON'] },
     { name: 'the saved answer is gone',
       answer: { content: [{ type: 'text', text: savedNote('/Users/dev/.claude/projects/p/s/tool-results/toolu_plugin_gone.txt', JSON.stringify(whole)) }] },
-      says: ["CodeBook's answer to manager_brief could not be read", 'too large for Claude Code to hand to the plugin', 'toolu_plugin_gone.txt'] },
+      says: ["CodeBook's answer to manager_brief could not be read", 'too large for Claude Code to hand to the plugin', 'toolu_plugin_gone.txt) is not there'] },
     { name: 'a note that names a file outside tool-results',
       answer: { content: [{ type: 'text', text: savedNote('/Users/dev/.claude/settings.json', JSON.stringify(whole)) }] },
       says: ["CodeBook's answer to manager_brief could not be read", 'characters that are not JSON'] },
@@ -159,7 +189,8 @@ test('factory manage names what is missing when it cannot start', async ($, on) 
       says: ['has no backlog list for Software delivery'] },
   ]
   let now = cases[0]!
-  const { read, checkpoint } = session(on, 'cannot-start', () => now.answer)
+  const { open, read, checkpoint } = session(on, 'cannot-start', () => now.answer)
+  open('/Users/dev/.claude/projects/p/s.jsonl')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const answers: string[] = []
@@ -175,6 +206,62 @@ test('factory manage names what is missing when it cannot start', async ($, on) 
   expect(checkpoint()?.manager).toBe(undefined)
   // The file a look-alike note named was never opened.
   expect(read.some(path => path.replace(/\\/g, '/').endsWith('/settings.json'))).toBe(false)
+})
+
+// The note's path is a connector's claim. Each refused path below would give a whole brief if it were read.
+test("a saved answer is read only from this session's own tool-results folder", async ($, on) => {
+  const json = JSON.stringify(largeBrief({ backlog_limit: 1 }))
+  const brief: Entry = { kind: 'file', text: json }
+  const own = POSIX + '/tool-results', other = POSIX.replace('0b798a53', '7c11d2e9') + '/tool-results'
+  const outside = '/Users/dev/.claude/settings.json', volume = '/Volumes/dot/claude/0b798a53/tool-results'
+  const elsewhere = "is not in this session's own tool-results folder"
+  type Case = { name: string; path: string; disk: [string, Entry][]; transcript?: string; lands?: string; refused?: string; reads?: string[] }
+  const cases: Case[] = [
+    { name: 'the real saved answer', path: own + '/toolu_plugin_1.txt', disk: [[own + '/toolu_plugin_1.txt', brief]], reads: [own + '/toolu_plugin_1.txt'] },
+    { name: 'the real saved answer, where the home folder is a link to another volume', path: own + '/toolu_plugin_2.txt', lands: volume,
+      disk: [[own + '/toolu_plugin_2.txt', { kind: 'file', lands: volume + '/toolu_plugin_2.txt' }], [volume + '/toolu_plugin_2.txt', brief]],
+      reads: [volume + '/toolu_plugin_2.txt'] },
+    { name: 'a symbolic link in the right folder that points outside it', path: own + '/toolu_plugin_3.txt',
+      disk: [[own + '/toolu_plugin_3.txt', { ...brief, isLink: true, lands: outside }], [outside, brief]], refused: 'is a symbolic link' },
+    { name: 'a symbolic link in the right folder that points inside it', path: own + '/toolu_plugin_4.txt',
+      disk: [[own + '/toolu_plugin_4.txt', { ...brief, isLink: true, lands: own + '/toolu_plugin_1.txt' }]], refused: 'is a symbolic link' },
+    { name: "a file in another session's tool-results folder", path: other + '/toolu_plugin_1.txt',
+      disk: [[other, { kind: 'dir' }], [other + '/toolu_plugin_1.txt', brief]], refused: elsewhere },
+    { name: 'a file in a folder merely named tool-results', path: '/tmp/tool-results/toolu_plugin_1.txt',
+      disk: [['/tmp/tool-results', { kind: 'dir' }], ['/tmp/tool-results/toolu_plugin_1.txt', brief]], refused: elsewhere },
+    { name: 'a file reached through a linked folder in the right folder', path: own + '/linked/tool-results/toolu_plugin_1.txt',
+      disk: [[own + '/linked/tool-results/toolu_plugin_1.txt', { ...brief, lands: '/tmp/tool-results/toolu_plugin_1.txt' }]], refused: elsewhere },
+    { name: 'a file in a folder inside the right folder', path: own + '/tool-results/toolu_plugin_1.txt',
+      disk: [[own + '/tool-results/toolu_plugin_1.txt', brief]], refused: elsewhere },
+    { name: 'a folder', path: own + '/toolu_plugin_5.txt', disk: [[own + '/toolu_plugin_5.txt', { kind: 'dir', text: json }]], refused: 'is not a regular file' },
+    { name: 'a path the engine withheld', path: own + '/toolu_plugin_6.txt',
+      disk: [[own + '/toolu_plugin_6.txt', { kind: 'other', isLink: true, lands: null, text: json }]], refused: 'leads nowhere, or Claude Code withheld it' },
+    { name: 'a saved answer that is not JSON', path: own + '/toolu_plugin_7.txt', disk: [[own + '/toolu_plugin_7.txt', { kind: 'file', text: '<html>' }]],
+      refused: 'could not be read as JSON', reads: [own + '/toolu_plugin_7.txt'] },
+    { name: 'a session whose transcript the engine does not name', path: own + '/toolu_plugin_1.txt', transcript: '', disk: [],
+      refused: 'cannot be checked: Claude Code did not say where this session keeps its files' },
+  ]
+  let now = cases[0]!
+  const { open, put, read, checkpoint } = session(on, 'own-folder', () => ({ content: [{ type: 'text', text: savedNote(now.path, json) }] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (now of cases) {
+    open(now.transcript ?? POSIX + '.jsonl', now.lands)
+    for (const [path, entry] of now.disk) put(path, entry)
+    const before = read.length
+    const said = (await $.command.run(typed('manage Stand-in Factory'))).text ?? ''
+    // Nothing is opened but the session's own file, by where it really is.
+    expect(read.slice(before), now.name).toEqual(now.reads ?? [])
+    if (now.refused === undefined) {
+      expect(said, now.name).toContain('Watching Software delivery (standin293, wf22) for local manager work.')
+      await $.command.run(typed('stop'))
+    } else {
+      expect(said, now.name).toContain("CodeBook's answer to manager_brief could not be read")
+      expect(said, now.name).toContain(`(${now.path}) ${now.refused}.`)
+      expect(said, now.name).not.toContain('Watching')
+      expect(checkpoint()?.manager, now.name).toBe(undefined)
+    }
+  }
 })
 
 test('a saved answer is read only from a tool-results folder, with POSIX, Windows and mixed paths', () => {
