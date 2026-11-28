@@ -473,9 +473,13 @@ const RUNTIME_PATHS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/lib', '/u
   '/lib', '/lib64', '/usr/local/bin', '/usr/local/lib', '/opt/homebrew/bin', '/opt/homebrew/opt', '/opt/homebrew/Cellar']
 const TOOL_PATH = '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin'
 
+/** The run's own installed dependencies a delegated command may read, and what inside them it may not. */
+type Dependencies = { reads: string[]; hides: [string, 'dir' | 'file'][] }
+
 // A delegated command receives a read-only checkout, fresh HOME/temp and system runtimes.
 // The ordinary personal box may use saved host rules and shared caches; this one never starts that proxy.
-function delegatedBox(sandbox: Sandbox, dir: string, scratch: string, args: string[], gitDirIsFolder: boolean | null, metadata: string[] = []): string[] | null {
+// `deps` adds the verified node_modules folders of the run's worktree, read-only, and nothing else of that worktree.
+function delegatedBox(sandbox: Sandbox, dir: string, scratch: string, args: string[], gitDirIsFolder: boolean | null, metadata: string[] = [], deps: Dependencies = { reads: [], hides: [] }): string[] | null {
   if (!sandbox.bin) return null
   const path = sandbox.kind === 'seatbelt' ? '/Applications/Xcode.app/Contents/Developer/usr/bin:/Library/Developer/CommandLineTools/usr/bin:' + TOOL_PATH : TOOL_PATH
   const inner = ['/usr/bin/env', '-i', 'PATH=' + path, 'HOME=' + scratch, 'TMPDIR=' + scratch,
@@ -483,15 +487,19 @@ function delegatedBox(sandbox: Sandbox, dir: string, scratch: string, args: stri
   if (sandbox.kind === 'bubblewrap') return [sandbox.bin, '--unshare-all', '--die-with-parent', '--new-session',
     ...RUNTIME_PATHS.flatMap(path => ['--ro-bind-try', path, path]), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
     '--ro-bind', dir, dir, ...metadata.flatMap(path => ['--ro-bind-try', path, path]),
+    ...deps.reads.flatMap(path => ['--ro-bind', path, path]),
+    ...deps.hides.flatMap(([path, kind]) => kind === 'dir' ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]),
     ...(metadata.length || gitDirIsFolder === null ? [] : gitDirIsFolder ? ['--tmpfs', dir+'/.git'] : ['--ro-bind', '/dev/null', dir+'/.git']),
     '--bind', scratch, scratch, '--chdir', dir, ...inner]
   if (sandbox.kind !== 'seatbelt') return null
-  const readable = [...RUNTIME_PATHS, '/System', '/Library/Developer/CommandLineTools', '/usr/libexec', '/Applications/Xcode.app/Contents/Developer/usr', dir, scratch, ...metadata]
+  const readable = [...RUNTIME_PATHS, '/System', '/Library/Developer/CommandLineTools', '/usr/libexec', '/Applications/Xcode.app/Contents/Developer/usr', dir, scratch, ...metadata, ...deps.reads]
   const profile = ['(version 1)', '(allow default)', '(deny file-read* file-write* (subpath "/"))',
     '(allow file-read-metadata)', '(allow file-read* ' + readable.map(path => '(subpath ' + quote(path) + ')').join(' ')
       + ' (literal "/") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (regex #"^/dev/fd/"))',
     '(allow file-write* (subpath '+quote(scratch)+') (literal "/dev/null") (regex #"^/dev/fd/"))',
     ...(metadata.length ? [] : ['(deny file-read* (subpath '+quote(dir+'/.git')+'))']),
+    // The last matching rule decides: these come after the folders they sit in.
+    ...deps.hides.map(([path]) => '(deny file-read* (subpath '+quote(path)+'))'),
     '(deny mach-lookup)', '(deny network*)', ...(metadata.length ? [] : ['(allow network-outbound (remote ip "localhost:*"))',
     '(allow network-inbound (local ip "localhost:*"))', '(allow network-bind (local ip "localhost:*"))'])].join('\n')
   return [sandbox.bin, '-p', profile, ...inner]
@@ -513,9 +521,31 @@ async function cleanPinned($: EngineInterface, sha: string, box: (argv: string[]
     && extra.exitCode === 0 && !extra.stdout
 }
 
-type DependencyProblem = { code: 'missing' | 'lock_mismatch' | 'runtime_mismatch' | 'unsupported'; detail: string }
-type Prepared = { source: string; work: string; provenance: string }
+/**
+ * Why a delegated check's source and dependencies could not be made ready. `final` means waiting cannot change the
+ * answer (the checkout is not the commit alone, or the dependencies the run installed are not its lockfile's): the
+ * proof ends with this reason. Without it the proof stays queued in CodeBook as a dependency wait.
+ */
+type DependencyProblem = { code: 'missing' | 'lock_mismatch' | 'runtime_mismatch' | 'unsupported' | 'dirty'; detail: string; final?: boolean }
+/**
+ * A delegated check's source and dependencies, ready. `deps` are the run's own node_modules folders the command may
+ * read (none when the packages were rebuilt from the npm cache); `recheck` looks at the checkout again after the
+ * command ran, when it read anything there.
+ */
+type Prepared = { source: string; work: string; provenance: string; deps: Dependencies; recheck: (() => Promise<DependencyProblem | null>) | null }
 const unavailable = (detail: string): DependencyProblem => ({ code: 'unsupported', detail })
+const PROBLEM_CODES = ['missing', 'lock_mismatch', 'runtime_mismatch', 'unsupported', 'dirty']
+/**
+ * The error a proof ends with when its check never started for a reason that waiting cannot change. A checkout that
+ * is not the commit alone is reported as dirty, and CodeBook may put its own sentence in place of this one: what Git
+ * named goes in the output, which it keeps.
+ */
+export function endedBecause(problem: { code: string; detail: string }): string {
+  return problem.code === 'dirty'
+    ? 'The checkout is not the pinned commit alone, so the delegated check did not run.'
+    : 'Dependencies could not be prepared, so the delegated check did not run: ' + problem.detail
+}
+const CHANGED_MEANWHILE = 'The checkout or its installed dependencies changed while the check ran, so its result does not count.'
 
 async function prepareLocked(
   $: EngineInterface,
@@ -544,16 +574,27 @@ async function prepareLocked(
   const source = physical + '/source',
     cache = home + '/.npm/_cacache/content-v2/sha512'
   const headers = ['/usr/local/include/node', '/usr/include/node', '/opt/homebrew/include/node']
-  let identity = '',
-    provenance = ''
-  for (const mode of ['stage', 'build']) {
-    // Only fixed preparer code sees the content-addressed cache or original Git metadata. The compiler receives neither.
+  type Answer = {
+    ready?: boolean
+    identity?: string
+    runtime?: string
+    locks?: [string, string][]
+    installed?: { lock: string; modules: string; record: string; packages: number }[]
+    absent?: string[]
+    hidden?: [string, string][]
+    code?: DependencyProblem['code']
+    detail?: string
+    final?: boolean
+  }
+  // Only fixed preparer code sees the content-addressed cache, the checkout as it stands or original Git metadata.
+  // The compiler receives none of them.
+  const preparer = async (mode: 'stage' | 'build' | 'check'): Promise<Answer | DependencyProblem> => {
     const systemPython =
       sandbox.kind === 'seatbelt' ? ['/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework'] : []
-    const scope = mode === 'stage' ? [...metadata, cache, ...systemPython] : [...headers, ...systemPython]
+    const scope = mode === 'build' ? [...headers, ...systemPython] : [...metadata, ...(mode === 'stage' ? [cache] : []), ...systemPython]
     const argv = delegatedBox(
       sandbox,
-      mode === 'stage' ? checkout : source,
+      mode === 'build' ? source : checkout,
       physical,
       ['python3', '-I', '-S', '-c', lockedDependencySource, mode, checkout, target.commit!, physical, cache],
       null,
@@ -561,14 +602,7 @@ async function prepareLocked(
     )
     if (!argv) return unavailable('The system cannot confine the offline dependency preparer.')
     const ran = await quiet($, argv, physical, 300000, true)
-    let answer: {
-      ready?: boolean
-      identity?: string
-      runtime?: string
-      locks?: [string, string][]
-      code?: DependencyProblem['code']
-      detail?: string
-    }
+    let answer: Answer
     try {
       answer = JSON.parse(ran.stdout)
     } catch {
@@ -577,24 +611,58 @@ async function prepareLocked(
       )
     }
     if (ran.exitCode || !answer.ready)
-      return answer.code &&
-        ['missing', 'lock_mismatch', 'runtime_mismatch', 'unsupported'].includes(answer.code) &&
-        typeof answer.detail === 'string'
-        ? { code: answer.code, detail: answer.detail.slice(0, 430) }
+      return answer.code && PROBLEM_CODES.includes(answer.code) && typeof answer.detail === 'string'
+        ? { code: answer.code, detail: answer.detail.slice(0, 430), ...(answer.final === true ? { final: true } : {}) }
         : unavailable('The isolated dependency preparation failed.')
-    if (!/^[a-f0-9]{64}$/.test(answer.identity ?? '') || (identity && identity !== answer.identity))
+    return answer
+  }
+  let identity = '',
+    provenance = ''
+  const deps: Dependencies = { reads: [], hides: [] }
+  for (const mode of ['stage', 'build'] as const) {
+    const answer = await preparer(mode)
+    if ('code' in answer && answer.code) return answer as DependencyProblem
+    const ready = answer as Answer
+    if (!/^[a-f0-9]{64}$/.test(ready.identity ?? '') || (identity && identity !== ready.identity))
       return { code: 'lock_mismatch', detail: 'The staged lockfile or runtime identity changed.' }
-    identity = answer.identity!
+    identity = ready.identity!
     if (
-      !Array.isArray(answer.locks) ||
-      answer.locks.length > 64 ||
-      !answer.locks.every(([name, digest]) => typeof name === 'string' && name.length <= 256 && /^[a-f0-9]{64}$/.test(digest))
+      !Array.isArray(ready.locks) ||
+      ready.locks.length > 64 ||
+      !ready.locks.every(([name, digest]) => typeof name === 'string' && name.length <= 256 && /^[a-f0-9]{64}$/.test(digest))
     )
       return unavailable('The bundle lockfile manifest is unavailable.')
-    const locks = answer.locks.map(([name, digest]) => name + '=' + digest).join(', ')
-    provenance = 'Offline dependencies ' + identity + '; ' + answer.runtime + (locks ? '; ' + locks : '; no locks')
+    const locks = ready.locks.map(([name, digest]) => name + '=' + digest).join(', ')
+    // The run's own node_modules, accepted by the preparer: each is that lockfile's folder inside this checkout, and
+    // every entry hidden from the command lies inside one of them. Anything else is not given to the box.
+    const installed = Array.isArray(ready.installed) ? ready.installed : []
+    const hidden = Array.isArray(ready.hidden) ? ready.hidden : []
+    const absent = Array.isArray(ready.absent) ? ready.absent.filter(name => typeof name === 'string') : []
+    const plainPath = (path: unknown): path is string => typeof path === 'string' && path.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(path) && !path.split('/').includes('..')
+    const reads = installed.map(one => one?.modules)
+    const lockOf = new Set(ready.locks.map(([name]) => checkout + '/' + name.replace(/package-lock\.json$/, 'node_modules')))
+    if (
+      installed.length > 64 || hidden.length > 64 * 64 ||
+      !installed.every(one => plainPath(one?.modules) && lockOf.has(one.modules) && typeof one.lock === 'string' && /^[a-f0-9]{64}$/.test(one.record ?? '') && Number.isSafeInteger(one.packages)) ||
+      !hidden.every(one => Array.isArray(one) && plainPath(one[0]) && (one[1] === 'dir' || one[1] === 'file') && reads.some(read => one[0].startsWith(read + '/')))
+    )
+      return { code: 'unsupported', detail: 'The preparer named a dependency folder outside the checkout.', final: true }
+    deps.reads = reads as string[]
+    deps.hides = hidden.map(([path, kind]) => [path, kind === 'dir' ? 'dir' : 'file'])
+    provenance = installed.length
+      ? 'Installed dependencies ' + identity + '; ' + ready.runtime + '; ' + locks
+        + '; read-only from the run\'s worktree: ' + installed.map(one => one.lock + ' (' + one.packages + ' packages, install record ' + one.record.slice(0, 16) + ')').join(', ')
+        + (absent.length ? '; not installed there, so not given: ' + absent.slice(0, 8).join(', ') : '')
+        + (deps.hides.length ? '; ' + deps.hides.length + ' other ' + (deps.hides.length === 1 ? 'entry' : 'entries') + ' in node_modules hidden' : '')
+      : 'Offline dependencies ' + identity + '; ' + ready.runtime + (locks ? '; ' + locks : '; no locks')
   }
-  return { source, work: physical + '/work', provenance }
+  const recheck = deps.reads.length
+    ? async (): Promise<DependencyProblem | null> => {
+        const answer = await preparer('check')
+        return 'code' in answer && answer.code ? (answer as DependencyProblem) : null
+      }
+    : null
+  return { source, work: physical + '/work', provenance, deps, recheck }
 }
 
 async function parkDependency($: EngineInterface, target: ProofWaiting, problem: DependencyProblem) {
@@ -616,7 +684,7 @@ async function parkDependency($: EngineInterface, target: ProofWaiting, problem:
   return { isRun: false, text: 'Waiting for offline dependencies: ' + problem.detail }
 }
 
-async function runDelegated($: EngineInterface, target: ProofWaiting, work: ProofWork, dir: string, sandbox: Sandbox, prepared?:Prepared) {
+async function runDelegated($: EngineInterface, target: ProofWaiting, work: ProofWork, dir: string, sandbox: Sandbox, prepared?:Prepared, problem?:DependencyProblem) {
   const steps = work.steps ?? [], sha = work.expected_commit ?? ''
   const refused = 'Delegated proof requires a supported native sandbox, clean exact checkout and bounded loopback check without setup or baseline.'
   const valid = target.delegated_focused_version === 1 && target.commit === sha && FULL_COMMIT.test(sha) && !!sandbox.bin
@@ -629,13 +697,23 @@ async function runDelegated($: EngineInterface, target: ProofWaiting, work: Proo
   for (const step of steps) {
     let ran: Ran = { exitCode:null, output:'', isTruncated:false, isTimedOut:false, error:refused, ms:0 }
     let pinned = false
-    if (valid && prepared) {
+    let said = ''
+    if (valid && problem) {
+      // Nothing ran. A dependency problem was found on a checkout the preparer had shown to be the commit alone;
+      // a checkout that is not is reported as such, with what Git named.
+      pinned = problem.code !== 'dirty'
+      said = pinned ? '' : problem.detail
+      ran = { ...ran, error: endedBecause(problem) }
+    } else if (valid && prepared) {
       const command=delegatedCommand(step.line)
-      const argv=command ? delegatedBox(sandbox,prepared.source,prepared.work,command,null) : null
+      const argv=command ? delegatedBox(sandbox,prepared.source,prepared.work,command,null,[],prepared.deps) : null
       if (argv) {
         ran=await runBoxed($,argv,prepared.source,step.timeout_seconds)
-        // The source and dependency tree were built from the pinned commit outside this command's write grants.
-        pinned=true
+        // The source was built from the pinned commit outside this command's write grants, and so were dependencies
+        // rebuilt from the cache. Dependencies read from the run's worktree are looked at again now.
+        const after = prepared.recheck ? await prepared.recheck() : null
+        pinned = after === null
+        if (after) { said = after.detail; ran = { ...ran, exitCode:null, output:'', error:CHANGED_MEANWHILE } }
       }
     } else if (valid) {
       const temp = await quiet($, ['/usr/bin/mktemp', '-d', '/tmp/codebook-delegated-XXXXXXXX'])
@@ -666,12 +744,12 @@ async function runDelegated($: EngineInterface, target: ProofWaiting, work: Proo
         }
       }
     }
-    const output = (ran.output+(prepared?'\n'+prepared.provenance:'')).slice(-MAX_SENT_OUTPUT)
+    const output = (said || ran.output+(prepared?'\n'+prepared.provenance:'')).slice(-MAX_SENT_OUTPUT)
     const sent = await report($, work, {run:step.run, delegated_focused_version:1, network:'loopback',
       sandbox:sandbox.kind, exit_code:ran.exitCode, output, output_sha256:await sha256Hex(output),
       commit:pinned ? sha : null, dirty:!pinned, duration_ms:ran.ms, timed_out:ran.isTimedOut, ...(ran.error ? {error:ran.error} : {})})
     if (!sent.ok) notes.push('CodeBook did not record ' + step.name + ': ' + sent.message)
-    outcomes.push({name:step.name, baseline:step.baseline, status:ran.error ? 'not run: '+ran.error : (sent.status ?? 'not recorded'),
+    outcomes.push({name:step.name, baseline:step.baseline, status:ran.error ? 'not run: '+ran.error+(said ? ' '+said : '') : (sent.status ?? 'not recorded'),
       exitCode:ran.exitCode, tests:sent.tests ?? 0, newFailures:null, isDirty:!pinned, commit:pinned ? sha : null})
   }
   return {isRun:true, text:summaryOf(target.repository, sandbox, outcomes, notes, 'Network: local loopback only.')}
@@ -785,17 +863,22 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
       }
       // Offline preparation can outlive the manager's route. Recheck before either queue mutation.
       if (authorized && !await authorized()) return { isRun: false, text: 'The recovery route changed before the proof claim.' }
-      if (prepared && 'code' in prepared) return await parkDependency($, target, prepared)
+      const problem = prepared && 'code' in prepared ? prepared : undefined
+      // A problem that waiting can mend (a package missing from the npm cache) keeps the proof queued. One it cannot
+      // (the checkout is not the commit alone, the installed dependencies are not the lockfile's) ends the proof with
+      // that reason, so whoever asked reads why and nothing stays waiting.
+      if (problem && !problem.final) return await parkDependency($, target, problem)
       const claimed = await call<ProofWork>($, 'claim_proof', {
         proof: target.proof,
         delegated_focused_version: 1,
-        ...(prepared && { dependency_wait_version: 1 })
+        // A proof parked earlier is only given to an executor that names the dependency protocol.
+        ...(prepared && (!problem || target.dependency_wait) ? { dependency_wait_version: 1 } : {})
       })
       if (!claimed.ok) return { isRun: false, text: claimed.message }
       const work = claimed.data
       if (work.proof !== target.proof || !work.token || !work.report_url || !work.steps)
         return { isRun: false, text: 'The delegated proof was unavailable.' }
-      return await runDelegated($, target, work, dir, delegatedSandbox, prepared)
+      return await runDelegated($, target, work, dir, delegatedSandbox, problem ? undefined : prepared as Prepared | undefined, problem)
     } finally {
       if (scratch) await quiet($, ['/bin/rm', '-rf', scratch])
     }

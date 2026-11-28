@@ -1,4 +1,7 @@
 // Fixed operator code. It runs in a separate, network-disabled native sandbox before the repository is allowed to execute.
+// It checks that the checkout is the commit alone, copies the commit's tracked files out of Git, and makes the
+// dependencies ready: the run's own node_modules when npm's install record shows it is the lockfile's (read in place,
+// never copied or changed), else packages rebuilt from the content-addressed npm cache. Modes: stage, build, check.
 export const lockedDependencySource = String.raw`"""Run only the plugin's fixed preparation steps. No project or package code is imported."""
 import base64
 import hashlib
@@ -23,11 +26,49 @@ SQLITE = 'sha512-8VYKM3MjCa9WcaSAI3hzwhmyHVlH8tiGFwf0RlTsZPWJ1I5MkzjiudCo4KC4DxO
 
 class Wait(Exception):
 
-    def __init__(self, code, detail):
-        self.code, self.detail = (code, detail)
+    def __init__(self, code, detail, final=False):
+        self.code, self.detail, self.final = (code, detail, final)
 
 def stop(code, detail):
     raise Wait(code, detail)
+
+def end(code, detail):
+    # Waiting cannot change this answer: the proof ends with the reason instead of staying queued.
+    raise Wait(code, detail, True)
+
+def shown(raw):
+    text = raw.decode('utf8', 'replace') if isinstance(raw, bytes) else str(raw)
+    return ''.join((c if 32 <= ord(c) < 127 else '?' for c in text))[:120]
+
+def git_env():
+    return {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_TERMINAL_PROMPT': '0'}
+
+def git_args(repo):
+    return ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', str(repo)]
+
+def clean(repo):
+    # The checkout must be the commit alone. Git's ignore rules decide what may sit beside it: an ignored
+    # folder is never copied or shown to the check; anything Git would report ends the proof.
+    env, git = (git_env(), git_args(repo))
+    flags = run(git + ['ls-files', '--cached', '-v', '-z'], env=env).split(b'\x00')
+    if len(flags) > 80001 or flags[-1] != b'' or any((not f.startswith(b'H ') for f in flags[:-1])):
+        end('dirty', 'The index marks tracked files that Git does not compare with the checkout (assume-unchanged or skip-worktree).')
+    changed = [entry for entry in run(git + ['status', '--porcelain', '-z'], env=env).split(b'\x00') if entry]
+    if changed:
+        first = changed[0]
+        kind = 'an untracked file that Git does not ignore' if first[:2] == b'??' else 'a changed tracked file'
+        more = ' and ' + str(len(changed) - 1) + ' more' if len(changed) > 1 else ''
+        end('dirty', 'The checkout has ' + kind + ': ' + shown(first[3:]) + more + '.')
+
+def plain(path, limit):
+    # An ordinary bounded file, never a link.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError('not an ordinary file')
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise OSError('too large')
+    return data
 
 def safe_parts(name, archive=False):
     parts = name.rstrip('/').split('/')
@@ -177,13 +218,110 @@ def extract(cache, where, entry, budget):
         if not dest.is_symlink():
             dest.symlink_to(os.path.relpath(target, bin_dir))
 
+def modules_of(repo, rel):
+    return repo.joinpath(*PurePosixPath(rel).parent.parts) / 'node_modules'
+
+def installed(repo, rel, lock):
+    """The run's own node_modules for one lockfile, accepted only as the set npm recorded for exactly that lockfile.
+
+    npm writes node_modules/.package-lock.json when it installs. It must name every package of the committed
+    lockfile with the same version, source and integrity, and nothing else; each package's own manifest must carry
+    that version. This shows which packages are installed. It does not hash their files against the registry.
+    """
+    modules = modules_of(repo, rel)
+    label = str(PurePosixPath(rel).parent / 'node_modules')
+    again = ' Install again from ' + rel + ' (npm ci) in the worktree of the run.'
+    if not stat.S_ISDIR(os.lstat(modules).st_mode):
+        end('unsupported', label + ' is a link or a file, not an installed folder.' + again)
+    try:
+        raw = plain(modules / '.package-lock.json', 32 << 20)
+        have = json.loads(raw).get('packages')
+    except (OSError, ValueError, AttributeError):
+        have = None
+    if not isinstance(have, dict):
+        end('unsupported', label + ' has no npm install record (.package-lock.json).' + again)
+    real = {str(modules)}
+    def folder(name):
+        at = modules.parent
+        for part in name.split('/'):
+            at = at / part
+            if str(at) not in real:
+                try:
+                    is_folder = stat.S_ISDIR(os.lstat(at).st_mode)
+                except OSError:
+                    is_folder = False
+                if not is_folder:
+                    end('lock_mismatch', name + ' is not an installed folder in ' + label + '.' + again)
+                real.add(str(at))
+        return at
+    tops = {}
+    count = 0
+    for name, entry in sorted(lock['packages'].items()):
+        if not name:
+            continue
+        if not PACKAGE.fullmatch(name) or not isinstance(entry, dict) or entry.get('link'):
+            end('unsupported', 'File and linked dependencies are unavailable in ' + rel + '.')
+        got = have.get(name)
+        if got is None:
+            # npm leaves out an optional package that does not fit this platform.
+            if entry.get('optional') is True:
+                continue
+            end('lock_mismatch', name + ' from ' + rel + ' is not installed.' + again)
+        fields = ['version', 'inBundle'] if entry.get('inBundle') else ['version', 'resolved', 'integrity']
+        if not isinstance(got, dict) or not isinstance(entry.get('version'), str) or any((entry.get(f) != got.get(f) for f in fields)):
+            end('lock_mismatch', 'Installed ' + name + ' differs from ' + rel + '.' + again)
+        if not entry.get('inBundle') and not isinstance(entry.get('integrity'), str):
+            end('unsupported', name + ' has no integrity in ' + rel + ', so its installed copy cannot be matched.')
+        try:
+            version = json.loads(plain(folder(name) / 'package.json', 8 << 20)).get('version')
+        except (OSError, ValueError, AttributeError):
+            version = None
+        if version != entry['version']:
+            end('lock_mismatch', 'The installed files of ' + name + ' are not version ' + shown(entry['version']) + ' of ' + rel + '.' + again)
+        parts = name.split('/')
+        tops.setdefault(parts[1], set()).add(parts[2] if parts[1].startswith('@') else '')
+        count += 1
+    for name in have:
+        if name not in lock['packages']:
+            end('lock_mismatch', 'Installed ' + shown(name) + ' is not in ' + rel + '.' + again)
+    # Anything else in the folder (a build cache, a stray copy) is not a dependency: the check may not read it.
+    hidden = []
+    def hide(item):
+        hidden.append([item.path, 'dir' if item.is_dir(follow_symlinks=False) else 'file'])
+    for item in os.scandir(modules):
+        if item.name in {'.bin', '.package-lock.json'}:
+            continue
+        if item.name not in tops:
+            hide(item)
+        elif item.name.startswith('@'):
+            for member in os.scandir(item.path):
+                if member.name not in tops[item.name]:
+                    hide(member)
+    if len(hidden) > 64:
+        end('unsupported', label + ' holds more than 64 entries that are not packages of ' + rel + '.' + again)
+    return ({'lock': rel, 'modules': str(modules), 'record': hashlib.sha256(raw).hexdigest(), 'packages': count}, hidden)
+
 def stage(repo, sha, root, cache):
+    clean(repo)
     source = root / 'source'
     source.mkdir()
     (root / 'work').mkdir()
     locks = sorted(source_tree(repo, sha, source))
+    # Dependencies the run already installed are used as they are, once shown to be the lockfile's. With none
+    # installed, the packages are rebuilt from the content-addressed npm cache.
+    own = [rel for rel in locks if PurePosixPath(rel).name == 'package-lock.json' and os.path.lexists(modules_of(repo, rel))]
+    try:
+        return prepare(repo, source, locks, own, cache)
+    except Wait as err:
+        err.final = err.final or bool(own)
+        raise
+
+def prepare(repo, source, locks, own, cache):
     native = []
     identity = []
+    used = []
+    absent = []
+    hidden = []
     rt = runtime()
     budget = [0, 0]
     for rel in locks:
@@ -192,11 +330,20 @@ def stage(repo, sha, root, cache):
         lock_path = source / rel
         data = lock_path.read_bytes()
         lock = json.loads(data)
-        if lock.get('lockfileVersion') != 3 or not isinstance(lock.get('packages'), dict):
+        if lock.get('lockfileVersion') not in ([2, 3] if own else [3]) or not isinstance(lock.get('packages'), dict):
             stop('unsupported', rel + ' must use npm lockfile version 3.')
         if len(lock['packages']) > 3000:
             stop('unsupported', 'The npm lock exceeds 3,000 packages.')
         identity.append([rel, hashlib.sha256(data).hexdigest()])
+        if own:
+            if rel in own:
+                one, extra = installed(repo, rel, lock)
+                (lock_path.parent / 'node_modules').symlink_to(one['modules'])
+                used.append(one)
+                hidden += extra
+            else:
+                absent.append(rel)
+            continue
         skipped = []
         for name, entry in sorted(lock['packages'].items(), key=lambda item: (item[0].count('/'), item[0])):
             if not name:
@@ -222,7 +369,20 @@ def stage(repo, sha, root, cache):
                 if entry.get('integrity') != SQLITE:
                     stop('unsupported', 'No verified offline native build recipe exists for ' + entry['label'] + '.')
                 native.append(str(pkg.relative_to(source)))
-    return {'runtime': rt, 'locks': identity, 'native': native}
+    return {'runtime': rt, 'locks': identity, 'native': native, 'installed': used, 'absent': absent, 'hidden': hidden}
+
+def check(repo, sha, provenance):
+    # After the check ran: the checkout is still that commit alone, and npm's install record is the one accepted.
+    clean(repo)
+    if run(git_args(repo) + ['rev-parse', 'HEAD'], env=git_env()).decode().strip() != sha:
+        end('dirty', 'The checkout changed commit while the check ran.')
+    for one in provenance['installed']:
+        try:
+            same = hashlib.sha256(plain(Path(one['modules']) / '.package-lock.json', 32 << 20)).hexdigest() == one['record']
+        except OSError:
+            same = False
+        if not same:
+            end('lock_mismatch', 'The installed dependencies of ' + one['lock'] + ' changed while the check ran.')
 
 def build(root, provenance):
     if runtime() != provenance['runtime']:
@@ -269,13 +429,17 @@ try:
     elif mode == 'build':
         result = json.loads(receipt.read_bytes())
         build(root, result)
+    elif mode == 'check':
+        result = json.loads(receipt.read_bytes())
+        check(Path(repo), sha, result)
     else:
         stop('unsupported', 'Unknown dependency preparation stage.')
     rt = result['runtime']
     runtime_label = 'Node ' + rt['node'] + ' ABI ' + rt['abi'] + ' ' + rt['platform'] + '/' + rt['arch']
-    print(json.dumps({'ready': True, 'identity': hashlib.sha256(receipt.read_bytes()).hexdigest(), 'runtime':runtime_label, 'locks':result['locks']}))
+    print(json.dumps({'ready': True, 'identity': hashlib.sha256(receipt.read_bytes()).hexdigest(), 'runtime':runtime_label, 'locks':result['locks'],
+                      'installed': result.get('installed', []), 'absent': result.get('absent', []), 'hidden': result.get('hidden', [])}))
 except Wait as err:
-    print(json.dumps({'code': err.code, 'detail': err.detail}))
+    print(json.dumps({'code': err.code, 'detail': err.detail, **({'final': True} if err.final else {})}))
 except Exception as err:
     print(json.dumps({'code': 'unsupported', 'detail': 'Offline dependency preparation was unavailable (' + type(err).__name__ + ').'}))
 `

@@ -6,8 +6,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { stripTypeScriptTypes } from 'node:module'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { loadHook } from './native-hooks.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temp = await realpath(await mkdtemp(join(tmpdir(), 'codebook-locked-proof-test-')))
 const exec = promisify(execFile)
@@ -25,12 +25,7 @@ const sys = async (argv, cwd, env = {}) => {
   }
 }
 try {
-  for (const name of ['proof', 'connector', 'egress', 'lockedDependencies']) {
-    const text = await readFile(join(root, 'hooks', name + '.ts'), 'utf8')
-    const source = stripTypeScriptTypes(text, { mode: 'transform' }).replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'")
-    await writeFile(join(temp, name + '.mjs'), source)
-  }
-  const { runProof } = await import(pathToFileURL(join(temp, 'proof.mjs')))
+  const { runProof } = await loadHook(root, temp, 'proof')
   const repo = join(temp, 'fixture'),
     pkg = join(temp, 'package')
   await mkdir(join(repo, 'test'), { recursive: true })
@@ -84,9 +79,8 @@ try {
   await git('add', '.')
   await git('commit', '-m', 'pinned offline fixture')
   const commit = await git('rev-parse', 'HEAD')
-  const developerDeps = join(repo, 'node_modules', 'unit-fixture')
-  await mkdir(developerDeps, { recursive: true })
-  await writeFile(join(developerDeps, 'index.js'), "throw Error('developer dependencies were read')\n")
+  // Nothing is installed in this checkout, so the packages are rebuilt from the cache. A checkout with its own
+  // node_modules is the other path: test/support/delegated-installed-native.mjs.
   const before = await git('status', '--porcelain')
   const target = {
     proof: 123,
@@ -180,7 +174,8 @@ try {
     assert.ok(stagedAttempts > before)
     assert.equal(result.isRun, false)
     assert.match(result.text, /recovery route changed/)
-    assert.deepEqual(calls.slice(previousCalls), [{ peek: true }])
+    // One read of the queue and nothing else. The peek also names what this computer can run, which is not the point here.
+    assert.deepEqual(calls.slice(previousCalls).map((one) => one.peek), [true])
   }
   await checkExpiredRoute()
   const happy = await invoke()
