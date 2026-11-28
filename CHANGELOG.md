@@ -5,6 +5,26 @@ not yet in a released version.
 
 ## Unreleased
 
+### A failed check is compared with the default branch on the same dependencies, or says why not (SD-302)
+
+- When a check fails, the plugin runs it again on the default branch in a copy of its own. That copy now gets every
+  dependency folder the story folder has beside a committed lock file, not only the one at the repository's root: a web
+  app's `nextjs-app/node_modules` beside `nextjs-app/package-lock.json` is linked in the same way, when both commits
+  have the same lock file there. Before, a test that needed the web app's packages failed on the default branch for a
+  different reason than in the story folder. The summary names the folders that were linked, and says when a folder
+  with a lock file has no installed packages in the story folder either.
+- Where the default branch has a different lock file, the recipe's install line runs in the copy first, as before. If
+  `node_modules` is still missing beside that lock file afterwards (the install line does not install it, or the recipe
+  has none), the check is no longer run there without its packages. It is reported as not compared.
+- A comparison that cannot be made now reaches CodeBook with its reason. The default-branch step is reported with one
+  sentence in its `error` field, starting "Not compared with the default branch:": the default branch could not be
+  checked out, its dependencies could not be installed or are pinned differently and in which lock files, the check
+  timed out or could not be started there, or CodeBook named no commit. CodeBook keeps the sentence as that step's
+  output. The plugin's own summary gives the same reason on the failed check's line.
+- The head's result names the commit the default-branch step ran as the commit to compare at.
+- Not in this change: CodeBook does not show the reason to the manager yet, and the default branch still runs the whole
+  check, not only the files that failed.
+
 ### Delegated checks run tests that need installed dependencies (SD-297)
 
 - A check the manager approved under the owner's delegation now runs in a repository whose tests need its installed
