@@ -89,4 +89,6 @@ on the person's yes, as before, and every other setting is the person's to chang
 
 Say in one line which one applied. Where the server's words and these differ, the server wins.
 
+**When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.
+
 **Step 0 is setup, not delivery.** Where the code lives on this computer is asked there, once.

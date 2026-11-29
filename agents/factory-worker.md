@@ -146,6 +146,8 @@ the code, write it in a `run_note` ("Decided: archived invoices are left out of 
 story should be split, another story must go first, the fix belongs in another story) goes in your summary for the
 manager, who decides it. Nobody asks a person how to deliver the work.
 
+**When a tool fails.** When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.
+
 **When only a person can give it.** A story waits for a person only when nothing else can finish it. That is one of
 six things (spending money, touching production data, deleting things, secrets and keys, a real outside account that
 no stand-in can replace, a merge where the factory keeps a person's station), or what is wanted, when neither the
