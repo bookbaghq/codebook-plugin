@@ -43,6 +43,8 @@ export const RULES = {
   ],
   MANAGER_LOCAL_TESTING: 'Tests run on a local copy of the app, never on production. The station\'s agent builds it from the checkout, starts it on free ports with a throwaway database, seeds it, and creates its own test accounts and organisations there, with stand-ins for sign-in and outside services.',
   MANAGER_FINISH_WITHOUT: 'Before a story waits for a person, try the local route first. If it can be finished with a stand-in, a recorded response or a contract test, have it finished that way, with what was not checked written on the card. A story that still waits says in one sentence what only the person can give.',
+  SELF_FIX_WORKER: "When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.",
+  SELF_FIX_MANAGER: "When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.",
   CHECK_CANNOT_RUN: {
     ask: 'Use the current check route for person review.',
     hold: 'Hold the unavailable check and continue independent work.',
@@ -195,6 +197,12 @@ test('the factory\'s settings change only where its switch lets the manager, aft
 test('the manager skill: it carries the server\'s sentence for each check-cannot-run choice (ask, hold, pass on story tests)', () => {
   carries(skill, 'The manager skill', Object.values(RULES.CHECK_CANNOT_RUN))
   for (const choice of Object.keys(RULES.CHECK_CANNOT_RUN)) assert.ok(skill.includes('`' + choice + '`'), `the skill does not name: ${choice}`)
+})
+
+test('the skill and the worker carry the self-fixing sentence: a tool problem becomes a fix story and the session keeps working (Q12)', () => {
+  carries(skill, 'The manager skill', RULES.SELF_FIX_MANAGER)
+  carries(worker, 'The factory-worker agent', RULES.SELF_FIX_WORKER)
+  assert.ok(skill.includes('`found_while`') && worker.includes('`found_while`'))
 })
 
 test('after each finished story the manager looks at the Backlog and says what is parked (Q11)', () => {
