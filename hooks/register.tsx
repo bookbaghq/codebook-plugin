@@ -11,9 +11,10 @@ import type { CodebookActive, CodebookCheckout, CodebookClaim, CodebookLink, Cod
 import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, ownsMilestoneRead, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
-import { carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand } from './guard'
-import type { Target } from './guard'
+import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
+import type { Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, shellState } from './resolve'
+import type { ShellEnv } from './resolve'
 import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
 import { checkoutLines, checkoutsOf, mergeCheckouts } from './local'
@@ -225,12 +226,14 @@ const lapsesOf = (one: CodebookClaim): string => (one.expiresAt !== undefined ? 
  * branch codex/SD-167-x, lease until …)" or "… by the main conversation". The repositories are the ones it holds
  * against other loops (ownedOf): a read-only run holds none.
  */
-function holdersOf(claims: CodebookClaim[]): string {
+function holdersOf(claims: CodebookClaim[], now?: number): string {
   return claims
     .map(one => {
       const owned = ownedOf(one)
+      // How old the hold is (#327): a hold recorded long ago, with no lease, is the first thing to question.
+      const age = now !== undefined && one.claimedAt !== undefined ? `, held here for ${ageOf(one.claimedAt, now)}` : ''
       const about = [one.key ? `story ${one.key}` : null, one.branch ? `branch ${one.branch}` : null, one.expiresAt !== undefined ? `lease until ${new Date(one.expiresAt).toISOString()}` : null, one.writesCode === false ? 'read-only' : null].filter(Boolean)
-      return `run ${one.run} on ${owned.length > 0 ? owned.join(', ') : one.writesCode === false ? 'no repository (a read-only run holds none)' : 'no repository'}, held by ${holderOf(one)}${about.length > 0 ? ` (${about.join(', ')})` : ''}`
+      return `run ${one.run} on ${owned.length > 0 ? owned.join(', ') : one.writesCode === false ? 'no repository (a read-only run holds none)' : 'no repository'}, held by ${holderOf(one)}${about.length > 0 ? ` (${about.join(', ')})` : ''}${age}`
     })
     .join('; ')
 }
@@ -362,6 +365,38 @@ async function updateClaims($: EngineInterface, change: (list: CodebookClaim[]) 
   await writeClaims($, change(await readClaims($)))
 }
 
+/**
+ * Asks CodeBook which of this session's held runs it still reports claimed by this person (#327), and drops the rest:
+ * a run finished long ago, one gone back to waiting, one CodeBook does not know. A claim recorded without a lease time
+ * (an older CodeBook, or a crash before complete_work) otherwise held for as long as the session went on. When CodeBook
+ * cannot be asked, or its answer cannot be read, nothing changes (null). Never throws.
+ */
+async function confirmHeld($: EngineInterface): Promise<{ held: CodebookClaim[]; dropped: CodebookClaim[] } | null> {
+  try {
+    const all = await readClaims($)
+    if (all.length === 0) return { held: [], dropped: [] }
+    const got = await call<{ work?: unknown }>($, 'list_my_work', {})
+    if (!got.ok) return null
+    const read = stillHeldOf(all, got.data?.work)
+    if (read === null) return null
+    const gone = new Set(read.dropped.map(one => one.run))
+    const renewed = new Map(read.held.map(one => [one.run, one.expiresAt]))
+    // Against the list as it is now: a claim recorded while CodeBook answered is kept.
+    await updateClaims($, list => list.filter(one => !gone.has(one.run)).map(one => {
+      const at = renewed.get(one.run)
+      return at !== undefined && (one.expiresAt === undefined || at > one.expiresAt) ? { ...one, expiresAt: at } : one
+    }))
+    return read
+  } catch {
+    return null
+  }
+}
+
+/** The runs a confirmation dropped, as the note on a command it let through says them (#327). */
+function droppedSaid(dropped: CodebookClaim[], now: number): string {
+  return dropped.map(one => `run ${one.run}${one.key ? ` (story ${one.key})` : one.branch ? ` (branch ${one.branch})` : ''}${one.claimedAt !== undefined ? `, held here for ${ageOf(one.claimedAt, now)}` : ''}`).join('; ')
+}
+
 /** At session start: the claims of sessions not seen for KEEP_SESSION_MS (or kept in no shape this code reads) go. */
 async function sweepClaims($: EngineInterface): Promise<void> {
   const now = await nowOf($)
@@ -382,6 +417,98 @@ function payloadOf(ran: { result?: unknown; text?: string }): unknown {
   } catch {
     return null
   }
+}
+
+/**
+ * Why a worker's `gh pr merge` or `gh pr ready` falls under its station's rules (#327), or null when it does not: each
+ * one is judged by the repository it reaches (its --repo, GH_REPO, else the folder's own, as gh decides it). In one of
+ * the worker's runs' repositories, or where the guard cannot tell, the station's rule holds; in any other repository
+ * (one no held run works on) it is not the station's business.
+ */
+async function stationRule($: EngineInterface, lease: Extract<Lease, { kind: 'worker' }>, reading: Reading, env: ShellEnv): Promise<string | null> {
+  const all: Merge[] = [...reading.merges, ...reading.readies]
+  for (const one of all) {
+    const found = await reaches($, { kind: 'pr', cwd: one.cwd, repo: one.repo }, env)
+    if (!Array.isArray(found)) return 'The guard cannot tell which repository it reaches; name it with --repo <owner/name>.'
+    for (const repo of found) {
+      if (repo === null) return 'The guard cannot tell which repository it reaches; name it with --repo <owner/name>.'
+      if (lease.allowed.includes(repo)) return `It reaches ${repo}, which this run works on.`
+    }
+  }
+  return null
+}
+
+/**
+ * The guard's judgement of one command while runs are held, or null when it may run. A station's own rules (drafts
+ * only, no merge) apply to a held run's own repositories only (#327): a merge in a repository no held run works on
+ * is not refused for a station reason.
+ */
+async function guardRefusal($: EngineInterface, command: string, agentId: string | undefined, held: CodebookClaim[], now: number): Promise<{ deny: string } | null> {
+  const lease = leaseOf(held, agentId, now)
+  if (lease.kind === 'free') return null
+  const reading = readCommand(command)
+  const runs = lease.runs.join(', ')
+  if (reading === null) {
+    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>. ${ONE_AT_A_TIME}` }
+  }
+  const say = (why: string) => ({ deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${why}` })
+  // The person's own shell aliases and functions (`gp` for `git push fork`), probed once every ten minutes.
+  const shell = await shellState($)
+  if (lease.kind === 'worker' && (reading.merges.length > 0 || reading.readies.length > 0)) {
+    const kept = await stationRule($, lease, reading, shell.env)
+    if (kept !== null) {
+      const own = held.filter(one => lease.runs.includes(one.run))
+      return say(`Station workers keep pull requests as drafts. The factory merges them at Done. ${kept} Held: ${holdersOf(own, now)}.`)
+    }
+  }
+  const ownWords = await checkShellWords($, reading.programs, shell)
+  if (ownWords) return say(ownWords.deny)
+  // What may push without saying so: an alias, an extension, a script, a make target, the hooks (resolve.ts).
+  for (const check of reading.checks) {
+    const refused = await checkOne($, check, reading.pushLike)
+    if (refused) return say(refused.deny)
+  }
+  const targets = reading.targets
+  if (targets.length > 0 && !shell.ok) return say("the guard could not read this session's shell (its GH_REPO and GIT_* settings) in time, so it cannot tell where this goes. Try again; if it keeps failing, check that your shell starts without waiting for input.")
+  const env = shell.env
+  for (const target of targets) {
+    const found = await reaches($, target, env)
+    if (!Array.isArray(found)) return { deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${found.deny}` }
+    for (const repo of found) {
+      if (mayReach(lease, repo)) {
+        if (target.kind !== 'push' || repo === null) continue
+        if (lease.kind === 'bystander') {
+          // Any loop, in any repository a live claim lists (read-only runs' included): never the default branch, never
+          // forced (#173, manager's decision). A repository no live claim mentions stays the loop's own business.
+          const listing = held.filter(one => one.repos.includes(repo))
+          if (listing.length === 0) continue
+          const kept = await protectedRefusal($, held, listing.map(one => one.run), [], target, repo)
+          if (typeof kept === 'string') return { deny: kept }
+          continue
+        }
+        if (lease.kind !== 'worker') continue
+        // A worker's push in its own repositories (#173): never the default branch, never forced, and in a repository
+        // another loop's write-capable run holds, only its own story's branches (its declared one, or one carrying its key).
+        const refused = await workerPushRefusal($, held, lease.runs, target, repo)
+        if (refused) return { deny: refused }
+        continue
+      }
+      // A held run's own push (#142): its declared branch from its declared worktree, whichever loop makes it.
+      if ((await ownPushOf($, held, target, repo)) !== null) continue
+      const what = target.kind === 'push' ? `git push to ${target.remote ?? 'the branch\'s default remote'}` : 'gh pr create'
+      const where = repo ?? 'a repository the guard could not tell'
+      if (lease.kind === 'bystander') {
+        const blocking = repo === null ? held : held.filter(one => ownedOf(one).includes(repo))
+        return { deny: repo === null
+          ? `CodeBook: ${what} reaches ${where}, and CodeBook run ${runs} is worked in this session on ${lease.held.join(', ')}, so the guard cannot tell it is not one of those. Push with a GitHub address or remote it can read, plainly: git -C <checkout> push <remote> <branch>. Held: ${holdersOf(blocking, now)}.`
+          : `CodeBook: ${what} reaches ${where}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session.${await branchSaid($, target)} This loop holds no run of its own. Only that run's worker (the agent that claimed it) pushes there while it is held; any other repository is not the guard's. Held: ${holdersOf(blocking, now)}. ${WAYS_OUT}` }
+      }
+      const may = lease.allowed.length > 0 ? lease.allowed.join(', ') : 'no repository (its brief names none)'
+      const own = held.filter(one => lease.runs.includes(one.run))
+      return { deny: `CodeBook: ${what} reaches ${where}. While CodeBook run ${runs} is worked here, the factory allows ${may}. ${declaredOf(own)}` }
+    }
+  }
+  return null
 }
 
 export const register: Register = (on, options) => {
@@ -435,7 +562,7 @@ export const register: Register = (on, options) => {
     // loop that declares (#142: a claim recorded for the wrong loop, or with none, is adopted by the agent doing the
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
-      const claim: CodebookClaim = claimOf(data.run, data.brief, e.agentId, data.lease)
+      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
     }
     // A renewed lease (#143): a heartbeat_work, run_note or run_artifact answer that carries a later expires_at keeps
@@ -486,68 +613,20 @@ export const register: Register = (on, options) => {
   // the session reaches anything but the repositories held runs work on. With no run held it stands aside. It only
   // ever refuses.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const command = String(e.command ?? '')
     const { held, now } = await heldNow($)
-    const lease = leaseOf(held, e.agentId, now)
-    if (lease.kind === 'free') return next(e)
-    const reading = readCommand(String(e.command ?? ''))
-    const runs = lease.runs.join(', ')
-    if (reading === null) {
-      return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>. ${ONE_AT_A_TIME}` }
-    }
-    const say = (why: string) => ({ deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${why}` })
-    if (lease.kind === 'worker' && (reading.merges.length > 0 || reading.makesReady)) {
-      return say('Station workers keep pull requests as drafts. The factory merges them at Done.')
-    }
-    // The person's own shell aliases and functions (`gp` for `git push fork`), probed once every ten minutes.
-    const shell = await shellState($)
-    const ownWords = await checkShellWords($, reading.programs, shell)
-    if (ownWords) return say(ownWords.deny)
-    // What may push without saying so: an alias, an extension, a script, a make target, the hooks (resolve.ts).
-    for (const check of reading.checks) {
-      const refused = await checkOne($, check, reading.pushLike)
-      if (refused) return say(refused.deny)
-    }
-    const targets = reading.targets
-    if (targets.length > 0 && !shell.ok) return say("the guard could not read this session's shell (its GH_REPO and GIT_* settings) in time, so it cannot tell where this goes. Try again; if it keeps failing, check that your shell starts without waiting for input.")
-    const env = shell.env
-    for (const target of targets) {
-      const found = await reaches($, target, env)
-      if (!Array.isArray(found)) return { deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${found.deny}` }
-      for (const repo of found) {
-        if (mayReach(lease, repo)) {
-          if (target.kind !== 'push' || repo === null) continue
-          if (lease.kind === 'bystander') {
-            // Any loop, in any repository a live claim lists (read-only runs' included): never the default branch, never
-            // forced (#173, manager's decision). A repository no live claim mentions stays the loop's own business.
-            const listing = held.filter(one => one.repos.includes(repo))
-            if (listing.length === 0) continue
-            const kept = await protectedRefusal($, held, listing.map(one => one.run), [], target, repo)
-            if (typeof kept === 'string') return { deny: kept }
-            continue
-          }
-          if (lease.kind !== 'worker') continue
-          // A worker's push in its own repositories (#173): never the default branch, never forced, and in a repository
-          // another loop's write-capable run holds, only its own story's branches (its declared one, or one carrying its key).
-          const refused = await workerPushRefusal($, held, lease.runs, target, repo)
-          if (refused) return { deny: refused }
-          continue
-        }
-        // A held run's own push (#142): its declared branch from its declared worktree, whichever loop makes it.
-        if ((await ownPushOf($, held, target, repo)) !== null) continue
-        const what = target.kind === 'push' ? `git push to ${target.remote ?? 'the branch\'s default remote'}` : 'gh pr create'
-        const where = repo ?? 'a repository the guard could not tell'
-        if (lease.kind === 'bystander') {
-          const blocking = repo === null ? held : held.filter(one => ownedOf(one).includes(repo))
-          return { deny: repo === null
-            ? `CodeBook: ${what} reaches ${where}, and CodeBook run ${runs} is worked in this session on ${lease.held.join(', ')}, so the guard cannot tell it is not one of those. Push with a GitHub address or remote it can read, plainly: git -C <checkout> push <remote> <branch>. Held: ${holdersOf(blocking)}.`
-            : `CodeBook: ${what} reaches ${where}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session.${await branchSaid($, target)} This loop holds no run of its own. Only that run's worker (the agent that claimed it) pushes there while it is held; any other repository is not the guard's. Held: ${holdersOf(blocking)}. ${WAYS_OUT}` }
-        }
-        const may = lease.allowed.length > 0 ? lease.allowed.join(', ') : 'no repository (its brief names none)'
-        const own = held.filter(one => lease.runs.includes(one.run))
-        return { deny: `CodeBook: ${what} reaches ${where}. While CodeBook run ${runs} is worked here, the factory allows ${may}. ${declaredOf(own)}` }
-      }
-    }
-    return next(e)
+    const first = await guardRefusal($, command, e.agentId, held, now)
+    if (first === null) return next(e)
+    // Before refusing (#327): ask CodeBook whether the runs held here are still claimed. A run it reports finished,
+    // gone back to waiting or unknown is dropped, and the command is judged again without it.
+    const confirmed = await confirmHeld($)
+    if (confirmed === null || confirmed.dropped.length === 0) return first
+    const again = await heldNow($)
+    const second = await guardRefusal($, command, e.agentId, again.held, again.now)
+    if (second !== null) return second
+    const ran = await next(e)
+    const note = `CodeBook: the repository guard dropped ${droppedSaid(confirmed.dropped, again.now)}: CodeBook no longer reports ${confirmed.dropped.length === 1 ? 'it' : 'them'} claimed here.`
+    return { ...ran, context: [...((ran as { context?: string[] }).context ?? []), note] }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'CodeBook: the repository guard failed, so the push was not made. Try again.' }))
 
   // A checkout that knows its factory (checkout.ts). In a factory's checkout, outside a station's run, a push, a pull
@@ -622,6 +701,8 @@ export const register: Register = (on, options) => {
     try { await sweepCheckouts($) } catch { /* next session */ }
     // The claims of sessions gone for KEEP_SESSION_MS (#146).
     try { await sweepClaims($) } catch { /* the next session sweeps */ }
+    // A resumed session's own holds that CodeBook no longer reports claimed (#327): never awaited, never fatal.
+    void confirmHeld($)
     // The version this session's skills and agents load from now (#147); a later prompt compares the hooks' to it.
     const started = await versionNow($)
     await update($, startVersion, () => started)
