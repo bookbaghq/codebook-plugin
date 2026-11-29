@@ -43,6 +43,11 @@ export const RULES = {
   ],
   MANAGER_LOCAL_TESTING: 'Tests run on a local copy of the app, never on production. The station\'s agent builds it from the checkout, starts it on free ports with a throwaway database, seeds it, and creates its own test accounts and organisations there, with stand-ins for sign-in and outside services.',
   MANAGER_FINISH_WITHOUT: 'Before a story waits for a person, try the local route first. If it can be finished with a stand-in, a recorded response or a contract test, have it finished that way, with what was not checked written on the card. A story that still waits says in one sentence what only the person can give.',
+  CHECK_CANNOT_RUN: {
+    ask: 'Use the current check route for person review.',
+    hold: 'Hold the unavailable check and continue independent work.',
+    pass_on_story_tests: 'Use the recorded story-test rule and its decision owner.',
+  },
   SETTINGS_TOGGLE: 'Let the manager change this factory\'s settings. It still asks you before each change.',
   SETTINGS_ON: 'This factory lets you change its settings, and you still ask first. Say in the chat which setting you would change and what that does, and change it only after the person\'s yes.',
   SETTINGS_OFF: 'This factory does not let you change its settings. Tell the person where the setting is, and change nothing.',
@@ -185,6 +190,11 @@ test('the factory\'s settings change only where its switch lets the manager, aft
   for (const old of ['change a setting', 'Controls; you never do']) assert.ok(!skill.includes(old), `The manager skill still says: ${old}`)
   carries(readme, 'The README', RULES.SETTINGS_TOGGLE)
   assert.ok(readme.includes('`change_factory_setting`'))
+})
+
+test('the manager skill: it carries the server\'s sentence for each check-cannot-run choice (ask, hold, pass on story tests)', () => {
+  carries(skill, 'The manager skill', Object.values(RULES.CHECK_CANNOT_RUN))
+  for (const choice of Object.keys(RULES.CHECK_CANNOT_RUN)) assert.ok(skill.includes('`' + choice + '`'), `the skill does not name: ${choice}`)
 })
 
 test('after each finished story the manager looks at the Backlog and says what is parked (Q11)', () => {

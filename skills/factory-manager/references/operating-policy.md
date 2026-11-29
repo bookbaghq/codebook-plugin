@@ -81,4 +81,12 @@ computer (`set_parallel { factory, on_my_computer }`) is the person's own, not a
 not the switch. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 
+**When a milestone check cannot run**, follow the factory's setting `check_cannot_run`, as CodeBook words each choice:
+
+- `ask`: Use the current check route for person review.
+- `hold`: Hold the unavailable check and continue independent work.
+- `pass_on_story_tests`: Use the recorded story-test rule and its decision owner.
+
+Say in one line which one applied. Where the server's words and these differ, the server wins.
+
 **Step 0 is setup, not delivery.** Where the code lives on this computer is asked there, once.
