@@ -1,4 +1,5 @@
 // Exercise the actual production hook and local sandbox. Only the Bookbag RPC/report services are disposable stand-ins.
+// Inside a sandbox that allows no second one (the recipe's test step in a proof), the sandbox is a stand-in too.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -6,8 +7,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { stripTypeScriptTypes } from 'node:module'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { loadHook, systemSandbox } from './native-hooks.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const temp = await realpath(await mkdtemp(join(tmpdir(), 'codebook-locked-proof-test-')))
 const exec = promisify(execFile)
@@ -25,12 +26,8 @@ const sys = async (argv, cwd, env = {}) => {
   }
 }
 try {
-  for (const name of ['proof', 'connector', 'egress', 'lockedDependencies']) {
-    const text = await readFile(join(root, 'hooks', name + '.ts'), 'utf8')
-    const source = stripTypeScriptTypes(text, { mode: 'transform' }).replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'")
-    await writeFile(join(temp, name + '.mjs'), source)
-  }
-  const { runProof } = await import(pathToFileURL(join(temp, 'proof.mjs')))
+  const { runProof } = await loadHook(root, temp, 'proof')
+  const sandbox = await systemSandbox((argv, cwd) => sys(argv, cwd))
   const repo = join(temp, 'fixture'),
     pkg = join(temp, 'package')
   await mkdir(join(repo, 'test'), { recursive: true })
@@ -77,16 +74,18 @@ try {
   await writeFile(sentinel, 'unavailable to the test')
   await writeFile(
     join(repo, 'test', 'unit.mjs'),
-    "import assert from 'node:assert/strict';import fs from 'node:fs';import value from 'unit-fixture';assert.equal(value,42);assert.throws(()=>fs.readFileSync(" +
-      JSON.stringify(sentinel) +
-      "));assert.throws(()=>fs.writeFileSync('package-lock.json','changed'));console.log('PASS verified offline fixture');\n"
+    "import assert from 'node:assert/strict';import fs from 'node:fs';import value from 'unit-fixture';assert.equal(value,42);" +
+      // What the operating system refuses is only observed where the sandbox is applied (native-hooks.mjs).
+      (sandbox.applies
+        ? 'assert.throws(()=>fs.readFileSync(' + JSON.stringify(sentinel) + "));assert.throws(()=>fs.writeFileSync('package-lock.json','changed'));"
+        : '') +
+      "console.log('PASS verified offline fixture');\n"
   )
   await git('add', '.')
   await git('commit', '-m', 'pinned offline fixture')
   const commit = await git('rev-parse', 'HEAD')
-  const developerDeps = join(repo, 'node_modules', 'unit-fixture')
-  await mkdir(developerDeps, { recursive: true })
-  await writeFile(join(developerDeps, 'index.js'), "throw Error('developer dependencies were read')\n")
+  // Nothing is installed in this checkout, so the packages are rebuilt from the cache. A checkout with its own
+  // node_modules is the other path: test/support/delegated-installed-native.mjs.
   const before = await git('status', '--porcelain')
   const target = {
     proof: 123,
@@ -116,7 +115,7 @@ try {
           supplied.runtime.node = '0.0.0'
           await writeFile(destination, JSON.stringify(supplied))
         }
-        const res = await sys(argv, opt?.cwd || repo)
+        const res = await sandbox.run(argv, opt?.cwd || repo)
         if (argv.includes('-I') && argv.includes('stage')) stagedAttempts++
         if (res.exitCode && argv.includes('-I')) console.error('Native preparer:', res.stderr.slice(-900))
         return res
@@ -180,7 +179,8 @@ try {
     assert.ok(stagedAttempts > before)
     assert.equal(result.isRun, false)
     assert.match(result.text, /recovery route changed/)
-    assert.deepEqual(calls.slice(previousCalls), [{ peek: true }])
+    // One read of the queue and nothing else. The peek also names what this computer can run, which is not the point here.
+    assert.deepEqual(calls.slice(previousCalls).map((one) => one.peek), [true])
   }
   await checkExpiredRoute()
   const happy = await invoke()

@@ -8,7 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { CodebookActive, CodebookCheckout, CodebookClaim, CodebookLink, CodebookMode, CodebookStory, CodebookWatch } from '../types'
-import { call, words } from './connector'
+import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, ownsMilestoneRead, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
 import { carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand } from './guard'
@@ -605,6 +605,11 @@ export const register: Register = (on, options) => {
     const added = [note, versions].filter((one): one is string => one !== null)
     return next(added.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...added] })
   }).catch(($, e, next) => next(e))
+
+  // Where this session keeps its files (#293): the engine says it on its classic events, and a connector answer too
+  // large to hand over is read only from that session's own tool-results folder (connector.ts). Nothing is changed.
+  on('classic.SessionStart', ($, e, next) => { sessionSaid(e); return next(e) }).catch(($, e, next) => next(e))
+  on('classic.UserPromptSubmit', ($, e, next) => { sessionSaid(e); return next(e) }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
     const generation = await continuationGeneration($)

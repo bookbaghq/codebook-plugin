@@ -61,18 +61,22 @@ try {
     }
   }
   if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
-    // The SDK mocks exercise orchestration. This fixture forwards process calls to the real OS sandbox.
-    const native = spawnSync(process.execPath, [join(root, 'test/support/locked-proof-native.mjs')], {
-      cwd: root, encoding: 'utf8', timeout: 90000, maxBuffer: 2 * 1024 * 1024,
-    })
-    process.stderr.write(native.stderr || '')
-    const locked = (native.stdout || '').split(/\r?\n/).filter(line => line.startsWith('PASS ')).map(line => line.slice(5))
-    if (native.error || native.status !== 0 || locked.length !== 2) {
-      process.stderr.write(native.stdout || '')
-      if (native.error) console.error(native.error.message)
-      process.exitCode = native.status || 1
+    // The SDK mocks exercise orchestration. These fixtures forward process calls to the real OS sandbox: one with the
+    // packages rebuilt from the npm cache, one with the checkout's own installed node_modules. Each names what it saw.
+    for (const [file, expected] of [['locked-proof-native.mjs', 2], ['delegated-installed-native.mjs', 5]]) {
+      const native = spawnSync(process.execPath, [join(root, 'test/support', file)], {
+        cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
+      })
+      process.stderr.write(native.stderr || '')
+      const seen = (native.stdout || '').split(/\r?\n/).filter(line => line.startsWith('PASS ')).map(line => line.slice(5))
+      observed.push(...seen)
+      if (native.error || native.status !== 0 || seen.length !== expected) {
+        process.stderr.write(native.stdout || '')
+        if (native.error) console.error(native.error.message)
+        console.error(`test/support/${file}: ${seen.length} of ${expected} native observations`)
+        process.exitCode = native.status || 1
+      }
     }
-    observed.push(...locked)
   }
   if (browser && (browser.error || browser.status !== 0)) {
     if (browser.error) console.error(browser.error.message)
