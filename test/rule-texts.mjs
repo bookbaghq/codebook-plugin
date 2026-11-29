@@ -45,6 +45,9 @@ export const RULES = {
   MANAGER_FINISH_WITHOUT: 'Before a story waits for a person, try the local route first. If it can be finished with a stand-in, a recorded response or a contract test, have it finished that way, with what was not checked written on the card. A story that still waits says in one sentence what only the person can give.',
   SELF_FIX_WORKER: "When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.",
   SELF_FIX_MANAGER: "When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.",
+  MEMORY_READ: 'Read manager_brief.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
+  MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it with save_manager_memory { standing: true } without being asked, and say so in one line.',
+  STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.", "Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names.", "MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win."],
   CHECK_CANNOT_RUN: {
     ask: 'Use the current check route for person review.',
     hold: 'Hold the unavailable check and continue independent work.',
@@ -203,6 +206,12 @@ test('the skill and the worker carry the self-fixing sentence: a tool problem be
   carries(skill, 'The manager skill', RULES.SELF_FIX_MANAGER)
   carries(worker, 'The factory-worker agent', RULES.SELF_FIX_WORKER)
   assert.ok(skill.includes('`found_while`') && worker.includes('`found_while`'))
+})
+
+test('factory-manager skill and factory-worker agent carry the server memory sentences word for word', () => {
+  carries(skill, 'The manager skill', [RULES.MEMORY_READ, RULES.MEMORY_SAVE])
+  carries(worker, 'The factory-worker agent', RULES.STATION_RULES)
+  assert.ok(worker.includes('`standing_decisions`') && skill.includes('`standing_decisions`'))
 })
 
 test('after each finished story the manager looks at the Backlog and says what is parked (Q11)', () => {

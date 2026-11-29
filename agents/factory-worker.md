@@ -148,6 +148,8 @@ manager, who decides it. Nobody asks a person how to deliver the work.
 
 **When a tool fails.** When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.
 
+**Standing decisions.** The brief carries `standing_decisions`: follow its rules and notes, and never ask the person what they already answer. A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note. Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names. MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win.
+
 **When only a person can give it.** A story waits for a person only when nothing else can finish it. That is one of
 six things (spending money, touching production data, deleting things, secrets and keys, a real outside account that
 no stand-in can replace, a merge where the factory keeps a person's station), or what is wanted, when neither the
