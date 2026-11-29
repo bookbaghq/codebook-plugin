@@ -135,6 +135,21 @@ test('in a factory\'s checkout the conversation is given the manager\'s instruct
   expect(w.asked.length).toBe(1)
 })
 
+test('session.start adds one standing-decisions line in a factory checkout and none elsewhere', async ($, on) => {
+  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, standing_decisions: 3 }] }) })
+  await $.session.start({ cwd: '/work/shop' } as never)
+  const text = await blockOf($)
+  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; manager_brief carries them in manager_brief.memory. Read it before anything else.'])
+  expect(await noteOf($)).toEqual([])
+})
+
+test('session.start adds the standing-decisions line without a count when CodeBook sent none, and none elsewhere', async ($, on) => {
+  const w = world(on)
+  expect(await blockOf($)).toContain('Standing decisions: manager_brief carries them in manager_brief.memory.')
+  w.cwd = '/tmp/notes'
+  expect(await blockOf($)).toBeNull()
+})
+
 test('a folder inside the checkout is the same checkout', async ($, on) => {
   const w = world(on, { cwd: '/work/shop/src' })
   expect(await blockOf($)).toContain('this folder (/work/shop) is a checkout of acme/shop')
