@@ -5,7 +5,8 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { registerHooks } from 'node:module';
+import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,14 @@ registerHooks({
             if (existsSync(ts)) return { url: ts.href, shortCircuit: true };
         }
         return next(name, context);
+    },
+    load(url, context, next) {
+        // connector.ts uses TypeScript parameter properties, which strip-only mode refuses: transform them.
+        if (url.startsWith(new URL('../hooks/', import.meta.url).href) && url.endsWith('.ts')) {
+            const source = stripTypeScriptTypes(readFileSync(fileURLToPath(url), 'utf8'), { mode: 'transform' });
+            return { format: 'module', source, shortCircuit: true };
+        }
+        return next(url, context);
     }
 });
 const { runProof } = await import('../hooks/proof.ts');
