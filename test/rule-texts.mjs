@@ -352,3 +352,18 @@ test('local manager and worker guidance use the recorded delivery for capability
     assert.ok(text.includes('chat'),relative)
   }
 })
+
+test('the release carries one version everywhere and a changelog entry', () => {
+  const manifest = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'))
+  const marketplace = JSON.parse(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf8'))
+  const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
+  // The marketplace entry and any package.json must not carry another version than the manifest.
+  for (const entry of marketplace.plugins) assert.ok(entry.version === undefined || entry.version === manifest.version, 'marketplace entry')
+  try {
+    assert.equal(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version, manifest.version, 'package.json')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  assert.ok(new RegExp(`^## ${manifest.version.replace(/\./g, '\\.')} \\(`, 'm').test(changelog), `CHANGELOG.md has a ${manifest.version} section`)
+})
