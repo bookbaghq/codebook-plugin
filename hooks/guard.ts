@@ -28,9 +28,9 @@ export type Check =
   | { kind: 'hooks'; cwd: string | null; isLost: boolean }
 
 /** A command as the guard reads it: the pushes and pull requests it names, and what else to look into. */
-export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; pushLike: boolean; merges: Merge[]; makesReady: boolean }
+export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; pushLike: boolean; merges: Merge[]; makesReady: boolean; readies: Merge[] }
 
-/** A `gh pr merge` a command would make: the folder it runs in and the repository it names, if it names one (0.20.0). */
+/** A `gh pr merge` (or, in `readies`, a `gh pr ready`) a command would make: the folder it runs in and the repository it names, if it names one (0.20.0, #327). */
 export type Merge = { cwd: string | null; repo: string | null }
 
 /** `github.com/owner/name` from any spelling of a GitHub remote (https, ssh, scp-like, with or without .git). */
@@ -176,6 +176,44 @@ export function liveClaims(claims: CodebookClaim[], now: number): CodebookClaim[
   return claims.filter(one => one.expiresAt === undefined || one.expiresAt > now)
 }
 
+/** One run as `list_my_work` lists it, as far as the guard reads it (#327). */
+export type ListedRun = { run?: unknown; claimed?: unknown; claimed_by_you?: unknown; lease?: { expires_at?: unknown; expired?: unknown } | null }
+
+/**
+ * The claims CodeBook still reports held (#327), from a `list_my_work` answer's `work`: a run listed as claimed by
+ * this person, whose lease has not expired, with its lease time renewed from the list. A run that is not listed
+ * (finished, superseded or unknown to CodeBook), listed as waiting again, claimed by someone else or listed with an
+ * expired lease holds nothing. `null` when the answer cannot be read: the claims are then left as they are.
+ */
+export function stillHeldOf(claims: CodebookClaim[], work: unknown): { held: CodebookClaim[]; dropped: CodebookClaim[] } | null {
+  if (!Array.isArray(work)) return null
+  const listed = new Map<number, ListedRun>()
+  for (const one of work as ListedRun[]) if (typeof one?.run === 'number') listed.set(one.run, one)
+  const held: CodebookClaim[] = []
+  const dropped: CodebookClaim[] = []
+  for (const claim of claims) {
+    const row = listed.get(claim.run)
+    const isHeld = row !== undefined && row.claimed === true && row.claimed_by_you !== false && row.lease?.expired !== true
+    if (!isHeld) {
+      dropped.push(claim)
+      continue
+    }
+    const expiresAt = expiresOf(row.lease)
+    held.push(expiresAt !== undefined && (claim.expiresAt === undefined || expiresAt > claim.expiresAt) ? { ...claim, expiresAt } : claim)
+  }
+  return { held, dropped }
+}
+
+/** How long ago a claim was recorded, as a refusal says it (#327): "3 h 5 min", "12 min", "under a minute". */
+export function ageOf(since: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - since) / 60_000)
+  if (minutes < 1) return 'under a minute'
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  const rest = minutes % 60
+  return [days ? `${days} d` : '', hours ? `${hours} h` : '', !days && rest ? `${rest} min` : ''].filter(Boolean).join(' ')
+}
+
 /**
  * Who may push where while runs are held (P2). The guard is per run, not per session: a run's lease belongs to the
  * agent loop that claimed it.
@@ -212,9 +250,11 @@ export function mayReach(lease: Lease, repo: string | null): boolean {
  * Anything that might push, open a pull request or change where a push goes. A command without any of these is not
  * read at all (`git log`, `npm test`); one with any of them is read word by word, and what cannot be read is refused.
  * A method call named push (`list.push(x)`, `arr.push (1)`: a dot right before it, a `(` after it) is not push-like
- * by itself (#144): `pushd`, `git push`, `"push"`, `git-push` and `list.push` without a call still are.
+ * by itself (#144): `pushd`, `git push`, `"push"`, `git-push` and `list.push` without a call still are. `gh api` counts
+ * only as gh's own command word (#327): in `gh pr view 5; curl https://x/api/health` the later word "api" is not gh's.
  */
-const PUSH_LIKE = /(?:(?<!\.)\bpush|\bpush(?!\s*\())|send-pack|\bpr\s+(?:create|new|merge|ready)\b|\bpulls\b|createpullrequest|\bmutation\b|\bgh\b[^\n]*\bapi\b|set-url|\bremote\.|\burl\.|insteadof|\bGIT_\w+/i
+const GH_API = String.raw`\bgh(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+["']?api\b`
+const PUSH_LIKE = new RegExp(String.raw`(?:(?<!\.)\bpush|\bpush(?!\s*\())|send-pack|\bpr\s+(?:create|new|merge|ready)\b|\bpulls\b|createpullrequest|\bmutation\b|${GH_API}|set-url|\bremote\.|\burl\.|insteadof|\bGIT_\w+`, 'i')
 
 /** Whether text (a command, an alias's expansion, a script's body) might push or open a pull request. */
 export function isPushLike(text: string): boolean {
@@ -227,8 +267,9 @@ export function isPushLike(text: string): boolean {
  * script's lines as commands (readCommand), which sees through quoting such as `git "pu"sh`.
  */
 export function scriptPushes(text: string): boolean {
-  return /\bgit\b[^\n]{0,200}?\b(?:push|send-pack)\b|\bgh\b[^\n]{0,200}?\b(?:pr\s+(?:create|new|merge|ready)|api\b|repo\s+create\b[^\n]*--push)|createpullrequest|api\.github\.com[^\n]*\/(?:pulls|git\/refs|merges)|\bhub\s+(?:push|pull-request)\b/i.test(text)
+  return SCRIPT_PUSHES.test(text)
 }
+const SCRIPT_PUSHES = new RegExp(String.raw`\bgit\b[^\n]{0,200}?\b(?:push|send-pack)\b|\bgh\b[^\n]{0,200}?\b(?:pr\s+(?:create|new|merge|ready)|repo\s+create\b[^\n]*--push)|${GH_API}|createpullrequest|api\.github\.com[^\n]*\/(?:pulls|git\/refs|merges)|\bhub\s+(?:push|pull-request)\b`, 'i')
 
 /** gh's own top-level commands: any other word is an alias or an extension, whose expansion resolve.ts reads. */
 const GH_BUILTIN = new Set(
@@ -626,7 +667,19 @@ function readGit(argv: string[], cwd: string | null): GitRead {
 const GH_PR_VALUES = new Set(['-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head', '-a', '--assignee', '-l', '--label', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-T', '--template', '--recover', '-R', '--repo'])
 const GH_API_VALUES = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview', '-R', '--repo'])
 
-type GhRead = { pr?: { repo: string | null }; merge?: { repo: string | null }; makesReady?: boolean; isUnreadable?: boolean; other?: string }
+type GhRead = { pr?: { repo: string | null }; merge?: { repo: string | null }; ready?: { repo: string | null }; isUnreadable?: boolean; isWrite?: boolean; other?: string }
+
+/** The `-R`/`--repo` a gh command names, or null. */
+function ghRepoOf(argv: string[]): string | null {
+  let repo: string | null = null
+  for (let at = 1; at < argv.length; at++) {
+    const word = argv[at] ?? ''
+    if (word === '-R' || word === '--repo') repo = argv[at + 1] ?? null
+    else if (word.startsWith('--repo=')) repo = word.slice('--repo='.length)
+    else if (/^-R\S+$/.test(word)) repo = word.slice(2).replace(/^=/, '')
+  }
+  return repo
+}
 
 /** One `gh …` command: the pull request it opens (with its `-R`/`--repo`), or that it writes where the guard cannot read. */
 function readGh(argv: string[]): GhRead {
@@ -637,17 +690,9 @@ function readGh(argv: string[]): GhRead {
     else if (!word.startsWith('-')) positional.push(word)
   }
   const [command = '', sub = ''] = positional
-  if (command === 'pr' && sub === 'ready') return { makesReady: true }
-  if (command === 'pr' && sub === 'merge') {
-    let repo: string | null = null
-    for (let at = 1; at < argv.length; at++) {
-      const word = argv[at] ?? ''
-      if (word === '-R' || word === '--repo') repo = argv[at + 1] ?? null
-      else if (word.startsWith('--repo=')) repo = word.slice('--repo='.length)
-      else if (/^-R\S+$/.test(word)) repo = word.slice(2).replace(/^=/, '')
-    }
-    return { merge: { repo } }
-  }
+  // Which repository a merge or a ready names (#327): a station's rules apply only to a held run's own repository.
+  if (command === 'pr' && sub === 'ready') return { ready: { repo: ghRepoOf(argv) } }
+  if (command === 'pr' && sub === 'merge') return { merge: { repo: ghRepoOf(argv) } }
   if (command === 'pr' && (sub === 'create' || sub === 'new')) {
     let repo: string | null = null
     for (let at = 1; at < argv.length; at++) {
@@ -672,7 +717,9 @@ function readGh(argv: string[]): GhRead {
     }
     const isWrite = method !== null ? method.toUpperCase() !== 'GET' : hasFields
     const reachesCode = argv.some(word => /pulls|\/git\/|\/contents\/|\/merges|\/forks|graphql|createpullrequest|mutation/i.test(word))
-    return isWrite && reachesCode ? { isUnreadable: true } : {}
+    // A write through the API always counts as one, however it is spelled (#327: "api" as gh's word is push-like, a
+    // later "api" in the line is not, so a quoted or unusual spelling must not slip through as harmless).
+    return isWrite && reachesCode ? { isUnreadable: true, isWrite: true } : {}
   }
   if (command === 'repo' && sub === 'create' && argv.includes('--push')) return { isUnreadable: true }
   // Not one of gh's own commands: an alias or an extension, looked into before the command runs.
@@ -768,7 +815,8 @@ export function readCommand(full: string): Reading | null {
   const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh)\b|\b(?:git|gh)\b[\s\S]*\beval\b/.test(full)
   const programs: string[] = []
   const merges: Merge[] = []
-  const unreadable = (): Reading | null => (pushLike || hidesGit ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false })
+  const readies: Merge[] = []
+  const unreadable = (): Reading | null => (pushLike || hidesGit ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [] })
   if (pushLike && (isRun || /\$\(|`|<\(|>\(/.test(command))) return null
   const simple = simpleCommands(command)
   if (simple === null) return unreadable()
@@ -834,8 +882,13 @@ export function readCommand(full: string): Reading | null {
     }
     if (name === 'gh') {
       const read = readGh(argv)
+      if (read.isWrite) return null
       if (read.isUnreadable) return unreadable()
-      if (read.makesReady) makesReady = true
+      if (read.ready) {
+        makesReady = true
+        if (isLost) return unreadable()
+        readies.push({ cwd, repo: read.ready.repo ?? prefixGhRepo ?? ghRepo })
+      }
       if (read.other) checks.push({ kind: 'gh', name: read.other })
       if (read.pr) {
         if (isLost) return unreadable()
@@ -867,5 +920,5 @@ export function readCommand(full: string): Reading | null {
   if (pushLike && feedsPush && checks.some(check => check.kind === 'file' || check.kind === 'npm' || check.kind === 'make')) return null
   // Any git command runs the repository's hooks (pre-commit, pre-push): resolve.ts reads them.
   if (sawGit) checks.push({ kind: 'hooks', cwd: gitCwd, isLost })
-  return { targets, checks, programs, pushLike, merges, makesReady }
+  return { targets, checks, programs, pushLike, merges, makesReady, readies }
 }
