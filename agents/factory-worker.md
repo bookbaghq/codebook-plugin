@@ -186,6 +186,8 @@ branch as it is.
 
 The tests you ran yourself are your account of the work. CodeBook counts what an authorized executor ran. First check for a reusable verified proof at the exact current repository/head and required command selection. A matching pending proof is a wait, not a reason to request a duplicate.
 
+Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
+
 When required proof is absent, inspect the saved recipe and available approved selections before requesting execution. Honor the user's test scope: do not request the default full recipe when it would run a disallowed broad suite. Request only the necessary approved command/selection through the supported `request_proof` contract after committing and pushing; if the current server has no such selection, report that exact proof gap to the manager with the existing definition or receipt IDs and required scope. The manager reads the live action decision for a new definition. A worker cannot sign for either the manager or the person. Do not invent fields or silently edit the shared recipe.
 
 An available authorized executor runs the bound checks and reports the result. Read the actual response and evidence state: a request or pending ID is not a completed proof, and availability differs by client. Do not manually report a verified result or handle executor credentials. Self-reported command output stays reported evidence.
