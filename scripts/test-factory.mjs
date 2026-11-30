@@ -1,6 +1,7 @@
 // The CLI accepts a plugin directory, not a test-file filter, so the files to run are staged in a folder of their own.
 // With no arguments every test/*.test.tsx runs; with file arguments (`node scripts/test-factory.mjs test/guard.test.tsx`)
-// only those do. All connector/clock/store interactions in them use the native plugin test kit's mocks.
+// only those do. Pass --typecheck first to run the local TypeScript check before the native tests.
+// All connector/clock/store interactions in them use the native plugin test kit's mocks.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -10,6 +11,8 @@ import { nativeResultsToTap } from './native-test-output.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const asked = process.argv.slice(2)
+const typecheck = asked[0] === '--typecheck'
+if (typecheck) asked.shift()
 const files = asked.length > 0
   ? asked.map(file => resolve(process.cwd(), file))
   : readdirSync(join(root, 'test')).filter(name => name.endsWith('.test.tsx')).sort().map(name => join(root, 'test', name))
@@ -17,6 +20,11 @@ const missing = files.filter(file => !existsSync(file) || !file.endsWith('.test.
 if (missing.length > 0) {
   console.error(`No such test file (test/<name>.test.tsx): ${missing.join(', ')}`)
   process.exit(2)
+}
+if (typecheck) {
+  const result = spawnSync(process.execPath, ['--test', '--test-reporter=spec', join(root, 'test', 'typecheck.mjs')], { stdio: 'inherit' })
+  if (result.error) console.error(result.error.message)
+  if (result.status !== 0) process.exit(result.status ?? 1)
 }
 const stage = mkdtempSync(join(tmpdir(), 'codebook-factory-tests-'))
 try {
@@ -34,9 +42,34 @@ try {
   process.stderr.write(result.stderr ?? '')
   const report = nativeResultsToTap(`${result.stdout ?? ''}\n${result.stderr ?? ''}`)
   if (report.error) console.error(report.error)
-  else process.stdout.write(report.tap)
   if (result.error) console.error(result.error.message)
   process.exitCode = result.status !== 0 ? result.status ?? 1 : (result.error || report.error || report.failed ? 1 : 0)
+  let tap = report.tap
+  if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
+    // The SDK mocks exercise orchestration. These fixtures forward process calls to the real OS sandbox: one with the
+    // packages rebuilt from the npm cache, one with the checkout's own installed node_modules. Each names what it saw.
+    const observed = []
+    for (const [file, expected] of [['locked-proof-native.mjs', 2], ['delegated-installed-native.mjs', 5]]) {
+      const native = spawnSync(process.execPath, [join(root, 'test/support', file)], {
+        cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
+      })
+      process.stderr.write(native.stderr || '')
+      const seen = (native.stdout || '').split(/\r?\n/).filter(line => line.startsWith('PASS ')).map(line => line.slice(5))
+      observed.push(...seen)
+      if (native.error || native.status !== 0 || seen.length !== expected) {
+        process.stderr.write(native.stdout || '')
+        if (native.error) console.error(native.error.message)
+        console.error(`test/support/${file}: ${seen.length} of ${expected} native observations`)
+        process.exitCode = native.status || 1
+      }
+    }
+    tap = tap.replace(/1\.\.(\d+)\n$/, (_, total) => {
+      const count = Number(total)
+      const extra = observed.map((name, index) => 'ok ' + (count + index + 1) + ' - ' + name)
+      return [...extra, '1..' + (count + extra.length), ''].join('\n')
+    })
+  }
+  if (tap) process.stdout.write(tap)
 } finally {
   rmSync(stage, { recursive: true, force: true })
 }

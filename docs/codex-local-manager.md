@@ -1,5 +1,10 @@
 # Codex local factory manager
 
+When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding proof or review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
+
+The **Agent approval requests in chat** setting in **Factory settings → Controls** applies to each factory. CodeBook returns `board_only` for optional capability requests that belong on the board. The local manager continues other eligible work and surfaces the details when asked. Choose **Keep these requests on the board** for that factory. The default is **Ask**. Unknown settings, required person approvals and reserved decisions retain their usual delivery.
+
+
 On macOS or Linux, use Python 3 and the signed-in Codex CLI with a connected CodeBook OAuth server named `codebook`. The installed CLI must support `app-server`, `mcpServer/tool/call` and `thread/turns/list`. Commands run as your local user. The computer must stay awake and connected.
 
 Start in your dedicated checkout. Substitute the factory and workflow IDs returned by CodeBook.
@@ -35,7 +40,7 @@ python3 scripts/codex-manager.py route --factory FACTORY_ID --workflow wf22 --re
 
 The supervisor verifies the approved workflow repository, selects that profile on a separate Development host, and runs `git fetch --no-tags --no-recurse-submodules origin` in the same sandbox before a model turn. The isolated clone retains the fetched objects, origin-tracking refs and FETCH_HEAD for its worker. A temporary branch and worktree verify that Git can prepare the assignment. Development uses a per-run worktree within that clone. Missing, mismatched or inaccessible routes appear under `development_holds` in status. Update the route or explicitly retry the held story after resolving access. An unchanged hold spends no model turns. Repository routes do not change the QA sandbox, native proof definitions, network grants or Codex defaults.
 
-The detached process holds one lock per factory/workflow. It reads the event cursor every 30 seconds and reconciles current readiness at least every three minutes. The local app server starts a fresh, named station worker on your ChatGPT plan only for a qualifying change. Once the run has a live fence, the supervisor can dispatch other eligible work while the worker finishes. A rejected or unproductive wake receives at most three attempts per identity. Status includes the last successful event read (Unix time), cursor, dedicated thread, active work and reason for waiting.
+The detached process holds one lock per factory/workflow. It reads the event cursor every 30 seconds and reconciles current readiness at least every three minutes. The local app server opens a fresh station thread and claims the exact run from that thread before starting a model turn. If another worker wins or CodeBook cannot confirm the claim, the supervisor moves on without using model tokens for that station. The winning worker receives its frozen brief and lease fence in its first turn. Once the run has a live fence, the supervisor can dispatch other eligible work while the worker finishes. A rejected or unproductive wake receives at most three attempts per identity. Status includes the last successful event read (Unix time), cursor, dedicated thread, active work and reason for waiting.
 
 Interactive approvals park that wake. Even after restart, the supervisor checks pending decisions against the current run and station history in CodeBook. It clears the active hold once CodeBook confirms that the run ended or was superseded, and updates `interaction_required` without a model turn. If the story's status is unavailable, its request stays pending and other eligible stories can proceed. Inspect the recorded worker thread, resolve the decision and use `retry --factory FACTORY_ID --workflow wf22 --story OPAQUE_STORY_ID` to retry that held station explicitly.
 
@@ -63,7 +68,29 @@ python3 scripts/codex-manager.py git-status --factory FACTORY_ID --workflow wf22
 
 Enrollment creates one Ed25519 device identity for the factory, workflow, repository and canonical clone in the operator’s local login Keychain. Repeating the command displays the same public information. In **Your computer**, select that repository, enter the printed clone path and public key, compare its SHA-256 fingerprint, and save. The signed-in status command reports whether the local identity matches the saved pairing. Each repository needs its own enrollment. Removing the pairing in **Your computer** withdraws access for that clone. A changed clone requires an explicit enrollment and pairing.
 
-The protected signer requires macOS, an available Swift toolchain and an unlocked login Keychain. Its operations are noninteractive. The supervisor holds paired work when the store, restricted worker profile, paired service or enrollment is unavailable. Resolve the reported cause before using `retry` for the held story. The worker claims its own Development station through `factory_git_claim`, creates and declares its per-run worktree and branch, then uses `factory_git_fetch` and `factory_git_push`. These tools return a frozen claim brief or a Git receipt. The native operator handles Git packs, TLS and device signatures outside the model. The server approves each short-lived operation against the current fence and branch. A lost push confirmation requires checking the branch before explicitly retrying. The `last_git_receipt` in manager status records the most recent verified operation.
+The protected signer requires macOS, an available Swift toolchain and an unlocked login Keychain. Its operations are noninteractive. The supervisor holds paired work when the store, restricted worker profile, paired service or enrollment is unavailable. Resolve the reported cause before using `retry` for the held story. After the supervisor collects its claim in the paired worker thread, the worker creates and declares its per-run worktree and branch, then uses `factory_git_fetch` and `factory_git_push`. These Git tools return transfer receipts. The native operator handles Git packs, TLS and device signatures outside the model. The server approves each short-lived operation against the current fence and branch. A lost push confirmation requires checking the branch before explicitly retrying. The `last_git_receipt` in manager status records the most recent verified operation.
+
+## Project knowledge, policy and measurement
+
+A Codex station worker follows the same [knowledge contract](../skills/factory-manager/references/knowledge-contract.md) as Claude Code. The supervisor's station prompt carries it in short form.
+
+- CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
+- MadeBook supplies only the policy and approval constraints configured for this factory.
+- EvalBook supplies measurement: whether agents and changes produce better results.
+
+The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reports missing or stale guidance with `report_knowledge_gap`. When the connection does not offer one of them, it names the missing operation, records the gap with `run_note` and continues. The supervisor's own notes and your private manager memory are never handed to a worker.
+
+**Check what you have.** Record what you observe, not what a guide says:
+
+```sh
+codex --version
+codex mcp list
+python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
+```
+
+`codex mcp list` must show the signed-in `codebook` server. In a Codex session, `/mcp` lists the tools that connection really offers: look for `run_knowledge_index`, `retrieve_run_knowledge` and `report_knowledge_gap`. `status` reports the running supervisor, whose version is the `version` in the `.claude-plugin/plugin.json` of the package it was started from. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. The contract and the station prompt above are in package source from 0.34.0. A running supervisor uses them only after you stop it and start it again from that package.
+
+**The contract as a Codex skill.** From the package, `node skills/factory-manager/scripts/read-knowledge-guidance.mjs project codex` prints the file for `.agents/skills/codebook-knowledge-contract/SKILL.md`. It writes nothing: you place the file, and never over one you already have. The file enables no connector and gives no identity, permission or tool. Codex has no plugin, so the pane, `/factory` and the question before a push stay in Claude Code.
 
 ## Station usage
 

@@ -110,6 +110,8 @@ export type CodebookClaim = {
    * Absent: the answer carried no lease, and only complete_work ends the claim.
    */
   expiresAt?: number
+  /** When this session recorded the claim (ms since the epoch, #327), so a refusal can say how old the hold is. Absent: a claim stored by an older plugin. */
+  claimedAt?: number
   /**
    * Whether the run may change code (`run_here.may_change_code`, #173). False: a read-only station's run (requirements,
    * design), which never holds a repository against another loop's push. Absent (an older CodeBook): it may.
@@ -170,6 +172,8 @@ export type CodebookContinuation = {
   manager?: CodebookWorkflowWatch
   retryAt?: number
   deliveryFailures?: number
+  completionRetryAt?: number
+  completionFailures?: number
   generation: number
   stories: Record<string, { factory: string; reference: string; order: string | null; state: string | null; event: number; waitingRun?: number }>
   orders: Record<string, { factory: string; reference: string; passes: string[] | null; milestones?: MilestoneJournal }>

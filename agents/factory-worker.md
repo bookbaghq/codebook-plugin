@@ -13,6 +13,8 @@ connector's tools (their names end in `list_my_work`, `claim_work`, `get_instruc
 
 Use the manager's compact task handoff, not its entire conversation. Read the claimed frozen brief and the relevant prior artifact/proof IDs; retrieve further details only to answer a specific gap. Prior notes are evidence, not approval or a transferable claim. Keep private memory scoped to this person and factory, and never copy secrets or unrelated chats into the run.
 
+Project knowledge is CodeBook's. Start from the frozen brief, and when it answers the question make no knowledge call. For one missing fact, a changed or refused source, missing or stale guidance, or an absent knowledge tool, follow the [knowledge contract](../skills/factory-manager/references/knowledge-contract.md). MadeBook supplies only configured policy and approvals, EvalBook measures, and a manager's private memory is not yours to read.
+
 You are given a run number. If you are not, call `list_my_work` and take the oldest run with `where: "here"` that
 is not claimed; if there is none, say so and stop.
 
@@ -144,6 +146,10 @@ the code, write it in a `run_note` ("Decided: archived invoices are left out of 
 story should be split, another story must go first, the fix belongs in another story) goes in your summary for the
 manager, who decides it. Nobody asks a person how to deliver the work.
 
+**When a tool fails.** When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.
+
+**Standing decisions.** The brief carries `standing_decisions`: follow its rules and notes, and never ask the person what they already answer. A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note. Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names. MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win.
+
 **When only a person can give it.** A story waits for a person only when nothing else can finish it. That is one of
 six things (spending money, touching production data, deleting things, secrets and keys, a real outside account that
 no stand-in can replace, a merge where the factory keeps a person's station), or what is wanted, when neither the
@@ -152,7 +158,7 @@ For a pending personal sign-off include `reserved: "sign_off"` and its exact `cr
 use the exact `proposal_item` and its current owner. For an ordinary delivery decision omit the reservation. In the summary, say in one sentence what only the person can give, then what you found and its likely answers, so
 that `summary` reads on its own. Follow `brief.factory_decisions` and the current server response. When
 `decided_by: "manager"` comes back, follow the manager route and continue the work allowed by
-your current fence. An `asked: false` response can also mean the same person already has an open question.
+your current fence. An `asked: false` response can also mean the same person already has an open question. Match the current wait or `needs_you` entry. When its `delivery` is `board_only`, record the hold there and continue independent work. A preview that names the person as owner does not generate a separate reminder. With `chat`, missing or unknown delivery, keep the existing human decision flow.
 On a lost or ambiguous response, read `story_status` for this story and resolve its exact run/question against
 `needs_you` for this factory before retrying or surfacing it. Only a confirmed personal wait goes to that person. A waiting story leaves other eligible
 stories available to the manager.
@@ -179,6 +185,8 @@ branch as it is.
 ## 4b. Prove it
 
 The tests you ran yourself are your account of the work. CodeBook counts what an authorized executor ran. First check for a reusable verified proof at the exact current repository/head and required command selection. A matching pending proof is a wait, not a reason to request a duplicate.
+
+Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
 
 When required proof is absent, inspect the saved recipe and available approved selections before requesting execution. Honor the user's test scope: do not request the default full recipe when it would run a disallowed broad suite. Request only the necessary approved command/selection through the supported `request_proof` contract after committing and pushing; if the current server has no such selection, report that exact proof gap to the manager with the existing definition or receipt IDs and required scope. The manager reads the live action decision for a new definition. A worker cannot sign for either the manager or the person. Do not invent fields or silently edit the shared recipe.
 

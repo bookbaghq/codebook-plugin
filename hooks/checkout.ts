@@ -22,7 +22,7 @@ export type CheckoutAnswer = {
   repository?: { name?: string; host?: string | null }
   factory_work?: boolean
   outside?: boolean
-  factories?: { name?: string; outside?: boolean; local?: { checkout_path?: string | null } | null }[]
+  factories?: { name?: string; outside?: boolean; local?: { checkout_path?: string | null } | null; standing_decisions?: number | null; merge?: { at_done?: boolean; person_station?: string | null; who?: string | null } | null }[]
   instructions?: string | null
   message?: string
 }
@@ -38,6 +38,12 @@ export type Known = {
   instructions: string | null
   /** The folder the person saved for it, when they saved one. */
   saved: string | null
+  /** How many standing decisions the factory has, when CodeBook said. */
+  standing?: number | null
+  /** True only when every factory working here says CodeBook merges at Done and keeps no person's station. */
+  mergesAtDone?: boolean
+  /** Who merges, in one sentence, when it is not CodeBook alone; null when CodeBook did not say. */
+  mergeWho?: string | null
 }
 
 /** A folder that is a git checkout with an origin on a host. */
@@ -125,9 +131,17 @@ function knownOf(key: string, at: number, data: CheckoutAnswer | null): Known | 
   if (data === null || typeof data.factory_work !== 'boolean') return null
   const factories = (data.factories ?? []).map(one => one.name).filter((name): name is string => typeof name === 'string' && name !== '')
   const saved = (data.factories ?? []).map(one => one.local?.checkout_path).find((path): path is string => typeof path === 'string' && path !== '') ?? null
+  const active = (data.factories ?? []).filter(one => one.outside !== true)
+  const mergesAtDone = active.length > 0 && active.every(one => one.merge?.at_done === true && !one.merge.person_station)
+  const keeper = active.find(one => one.merge && !(one.merge.at_done === true && !one.merge.person_station))
+  const mergeWho = keeper?.merge ? (typeof keeper.merge.who === 'string' && keeper.merge.who !== '' ? keeper.merge.who
+    : keeper.merge.person_station ? `a person at the station "${keeper.merge.person_station}"` : 'a person') : null
   return {
     key,
     at,
+    mergesAtDone,
+    standing: (data.factories ?? []).reduce<number | null>((sum, one) => (typeof one.standing_decisions === 'number' && one.standing_decisions >= 0 ? (sum ?? 0) + one.standing_decisions : sum), null),
+    mergeWho,
     repository: data.repository?.name ?? key,
     factoryWork: data.factory_work,
     outside: data.outside === true,
@@ -262,6 +276,12 @@ export async function factoryHere($: EngineInterface, dir: string, waitMs: numbe
 
 const names = (known: Known): string => known.factories.map(name => `"${name}"`).join(', ') || 'a CodeBook factory'
 
+/** The one line about the factory's standing decisions: how many, when CodeBook said, and where they are. */
+export function standingLine(known: Known): string {
+  const count = typeof known.standing === 'number' ? `The factory has ${known.standing} standing decision${known.standing === 1 ? '' : 's'}; ` : ''
+  return `Standing decisions: ${count}manager_brief carries them in manager_brief.memory. Read it before anything else.`
+}
+
 /** What the model reads when the session is in a factory's checkout: CodeBook's own words, then what only Claude Code adds. */
 export function contextText(checkout: Checkout, known: Known): string {
   return [
@@ -273,6 +293,7 @@ export function contextText(checkout: Checkout, known: Known): string {
       '- If the person says they are working outside the factory here, do as they say. They can turn the question off for this session with /factory outside (and back on with /factory inside); for always, in every assistant, save it with work_outside_factory, only on their own words.',
       '- A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.',
     ].join('\n'),
+    standingLine(known),
   ].join('\n\n')
 }
 
@@ -330,7 +351,10 @@ export async function askBefore($: EngineInterface, reaches: Reach[], waitMs: nu
   for (const reach of reaches) {
     const here = await factoryHere($, reach.dir, waitMs)
     if (here === null) continue
-    return `CodeBook: ${here.known.repository} is worked by the factory ${names(here.known)}, and this ${WHAT[reach.what]} does not come from one of its stations' runs. Allow it to do this yourself, this once. Or refuse it and ask Claude to put the change through the factory (a story, "proceed?", then the stations). /factory outside turns this question off for this session.`
+    // The factory says CodeBook merges at Done and keeps no person's station: a manager session may merge its pull requests.
+    if (reach.what === 'merge' && here.known.mergesAtDone === true) continue
+    const who = reach.what === 'merge' && here.known.mergeWho ? ` Here ${here.known.mergeWho} merges.` : ''
+    return `CodeBook: ${here.known.repository} is worked by the factory ${names(here.known)}, and this ${WHAT[reach.what]} does not come from one of its stations' runs.${who} Allow it to do this yourself, this once. Or refuse it and ask Claude to put the change through the factory (a story, "proceed?", then the stations). /factory outside turns this question off for this session.`
   }
   return null
 }

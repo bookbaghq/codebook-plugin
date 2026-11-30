@@ -1,5 +1,8 @@
 # Dispatch ordinary stations
 
+For a missing capability, record the hold and read the delivery on the matching request from CodeBook. If it is `board_only`, keep it on the board and continue other eligible station work. Wait for the capability, the setting or the decision to change. This also applies to a pending recipe or proof preview whose owner is the person. Keep existing personal approvals when delivery is `chat`, absent or unknown.
+
+
 Read the relevant model, capacity, overlap or recipe case when dispatch needs it; the ordinary loop is in the main skill.
 
 **Following several stories.** Poll once, for all of them: `list_my_work { factory }` says which runs wait for you, and
@@ -13,7 +16,9 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
   working #58 at Build, spawned here."
   - **Proof.** A station whose pass needs a proof run says so in its brief (`brief.proof.required`). The worker first checks for relevant verified evidence already at the exact head. When it is absent, the worker requests only the required approved command/selection allowed by the user's test scope; an authorized executor runs and reports it. Neither you nor the worker reports a verified proof. If only a disallowed broad recipe is available, report the missing supported selection without executing it. If CodeBook records a pass as blocked for
     "NO PROOF RUN", the checks did not run at the pull request's head commit: say so and identify the missing executor or check. Do not repeat development when only proof capability is missing; finish the station truthfully blocked and resume after that capability or evidence changes.
-  - **No recipe.** When a check or a proof cannot run because the repository has no recipe, do not stop there. Read
+  - **No recipe.** First check the delivery on any recorded approval for this capability. Leave a `board_only` request pending on the board. For chat delivery or a legacy server, apply the recipe rule below.
+
+    When a check or a proof cannot run because the repository has no recipe, do not stop there. Read
     the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory
     lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by
     hand is the last resort. This does not authorize self-verification or overriding a required proof or human sign-off. How: `run_recipe_change { factory, repository?, step, value, reason }`, one call a step
@@ -76,4 +81,5 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     `billing/invoice.js`, and #26 is already in QA." Never ask the person which goes first.
 - **A QA station** (`kind: "qa"`, or `run_here.testing`): delegate an independent review of the change and acceptance criteria. Reuse relevant exact-head evidence and run checks for uncovered behavior or findings, following [evidence and handoffs](evidence-and-handoffs.md). The station's required checks and proof gate still apply.
 - **A running app**: follow [local testing](local-testing.md) only when a criterion requires it. Tests run on a local copy of the app, never on production. The station's agent builds it from the checkout, starts it on free ports with a throwaway database, seeds it, and creates its own test accounts and organisations there, with stand-ins for sign-in and outside services. Here the checkout is the worker's own worktree: never the person's checkout, running app, ports or database.
+- **Proofs**: Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
 - Before a story waits for a person, try the local route first. If it can be finished with a stand-in, a recorded response or a contract test, have it finished that way, with what was not checked written on the card. A story that still waits says in one sentence what only the person can give. A stand-in cannot satisfy a criterion that specifically requires the real service or actual browser behavior.

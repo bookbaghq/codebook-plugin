@@ -1,0 +1,80 @@
+# Changelog
+
+What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
+not yet in a released version.
+
+## Unreleased
+
+## 0.37.0 (29 November 2026)
+
+- The manager skill and the worker agent carry the server's three proof-reuse sentences: reuse a verified proof at the pull request's head, after a failure ask again with `retry_of` so only what failed runs, and leave the whole suite to the milestone check (codebook-app #300).
+- The manager skill carries the server's park sentence after the self-fixing one: what `found_while` names, one fix story for a repeated error, and parking only the story that truly waits for the fix (codebook-app #128).
+- The repository guard reads a `gh api` call with no `-X`/`--method` other than GET and no `-f`/`-F`/`--field`/`--raw-field`/`--input` as a read, in a script, a loop or a substitution too, so a script that only reads `gh api repos/<o>/<r>/commits/main --jq .sha` or `gh pr list --json` is no longer refused; API writes (including `-iX POST`), `gh pr merge/ready/create` and `git push` are still refused.
+
+## 0.36.0 (29 November 2026)
+
+- The manager skill carries the server's three sentences for the "check cannot run" setting: ask, hold and pass on the story's tests (PR 86, SD-3).
+- A manager session's pull request merge is no longer put to the person when every factory working the repository merges at Done and keeps no person's station; otherwise the question stays and names who merges. This reads the optional `factories[].merge` from `checkout_factory`, and the plugin keeps asking until CodeBook sends it (PR 87, SD-4).
+- The manager skill and the worker agent say that a tool problem is written on the run, filed as a fix story by the manager, and the work goes on another way (PR 88, SD-129).
+- The manager skill, the worker agent and the session hook carry the factory's standing decisions, with one standing-decisions line in a factory checkout's context (PR 89, SD-292).
+- The Codex manager proves through the registered runner and never reports a verified result itself, and a Codex session that is signed out is held instead of started (PR 90, SD-291).
+- The repository guard drops a held run once CodeBook reports it finished, applies a station's rules only to the repositories of the held run, and no longer reads a `curl` of an `/api/` address beside a read-only pull request view as `gh api` (PR 91, SD-327).
+- The classic hook event fields are read as before (SD-293, merged in the 0.35.0 cycle and missing from its section).
+
+## 0.35.0 (28 November 2026)
+
+### A failed check is compared with the default branch on the same dependencies, or says why not (SD-302)
+
+- When a check fails, the plugin runs it again on the default branch in a copy of its own. That copy now gets every
+  dependency folder the story folder has beside a committed lock file, not only the one at the repository's root: a web
+  app's `nextjs-app/node_modules` beside `nextjs-app/package-lock.json` is linked in the same way, when both commits
+  have the same lock file there. Before, a test that needed the web app's packages failed on the default branch for a
+  different reason than in the story folder. The summary names the folders that were linked, and says when a folder
+  with a lock file has no installed packages in the story folder either.
+- Where the default branch has a different lock file, the recipe's install line runs in the copy first, as before. If
+  `node_modules` is still missing beside that lock file afterwards (the install line does not install it, or the recipe
+  has none), the check is no longer run there without its packages. It is reported as not compared.
+- A comparison that cannot be made now reaches CodeBook with its reason. The default-branch step is reported with one
+  sentence in its `error` field, starting "Not compared with the default branch:": the default branch could not be
+  checked out, its dependencies could not be installed or are pinned differently and in which lock files, the check
+  timed out or could not be started there, or CodeBook named no commit. CodeBook keeps the sentence as that step's
+  output. The plugin's own summary gives the same reason on the failed check's line.
+- The head's result names the commit the default-branch step ran as the commit to compare at.
+- Not in this change: CodeBook does not show the reason to the manager yet, and the default branch still runs the whole
+  check, not only the files that failed.
+
+### Delegated checks run tests that need installed dependencies (SD-297)
+
+- A check the manager approved under the owner's delegation now runs in a repository whose tests need its installed
+  dependencies. When the run's worktree has `node_modules` beside a committed `package-lock.json`, the plugin's fixed
+  preparer accepts it only as the set npm recorded for exactly that lockfile (npm's install record must name every
+  package of the lockfile with the same version, source and integrity and nothing else, and each package's manifest
+  must carry that version). The check reads that folder in place, read-only. Entries in it that are not packages of
+  the lockfile are hidden from the check. This shows which packages are installed; it does not hash their files
+  against the registry.
+- The tracked files the check runs are still exactly the pinned commit, copied out of Git into a scratch folder.
+  Folders Git ignores, such as `log/` or a local database, no longer refuse a delegated check and cannot be read by it.
+- A changed tracked file, or an untracked file Git does not ignore, now ends a prepared delegated check before it
+  starts, and the proof says which file. Before, only the checked-out commit was compared on this path.
+- Installed dependencies that are not the lockfile's, or cannot be shown to be, end the proof with an error that names
+  the reason and the package, in place of "Delegated proof requires a supported native sandbox, clean exact checkout
+  and bounded loopback check without setup or baseline." Nothing is left waiting in that case.
+- Unchanged: with nothing installed in the worktree, packages are rebuilt from the local npm cache and a missing
+  archive leaves the proof waiting; the box reads no home folder, no credentials and no `.git`, and reaches this
+  computer only. The ordinary, person-approved proof box is not touched. No CodeBook server change is needed.
+
+### Fixed
+
+- The recipe's `test` step exited 1 on every story: `test/support/locked-proof-native.mjs` copied a fixed list of
+  hooks that no longer covered what `hooks/proof.ts` imports (`browser-proof`, `native-locked-witness`,
+  `locked-witness-fixture`), so it stopped with `ERR_MODULE_NOT_FOUND` after the other tests had passed. It now loads
+  a hook with whatever it imports (`test/support/native-hooks.mjs`). Two expectations in that fixture had gone stale
+  while it could not run and are corrected: the queue read carries the computer's capabilities, and a checkout with
+  its own `node_modules` is now the installed-dependency path, covered by
+  `test/support/delegated-installed-native.mjs`.
+- With the imports mended the step still exited 1 inside a proof: macOS applies no second sandbox inside one that
+  already limits files, and a proof runs the `test` step in the plugin's own box, so the fixtures that use the real
+  sandbox could not start theirs. There they now run the plugin's own part for real (the clean-checkout test, the
+  staged source, the dependency check) and read the profile the hook writes for the sandbox instead of applying it;
+  a `NOTE` line in the output says which happened. Outside a box they apply the sandbox and observe what the operating
+  system refuses, as before.
