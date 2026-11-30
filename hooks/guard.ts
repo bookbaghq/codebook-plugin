@@ -258,7 +258,95 @@ const PUSH_LIKE = new RegExp(String.raw`(?:(?<!\.)\bpush|\bpush(?!\s*\())|send-p
 
 /** Whether text (a command, an alias's expansion, a script's body) might push or open a pull request. */
 export function isPushLike(text: string): boolean {
-  return PUSH_LIKE.test(text)
+  return PUSH_LIKE.test(withoutGhApiReads(text))
+}
+
+/** `gh api` options that make a call a write: a body field or an input file (gh then sends POST unless told GET). */
+const GH_API_FIELD = /^(?:-[fF]|--field|--raw-field|--input)(?:=|$)|^-[fF]\S/
+/** A short-option cluster (`-iX`, `-iXPOST`, `-if`): gh reads each letter as its own option. */
+const GH_SHORT_CLUSTER = /^-[A-Za-z]{2,}/
+
+/**
+ * The words of one `gh api` call, from just after its "api" to the end of that simple command (an unquoted `;`, `&`,
+ * `|`, `)` or line end). null when its words cannot be read with confidence: an unclosed quote, or a
+ * substitution (`$(…)`, backticks, `<(…)`) anywhere in them, which runs commands of its own.
+ */
+function ghApiWords(text: string, from: number): { words: string[]; end: number } | null {
+  const words: string[] = []
+  let word: string | null = null
+  let quote: '"' | "'" | null = null
+  let at = from
+  for (; at < text.length; at++) {
+    const ch = text[at] ?? ''
+    if (quote !== null) {
+      if (ch === quote) quote = null
+      else if (quote === '"' && (ch === '`' || (ch === '$' && text[at + 1] === '('))) return null
+      else word = (word ?? '') + (ch === '\\' && quote === '"' ? (text[++at] ?? '') : ch)
+      continue
+    }
+    if (ch === '\\' && text[at + 1] === '\n') { at++; continue }
+    if (ch === '\\') { word = (word ?? '') + (text[++at] ?? ''); continue }
+    if (ch === "'" || ch === '"') { quote = ch; word = word ?? ''; continue }
+    if (ch === '`' || ((ch === '$' || ch === '<' || ch === '>') && text[at + 1] === '(')) return null
+    if (/[;&|)\n]/.test(ch)) break
+    if (/\s/.test(ch)) { if (word !== null) words.push(word); word = null; continue }
+    word = (word ?? '') + ch
+  }
+  if (quote !== null) return null
+  if (word !== null) words.push(word)
+  return { words, end: at }
+}
+
+/**
+ * Whether one `gh api` call (its words after "api") only reads: no `-X`/`--method` other than GET and no
+ * `-f`/`-F`/`--field`/`--raw-field`/`--input`. A word that is a whole expansion (`$args`, `"$@"`, `${opts}`) may be
+ * any option, so it is not a read; an expansion inside an endpoint (`repos/$o/$r/commits/main`) is.
+ */
+function ghApiReads(raw: string[]): boolean {
+  for (let at = 0; at < raw.length; at++) {
+    const word = raw[at] ?? ''
+    if (/^\$(?:\w+|[@*#?!$-]|\{[^}]*\})$/.test(word)) return false
+    if (GH_API_FIELD.test(word)) return false
+    let method: string | null = null
+    if (word === '-X' || word === '--method') method = raw[++at] ?? ''
+    else if (word.startsWith('--method=')) method = word.slice('--method='.length)
+    else if (/^-X\S/.test(word)) method = word.slice(2).replace(/^=/, '')
+    else if (GH_SHORT_CLUSTER.test(word) && !word.startsWith('--')) {
+      // `-iX POST`, `-iXPOST`, `-if x=1`: a cluster with a field option writes; one ending in X names the method.
+      const letters = word.slice(1)
+      if (/[fF]/.test(letters.split('X')[0] ?? '')) return false
+      const x = letters.indexOf('X')
+      if (x >= 0) method = letters.slice(x + 1) || (raw[++at] ?? '')
+    } else if (GH_API_VALUES.has(word)) at++
+    if (method !== null && method.toUpperCase() !== 'GET') return false
+  }
+  return true
+}
+
+/**
+ * The text with every read-only `gh api` call taken out (`gh api repos/o/r/commits/main --jq .sha`), so that what is
+ * left is judged for pushes as before. A write, or a call that cannot be read, stays in.
+ */
+export function withoutGhApiReads(text: string): string {
+  const joinedLines = text.replace(/\\\n/g, ' ')
+  let out = ''
+  let last = 0
+  for (const match of joinedLines.matchAll(new RegExp(GH_API, 'gi'))) {
+    const start = match.index ?? 0
+    if (start < last) continue
+    let from = start + match[0].length
+    // `gh 'api' …`: the quote the match opened is closed right after "api".
+    const opened = /["'](?=api$)/i.exec(match[0])?.[0]
+    if (opened !== undefined) {
+      if (joinedLines[from] !== opened) continue
+      from++
+    }
+    const read = ghApiWords(joinedLines, from)
+    if (read === null || !ghApiReads(read.words)) continue
+    out += joinedLines.slice(last, start)
+    last = read.end
+  }
+  return out + joinedLines.slice(last)
 }
 
 /**
@@ -267,7 +355,7 @@ export function isPushLike(text: string): boolean {
  * script's lines as commands (readCommand), which sees through quoting such as `git "pu"sh`.
  */
 export function scriptPushes(text: string): boolean {
-  return SCRIPT_PUSHES.test(text)
+  return SCRIPT_PUSHES.test(withoutGhApiReads(text))
 }
 const SCRIPT_PUSHES = new RegExp(String.raw`\bgit\b[^\n]{0,200}?\b(?:push|send-pack)\b|\bgh\b[^\n]{0,200}?\b(?:pr\s+(?:create|new|merge|ready)|repo\s+create\b[^\n]*--push)|${GH_API}|createpullrequest|api\.github\.com[^\n]*\/(?:pulls|git\/refs|merges)|\bhub\s+(?:push|pull-request)\b`, 'i')
 
@@ -351,7 +439,7 @@ function stripHeredocs(command: string): { text: string; isRun: boolean; bodyPus
       // command push-like; any other body is only text (#144).
       if (scriptPushes(text)) bodyPushes = true
       if (quoted === undefined && /\$\(|`/.test(text)) out.push('$(')
-      else if (PUSH_LIKE.test(text) && !readsAsText(line, start.index ?? 0)) isRun = true
+      else if (isPushLike(text) && !readsAsText(line, start.index ?? 0)) isRun = true
     }
   }
   const text = out.join('\n').replace(/\$\(\s*cat\s+<<-?\s*(?:'[^'\n]+'|"[^"\n]+"|\\[A-Za-z_][A-Za-z0-9_]*)\s*\n\s*\)/g, 'BODY')
@@ -705,17 +793,8 @@ function readGh(argv: string[]): GhRead {
     return { pr: { repo } }
   }
   if (command === 'api') {
-    let method: string | null = null
-    let hasFields = false
-    for (let at = 1; at < argv.length; at++) {
-      const word = argv[at] ?? ''
-      if (word === '-X' || word === '--method') method = argv[at + 1] ?? ''
-      else if (word.startsWith('--method=')) method = word.slice('--method='.length)
-      else if (/^-X\S+$/.test(word)) method = word.slice(2)
-      if (/^(?:-[fF]|--field|--raw-field|--input)(?:=|$)/.test(word) || /^-[fF]\S/.test(word)) hasFields = true
-      if (GH_API_VALUES.has(word)) at++
-    }
-    const isWrite = method !== null ? method.toUpperCase() !== 'GET' : hasFields
+    // A read is no -X/--method other than GET and no -f/-F/--field/--raw-field/--input (withoutGhApiReads' rule).
+    const isWrite = !ghApiReads(argv.slice(argv.indexOf('api') + 1))
     const reachesCode = argv.some(word => /pulls|\/git\/|\/contents\/|\/merges|\/forks|graphql|createpullrequest|mutation/i.test(word))
     // A write through the API always counts as one, however it is spelled (#327: "api" as gh's word is push-like, a
     // later "api" in the line is not, so a quoted or unusual spelling must not slip through as harmless).
@@ -807,7 +886,7 @@ export function readCommand(full: string): Reading | null {
   // Push-like is decided on the command without its here-documents' bodies (#144): a python3 script's `list.push(x)` or
   // a pull request's description is text. A body that is run, or that reads as a push, still counts.
   const { text: command, isRun, bodyPushes } = stripHeredocs(full)
-  const pushLike = isRun || bodyPushes || PUSH_LIKE.test(command)
+  const pushLike = isRun || bodyPushes || isPushLike(command)
   const checks: Check[] = []
   const targets: Target[] = []
   // What cannot be read is refused when it pushes, or when a shell function or eval wraps git or gh: a function body
@@ -904,11 +983,11 @@ export function readCommand(full: string): Reading | null {
     const script = scriptOf(argv, cwd, isLost)
     if (script) checks.push(script)
     // A shell or interpreter running push-like text, or reading it from a pipe.
-    const runsText = name === 'eval' || name === 'source' || name === '.' || one.before === '|' || one.words.some(word => PUSH_LIKE.test(word))
+    const runsText = name === 'eval' || name === 'source' || name === '.' || one.before === '|' || one.words.some(word => isPushLike(word))
     if (INTERPRETERS.has(name) && runsText) return unreadable()
     // A wrapper around git or gh (`timeout 60 git push`, `xargs git push`, `nice`, `sudo`, `env -u X git push`).
     // Read as one line, so `pr create` (two words) is seen too.
-    if (argv.slice(1).some(word => ['git', 'gh'].includes(program(word))) && PUSH_LIKE.test(argv.join(' '))) return unreadable()
+    if (argv.slice(1).some(word => ['git', 'gh'].includes(program(word))) && isPushLike(argv.join(' '))) return unreadable()
   }
   // A remote, git's configuration (an alias included) or a GIT_* variable changed in the same command: the push, or the
   // alias it then runs, may not go where it reads.

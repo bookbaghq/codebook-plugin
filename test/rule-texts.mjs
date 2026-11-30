@@ -8,7 +8,8 @@
 // RULES below are the sentences CodeBook's server says to every assistant (bookbaghq/codebook-app,
 // components/kanban/app/service/managerGuide.js: DECIDES, ASK_ONLY, GOES_ALONE, LOCAL_TESTING, FINISH_WITHOUT,
 // MANAGER_LOCAL_TESTING, MANAGER_FINISH_WITHOUT, NO_RECIPE, SETTINGS_TOGGLE, SETTINGS_ON, SETTINGS_OFF, SETTINGS_RULE,
-// BACKLOG_LOOK). Change one here only together with that file.
+// BACKLOG_LOOK, PROOF_REUSE, SELF_FIX_PARK).
+// (SELF_FIX there is SELF_FIX_MANAGER here.) Change one here only together with that file.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -45,6 +46,12 @@ export const RULES = {
   MANAGER_FINISH_WITHOUT: 'Before a story waits for a person, try the local route first. If it can be finished with a stand-in, a recorded response or a contract test, have it finished that way, with what was not checked written on the card. A story that still waits says in one sentence what only the person can give.',
   SELF_FIX_WORKER: "When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.",
   SELF_FIX_MANAGER: "When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.",
+  SELF_FIX_PARK: 'Give found_while the story it was found on, the tool, its exact error text and the tool\'s repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.',
+  PROOF_REUSE: [
+    'Before you ask for a proof, read the story\'s proofs: when a verified passing proof exists at the pull request\'s head commit, use it and do not run it again.',
+    'After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run.',
+    'The whole suite is the milestone check\'s job after the stories merge.',
+  ],
   MEMORY_READ: 'Read manager_brief.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
   MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it with save_manager_memory { standing: true } without being asked, and say so in one line.',
   STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.", "Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names.", "MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win."],
@@ -206,6 +213,17 @@ test('the skill and the worker carry the self-fixing sentence: a tool problem be
   carries(skill, 'The manager skill', RULES.SELF_FIX_MANAGER)
   carries(worker, 'The factory-worker agent', RULES.SELF_FIX_WORKER)
   assert.ok(skill.includes('`found_while`') && worker.includes('`found_while`'))
+})
+
+test('the manager skill carries the park sentence right after the self-fixing one, as the server joins them (#128)', () => {
+  carries(skill, 'The manager skill', `${RULES.SELF_FIX_MANAGER} ${RULES.SELF_FIX_PARK}`)
+})
+
+test('the manager and the worker carry the proof-reuse sentences: reuse a verified proof, rerun only what failed (#300)', () => {
+  carries(skill, 'The manager skill', RULES.PROOF_REUSE)
+  carries(worker, 'The factory-worker agent', RULES.PROOF_REUSE)
+  carries(skill, 'The manager skill', RULES.PROOF_REUSE.join(' '))
+  carries(worker, 'The factory-worker agent', RULES.PROOF_REUSE.join(' '))
 })
 
 test('factory-manager skill and factory-worker agent carry the server memory sentences word for word', () => {
