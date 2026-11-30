@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
+import './test-story-browser-args.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 registerHooks({
@@ -174,6 +175,7 @@ try {
         return receipt.at(-1);
     };
     const pass = await run();
+    assert.ok(!pass.unavailable, 'Static preview unavailable: ' + pass.unavailable);
     assert.equal(pass.commit, commit);
     assert.equal(pass.http_status, 200);
     assert.deepEqual(pass.observations, [true, true]);

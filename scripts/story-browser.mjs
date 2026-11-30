@@ -268,6 +268,25 @@ const mime = new Map([
     ['.svg', 'image/svg+xml'],
     ['.ico', 'image/x-icon']
 ]);
+export function chromiumLaunchArgs(profile, port, platform = process.platform) {
+    return [
+        '--headless=new',
+        '--remote-debugging-pipe',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-component-update',
+        '--no-first-run',
+        '--disable-sync',
+        '--disable-default-apps',
+        '--disable-quic',
+        ...(platform === 'darwin' ? ['--use-mock-keychain'] : []),
+        '--proxy-server=http://127.0.0.1:0',
+        '--proxy-bypass-list=<-loopback>;127.0.0.1:' + port,
+        '--user-data-dir=' + profile,
+        'about:blank'
+    ];
+}
+
 export async function capture({ dir, repository, commit, plan }) {
     if (
         !/^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?\/?$/.test(plan.path) ||
@@ -341,21 +360,7 @@ export async function capture({ dir, repository, commit, plan }) {
             origin = 'http://127.0.0.1:' + port;
         browser = spawn(
             chrome,
-            [
-                '--headless=new',
-                '--remote-debugging-pipe',
-                '--disable-extensions',
-                '--disable-background-networking',
-                '--disable-component-update',
-                '--no-first-run',
-                '--disable-sync',
-                '--disable-default-apps',
-                '--disable-quic',
-                '--proxy-server=http://127.0.0.1:0',
-                '--proxy-bypass-list=<-loopback>;127.0.0.1:' + port,
-                '--user-data-dir=' + path.join(temp, 'profile'),
-                'about:blank'
-            ],
+            chromiumLaunchArgs(path.join(temp, 'profile'), port),
             { env: { ...cleanEnv, HOME: temp }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] }
         );
         timer = setTimeout(() => browser.kill('SIGKILL'), 30000);
