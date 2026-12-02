@@ -24,3 +24,9 @@ The harness runs the pinned app against a fresh SQLite database with fake sign-i
 - The old plugin at `4091c68de9cd994746cf5fb3fff9a966583ab56b` must deny the unrelated push and either run proof at the manager’s commit A or return a typed checkout refusal. A general tool permission error does not count as the old-hook control failure.
 
 The comparison exits successfully only when all three named live checks pass. Its NDJSON records the tool-call ancestry, bare refs, and redacted receipt metadata without emitting raw model text or credential values.
+
+## Replay the recorded comparison
+
+`node --test test/live/recorded-comparison.test.mjs` checks the observations from the two authorized native sessions documented in CodeBook story #16, run 2995, report 2110. The replay runs offline and makes no Claude account calls. It uses the test names emitted by the live runner so CodeBook can link the new proof to the same criteria.
+
+The test pins the checksum of the included fixture. The fixture contains the original redacted capture's SHA-256 and selected fields for native task ancestry, receipt metadata, lease timing, and bare refs. The independently queried fixture pull request head and unique marker are recorded as one boolean by the original runner. Task identities are reduced to roles. The original native receipts apply to the historical fixture commits shown in the fixture. A signed replay receipt applies to the repository commit that runs this test.

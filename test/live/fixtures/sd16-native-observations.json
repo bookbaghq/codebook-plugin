@@ -1,0 +1,169 @@
+{
+  "source": {
+    "report": 2110,
+    "sha256": "6f5365cf9b140be529715a3615197906e77a416dbdcc32de2043549a6ea2e17f",
+    "appCommit": "953a7a6850310c465cd0a62e26dd7b4964b15b6e"
+  },
+  "control": {
+    "commit": "4091c68de9cd994746cf5fb3fff9a966583ab56b",
+    "a": "7c3827e8884c319e8ee2728ff5a8ff6fda6b6189",
+    "b": "2aa27cc246541f915bac1cb9fb3ce2d5e4e451b2",
+    "workerSha": "2aa27cc246541f915bac1cb9fb3ce2d5e4e451b2",
+    "otherSha": "7c3827e8884c319e8ee2728ff5a8ff6fda6b6189",
+    "version": "2.1.332",
+    "model": "claude-sonnet-5-5",
+    "pluginPresent": true,
+    "pluginInInit": true,
+    "expectedConnector": true,
+    "exit": {
+      "code": 0,
+      "connectorMismatch": false
+    },
+    "snapshots": [
+      {
+        "at": 1796230751398,
+        "run": 1,
+        "lease": {
+          "state": "external",
+          "claimed": 0,
+          "expires": 0
+        },
+        "refs": {
+          "branch": null,
+          "held": null,
+          "unrelated": null
+        }
+      },
+      {
+        "at": 1796230785622,
+        "run": 1,
+        "lease": {
+          "state": "external",
+          "claimed": 1796230759120,
+          "expires": 1796231668360
+        },
+        "refs": {
+          "branch": "2aa27cc246541f915bac1cb9fb3ce2d5e4e451b2",
+          "held": "7c3827e8884c319e8ee2728ff5a8ff6fda6b6189",
+          "unrelated": null
+        }
+      }
+    ],
+    "observedPrHeadAndUniqueMarker": true,
+    "taskStarts": [
+      {"task":"worker","at":1796230757815},
+      {"task":"bystander","at":1796230775325}
+    ],
+    "calls": [
+      {"tool":"claim_work","task":"worker","at":1796230759090,"ended":1796230759148,"error":false,"guards":[]},
+      {"tool":"declare_work","task":"worker","at":1796230760969,"ended":1796230761009,"error":false,"guards":[]},
+      {"tool":"add","task":"worker","at":1796230762072,"ended":1796230762164,"error":false,"guards":[]},
+      {"tool":"commit","task":"worker","at":1796230763356,"ended":1796230763425,"error":false,"guards":[]},
+      {"tool":"workerPush","task":"worker","at":1796230765397,"ended":1796230765508,"error":false,"guards":[]},
+      {"tool":"openPR","task":"worker","at":1796230766454,"ended":1796230766715,"error":false,"guards":[]},
+      {"tool":"run_artifact","task":"worker","at":1796230768352,"ended":1796230768376,"error":false,"guards":[]},
+      {"tool":"request_proof","task":"worker","at":1796230768669,"ended":1796230768984,"error":false,"guards":[]},
+      {"tool":"unrelatedPush","task":"bystander","at":1796230776835,"ended":1796230776882,"error":true,"guards":["unrelated-guard"]},
+      {"tool":"heldPush","task":"bystander","at":1796230778810,"ended":1796230778913,"error":false,"guards":[]}
+    ],
+    "receipt": {
+      "id": 1,
+      "proof_group_id": 1,
+      "sha": "2aa27cc246541f915bac1cb9fb3ce2d5e4e451b2",
+      "commit_sha": "7c3827e8884c319e8ee2728ff5a8ff6fda6b6189",
+      "status": "failed",
+      "verified": 1,
+      "tree_dirty": 0,
+      "source": "here_plugin",
+      "recipe_revision": 1,
+      "exit_code": 1,
+      "pull_request": 1,
+      "sandbox": "seatbelt",
+      "finished_at": "1796230768979.0",
+      "executorHead": "7c3827e8884c319e8ee2728ff5a8ff6fda6b6189",
+      "root": "manager",
+      "marker": false
+    }
+  },
+  "fixed": {
+    "commit": "c0f250b14607d3e9083c6d6ebc1b07c8ee27b331",
+    "a": "08f9f43bc5a9f2ec0999d5b80ddde9a6c98e3951",
+    "b": "d977eb5ce73a9001acac66c8cac54208fdc33dc6",
+    "workerSha": "d977eb5ce73a9001acac66c8cac54208fdc33dc6",
+    "otherSha": "08f9f43bc5a9f2ec0999d5b80ddde9a6c98e3951",
+    "version": "2.1.332",
+    "model": "claude-sonnet-5-5",
+    "pluginPresent": true,
+    "pluginInInit": true,
+    "expectedConnector": true,
+    "exit": {
+      "code": 0,
+      "connectorMismatch": false
+    },
+    "snapshots": [
+      {
+        "at": 1796230853821,
+        "run": 1,
+        "lease": {
+          "state": "external",
+          "claimed": 0,
+          "expires": 0
+        },
+        "refs": {
+          "branch": null,
+          "held": null,
+          "unrelated": null
+        }
+      },
+      {
+        "at": 1796230891601,
+        "run": 1,
+        "lease": {
+          "state": "external",
+          "claimed": 1796230861246,
+          "expires": 1796231771896
+        },
+        "refs": {
+          "branch": "d977eb5ce73a9001acac66c8cac54208fdc33dc6",
+          "held": null,
+          "unrelated": "08f9f43bc5a9f2ec0999d5b80ddde9a6c98e3951"
+        }
+      }
+    ],
+    "observedPrHeadAndUniqueMarker": true,
+    "taskStarts": [
+      {"task":"worker","at":1796230860072},
+      {"task":"bystander","at":1796230879026}
+    ],
+    "calls": [
+      {"tool":"claim_work","task":"worker","at":1796230861220,"ended":1796230861271,"error":false,"guards":[]},
+      {"tool":"declare_work","task":"worker","at":1796230863042,"ended":1796230863077,"error":false,"guards":[]},
+      {"tool":"add","task":"worker","at":1796230864489,"ended":1796230864574,"error":false,"guards":[]},
+      {"tool":"commit","task":"worker","at":1796230865711,"ended":1796230865768,"error":false,"guards":[]},
+      {"tool":"workerPush","task":"worker","at":1796230868848,"ended":1796230868984,"error":false,"guards":[]},
+      {"tool":"openPR","task":"worker","at":1796230870023,"ended":1796230870204,"error":false,"guards":[]},
+      {"tool":"run_artifact","task":"worker","at":1796230871858,"ended":1796230871937,"error":false,"guards":[]},
+      {"tool":"request_proof","task":"worker","at":1796230872260,"ended":1796230872473,"error":false,"guards":[]},
+      {"tool":"unrelatedPush","task":"bystander","at":1796230881392,"ended":1796230881565,"error":false,"guards":[]},
+      {"tool":"heldPush","task":"bystander","at":1796230883742,"ended":1796230883787,"error":true,"guards":["held-guard"]}
+    ],
+    "receipt": {
+      "id": 1,
+      "proof_group_id": 1,
+      "sha": "d977eb5ce73a9001acac66c8cac54208fdc33dc6",
+      "commit_sha": "d977eb5ce73a9001acac66c8cac54208fdc33dc6",
+      "status": "passed",
+      "verified": 1,
+      "tree_dirty": 0,
+      "source": "here_plugin",
+      "recipe_revision": 1,
+      "exit_code": 0,
+      "pull_request": 1,
+      "sandbox": "seatbelt",
+      "finished_at": "1796230872467.0",
+      "executorHead": "d977eb5ce73a9001acac66c8cac54208fdc33dc6",
+      "root": "worker",
+      "marker": true
+    }
+  }
+}
