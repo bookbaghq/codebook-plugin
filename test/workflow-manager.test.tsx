@@ -31,7 +31,7 @@ test('local workflow manager resumes ready work after its last order and stays q
   on('store.keys', () => ({ value: [...store.keys()] }))
   on('store.set', (_, e) => { store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', (_, e) => { store.delete(e.key); return { value: undefined } })
-  on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
   on('mcp.call', (_, e) => {
     calls.push(e.tool)
     let data: unknown
@@ -115,7 +115,7 @@ test('a restarted manager reconciles each undelivered story, stays quiet and fen
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => { if (e.key === key) writes.push('set'); store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', (_, e) => { if (e.key === key) writes.push('delete'); store.delete(e.key); return { value: undefined } })
-  on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
   on('mcp.call', async (_, e) => {
     if (e.tool === 'factory_events') return { value: { structuredContent: { events: [], last_event: cursor }, content: [] } } as never
     if (e.tool !== 'manager_brief') throw Error('Unexpected connector request: ' + e.tool)
@@ -183,7 +183,7 @@ test('a moving page, a held followed card and a newly claimed local run do not w
   on('store.get', (_, e) => ({ value: saved.get(e.key) }))
   on('store.set', (_, e) => { if (e.key === key) writes++; saved.set(e.key, e.value); return { value: undefined } })
   on('store.delete', (_, e) => { if (e.key === key) writes++; saved.delete(e.key); return { value: undefined } })
-  on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
   on('mcp.call', (_, e) => {
     let data: unknown
     if (e.tool === 'factory_events') data = { events: [], last_event: cursor }
@@ -304,7 +304,7 @@ function milestoneTransport(on: Parameters<Parameters<typeof test>[1]>[1], ids: 
   on('store.get', (_, e) => ({value: store.get(e.key)}))
   on('store.set', (_, e) => { store.set(e.key, e.value); return {value: undefined} })
   on('store.delete', (_, e) => { store.delete(e.key); return {value: undefined} })
-  on('mcp.connect', () => ({value: {isConnected: true, server: 'codebook'}}))
+  on('mcp.connect', () => ({value: {isConnected: true, server: 'plugin:codebook:codebook'}}))
   on('mcp.call', async ($, e) => {
     if (permission) {
       const below = Object.assign(() => ({decision: 'ask'}), {origin: {plugin: $.plugin.name}})
@@ -635,7 +635,7 @@ test('a Claude subscription manages web-started stations only for its selected c
   on('store.get', (_, e) => ({value:store.get(e.key)}))
   on('store.set', (_, e) => { store.set(e.key, e.value); return {value:undefined} })
   on('store.delete', (_, e) => { store.delete(e.key); return {value:undefined} })
-  on('mcp.connect', () => ({value:{isConnected:true,server:'codebook'}}))
+  on('mcp.connect', () => ({value:{isConnected:true,server:'plugin:codebook:codebook'}}))
   on('process.run', (_, e) => {
     const auth = e.argv.join(' ') === 'claude auth status --json'
     const status = {loggedIn:true, authMethod:subscription ? 'claude.ai' : 'api-key', apiProvider:'firstParty', subscriptionType:'max'}
@@ -689,7 +689,7 @@ function completionSession(on: Parameters<Parameters<typeof test>[1]>[1], sessio
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => { store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', (_, e) => { store.delete(e.key); return { value: undefined } })
-  on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
   const pending = () => (store.get(key) as { value: CodebookContinuation } | undefined)?.value.pending ?? {}
   return { clock, store, pending }
 }

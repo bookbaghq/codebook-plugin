@@ -186,7 +186,7 @@ console.log('PASS box hides home and outside hosts')
       }
     },
     mcp: {
-      connect: async () => ({ isConnected: true, server: 'fixture' }),
+      connect: async () => ({ isConnected: true, server: 'plugin:codebook:codebook' }),
       call: async (_server, name, args) => {
         assert.equal(name, 'claim_proof')
         calls.push(args)
