@@ -414,6 +414,15 @@ On your computer that program is this plugin.
   its place, and the proof stays waiting. When CodeBook names the commit, the working tree that has it checked out
   runs, or nothing does.
 - **`/factory prove`** runs a proof that is waiting, such as the one "Try it" queues from Factory settings → Proof runs.
+  In headless Claude Code, if the public CodeBook connector is also enabled, use the already authenticated
+  `plugin:codebook:codebook` connector with this one-session setting:
+
+  ```sh
+  claude -p --settings '{"disableClaudeAiConnectors":true}' '/factory prove 123'
+  ```
+
+  Replace `123` with the proof ID. The [Claude Code setting](https://code.claude.com/docs/en/settings#cloud-connectors)
+  disables cloud connectors for this invocation and leaves the installed plugin available.
 - **Boxed.** Each command runs under the system's sandbox where there is one: Seatbelt (`sandbox-exec`) on macOS,
   bubblewrap (`bwrap`) on Linux. It can write only in the checkout, in `~/.codebook/proof` and in the temporary folders;
   it cannot read `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.claude`, `~/.netrc` or
