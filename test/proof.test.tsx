@@ -177,6 +177,91 @@ function world(on: On, w: World) {
   return { processes, mcp, reports, spawned }
 }
 
+const PRIVATE = 'plugin:codebook:codebook'
+const PUBLIC = 'claude.ai CodeBook'
+const UNLISTED = { isConnected: false, reason: 'unlisted', message: 'No listed MCP server' } as const
+const prove = (proof: number) => ({ command: 'factory', args: `prove ${proof}`, origin: { kind: 'human' } }) as never
+
+function proofFixture(on: On) {
+  mock.store(on)
+  on('command.register', () => ({ value: { command: 'factory' } }))
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: 'Darwin\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+}
+
+test('Headless factory proof keeps claim_proof on the authenticated CodeBook plugin connector', async ($, on) => {
+  const connections: string[] = []
+  const claims: string[] = []
+  proofFixture(on)
+  on('mcp.connect', (_, e) => {
+    connections.push(e.server)
+    return { value: { isConnected: true, server: e.server === PRIVATE ? PRIVATE : PUBLIC } }
+  })
+  on('mcp.call', (_, e) => {
+    claims.push(e.server)
+    expect(e.tool).toBe('claim_proof')
+    expect(e.args.peek).toBe(true)
+    return { value: { content: [], structuredContent: { waiting: [] }, isError: false } }
+  })
+
+  expect((await $.command.run(prove(70))).text).toContain('Proof run 70 is not waiting for this computer')
+  await $.command.run(prove(71))
+  expect(connections).toEqual([PRIVATE])
+  expect(claims).toEqual([PRIVATE, PRIVATE])
+})
+
+test('a host can load the private connector through its manifest key', async ($, on) => {
+  const connections: string[] = []
+  proofFixture(on)
+  on('mcp.connect', (_, e) => {
+    connections.push(e.server)
+    return { value: e.server === PRIVATE ? UNLISTED : { isConnected: true, server: PRIVATE } }
+  })
+  on('mcp.call', (_, e) => {
+    expect(e.server).toBe(PRIVATE)
+    return { value: { content: [], structuredContent: { waiting: [] }, isError: false } }
+  })
+  expect((await $.command.run(prove(70))).text).toContain('Proof run 70 is not waiting for this computer')
+  expect(connections).toEqual([PRIVATE, 'codebook'])
+})
+
+test('a public connector cannot receive proof calls or cause a private sign-in prompt', async ($, on) => {
+  let publicNeedsSignIn = false
+  const connections: string[] = []
+  let calls = 0
+  proofFixture(on)
+  on('mcp.connect', (_, e) => {
+    connections.push(e.server)
+    if (e.server === PRIVATE) return { value: UNLISTED }
+    return { value: publicNeedsSignIn
+      ? { isConnected: false, reason: 'auth', message: `Needs authentication for ${PUBLIC}` }
+      : { isConnected: true, server: PUBLIC } }
+  })
+  on('mcp.call', () => {
+    calls++
+    return { value: { content: [], structuredContent: { waiting: [] }, isError: false } }
+  })
+  const message = (await $.command.run(prove(70))).text
+  publicNeedsSignIn = true
+  expect(message).toContain('private CodeBook plugin connector')
+  expect(message).not.toContain('Authenticate')
+  expect((await $.command.run(prove(70))).text).toBe(message)
+  expect(connections).toEqual([PRIVATE, 'codebook', PRIVATE, 'codebook'])
+  expect(calls).toBe(0)
+})
+
+test('a genuine private connector auth refusal still gives private sign-in instructions', async ($, on) => {
+  const connections: string[] = []
+  proofFixture(on)
+  on('mcp.connect', (_, e) => {
+    connections.push(e.server)
+    return { value: { isConnected: false, reason: 'auth', message: 'Needs authentication' } }
+  })
+  expect((await $.command.run(prove(70))).text).toContain('claude mcp login ' + PRIVATE)
+  expect(connections).toEqual([PRIVATE])
+})
+
 test('the Seatbelt profile: writes only in the checkout, no credential folders, no network but the computer itself', () => {
   const profile = seatbeltProfile({ dirs: [DIR, '/Users/me/.codebook/proof'], home: '/Users/me', network: 'loopback' })
   expect(profile).toContain('(deny file-write* (subpath "/"))')

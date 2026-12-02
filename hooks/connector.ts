@@ -4,14 +4,21 @@
 import type { EngineInterface, McpToolResult } from 'claude-code'
 
 /** The server's key in .mcp.json. */
-export const SERVER_KEY = 'codebook'
+const SERVER_KEY = 'codebook'
+const PLUGIN_SERVER = 'plugin:codebook:codebook'
 
 export type Called<T> =
   | { ok: true; data: T }
   | { ok: false; code: string; message: string; isSignIn: boolean }
 
 const SIGN_IN =
-  'Sign in to CodeBook first: open /mcp (in the desktop app, the connectors menu), pick "codebook" and choose Authenticate. You sign in with your Bookbag account. If /mcp is not there, run `claude mcp login plugin:codebook:codebook` in a terminal.'
+  `Sign in to CodeBook first: open /mcp (in the desktop app, the connectors menu), pick "${PLUGIN_SERVER}" and choose Authenticate. You sign in with your Bookbag account. If /mcp is not there, run \`claude mcp login ${PLUGIN_SERVER}\` in a terminal.`
+const CONNECTOR_UNAVAILABLE: Called<never> = {
+  ok: false,
+  code: 'CONNECTOR_UNAVAILABLE',
+  message: `Claude Code did not make the private CodeBook plugin connector (${PLUGIN_SERVER}) available in this session.`,
+  isSignIn: false,
+}
 
 /** The three calls the pane makes on its own; auto mode needs an allow rule for each. */
 export const PANE_READS = ['list_factories', 'story_status', 'story_trail'] as const
@@ -23,12 +30,19 @@ let serverName: string | null = null
 /** Connects the plugin's server (once) and answers the name `$.mcp.call` takes. */
 async function server($: EngineInterface): Promise<Called<string>> {
   if (serverName !== null) return { ok: true, data: serverName }
-  const connected = await $.mcp.connect(SERVER_KEY)
+  let connected = await $.mcp.connect(PLUGIN_SERVER)
+  const useManifestKey = !connected.isConnected && connected.reason === 'unlisted'
+  // The manifest lookup can load the connector on demand, but Claude Code can resolve it to a public connector at the same URL.
+  if (useManifestKey) connected = await $.mcp.connect(SERVER_KEY)
   if (connected.isConnected) {
+    if (connected.server !== PLUGIN_SERVER) return CONNECTOR_UNAVAILABLE
     serverName = connected.server
     return { ok: true, data: serverName }
   }
   const isSignIn = connected.reason === 'auth'
+  if (connected.reason === 'unlisted' || (isSignIn && useManifestKey && !connected.message.includes(PLUGIN_SERVER))) {
+    return CONNECTOR_UNAVAILABLE
+  }
   return {
     ok: false,
     code: isSignIn ? 'SIGN_IN' : connected.reason.toUpperCase(),
