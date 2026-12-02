@@ -15,10 +15,13 @@ import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-// The knowledge contract's checks for both clients (SD-189) run with this file's command.
-import './knowledge-contract.mjs'
+import { registerKnowledgeContractTests } from './knowledge-contract.mjs'
+import { passingTestFile } from './support/passing-test-file.mjs'
+
+const cases = []
+const test = (name, run) => cases.push({ name, run })
+registerKnowledgeContractTests(test)
 
 export const RULES = {
   DECIDES: 'You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station, and whether to retry a failed run.',
@@ -385,3 +388,5 @@ test('the release carries one version everywhere and a changelog entry', () => {
   }
   assert.ok(new RegExp(`^## ${manifest.version.replace(/\./g, '\\.')} \\(`, 'm').test(changelog), `CHANGELOG.md has a ${manifest.version} section`)
 })
+
+passingTestFile('test/rule-texts.mjs', cases)
