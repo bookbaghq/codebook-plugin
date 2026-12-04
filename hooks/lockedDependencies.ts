@@ -46,14 +46,15 @@ def git_env():
 def git_args(repo):
     return ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', str(repo)]
 
-def clean(repo):
+def clean(repo, *, all_untracked=False):
     # The checkout must be the commit alone. Git's ignore rules decide what may sit beside it: an ignored
     # folder is never copied or shown to the check; anything Git would report ends the proof.
     env, git = (git_env(), git_args(repo))
     flags = run(git + ['ls-files', '--cached', '-v', '-z'], env=env).split(b'\x00')
     if len(flags) > 80001 or flags[-1] != b'' or any((not f.startswith(b'H ') for f in flags[:-1])):
         end('dirty', 'The index marks tracked files that Git does not compare with the checkout (assume-unchanged or skip-worktree).')
-    changed = [entry for entry in run(git + ['status', '--porcelain', '-z'], env=env).split(b'\x00') if entry]
+    status_args = ['status', '--porcelain', '-z'] + (['--untracked-files=all', '--ignore-submodules=all'] if all_untracked else [])
+    changed = [entry for entry in run(git + status_args, env=env).split(b'\x00') if entry]
     if changed:
         first = changed[0]
         kind = 'an untracked file that Git does not ignore' if first[:2] == b'??' else 'a changed tracked file'
@@ -85,10 +86,10 @@ def runtime():
     js = 'JSON.stringify({node:process.versions.node,abi:process.versions.modules,platform:process.platform,arch:process.arch,exec:process.execPath})'
     return json.loads(run(['node', '-p', js]))
 
-def source_tree(repo, sha, source):
+def source_tree(repo, sha, source, expected_head=None):
     env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_TERMINAL_PROMPT': '0'}
     git = ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', str(repo)]
-    if run(git + ['rev-parse', 'HEAD'], env=env).decode().strip() != sha:
+    if run(git + ['rev-parse', 'HEAD'], env=env).decode().strip() != (expected_head or sha):
         stop('lock_mismatch', 'The selected checkout changed commit. Restore the requested commit.')
     entries = run(git + ['ls-tree', '-rz', '--full-tree', sha], env=env)
     if len(entries) > 32 << 20:
@@ -422,6 +423,30 @@ def build(root, provenance):
 try:
     mode, repo, sha, temp, cache = sys.argv[1:]
     root = Path(temp)
+    if mode == 'snapshot':
+        # The last argument is the approved checkout HEAD; sha can be the saved comparison commit.
+        # Only Git blobs, without local dependency or configuration files, cross the container mount.
+        repo = Path(repo)
+        # The snapshot uses only local objects. Git must not invoke a configured external filter
+        # while checking a tracked file or contact a promisor remote for a missing object.
+        os.environ.update(GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='')
+        os.umask(0o022)  # The non-root container can traverse the staged tree inside its read-only mount.
+        filters = subprocess.run(git_args(repo) + ['config', '--get-regexp', '^filter\\..*\\.(clean|process)$'],
+                                 env=git_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if filters.returncode != 1:
+            stop('unsupported', 'The checkout has external Git filters or its configuration could not be checked.')
+        if run(git_args(repo) + ['rev-parse', '--verify', sha + '^{commit}'], env=git_env()).decode().strip() != sha:
+            stop('lock_mismatch', 'Git could not verify the requested commit.')
+        source = root / 'source'
+        source.mkdir()
+        clean(repo, all_untracked=True)
+        source_tree(repo, sha, source, expected_head=cache)
+        clean(repo, all_untracked=True)
+        if run(git_args(repo) + ['rev-parse', 'HEAD'], env=git_env()).decode().strip() != cache:
+            end('dirty', 'The checkout changed commit while staging the proof.')
+        (root / 'config').mkdir(mode=0o700)
+        print(json.dumps({'ready': True, 'commit': sha, 'attempt': os.urandom(16).hex()}))
+        sys.exit(0)
     receipt = root / 'provenance.json'
     if mode == 'stage':
         result = stage(Path(repo), sha, root, Path(cache))

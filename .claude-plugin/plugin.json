@@ -25,6 +25,20 @@
       "description": "Hosts a proof run's checks may reach beyond this computer, separated by commas: example.com, *.example.com, example.com:8443, private:git.lan. Empty: the computer itself only, unless the repository's recipe asks for the whole network.",
       "default": "",
       "required": false
+    },
+    "proof_container_engine": {
+      "type": "string",
+      "title": "Local proof container engine",
+      "description": "Enter docker to run approved loopback-only command proofs in a local Linux container on macOS. Set the installed image below. Leave both fields empty for native execution.",
+      "default": "",
+      "required": false
+    },
+    "proof_container_image": {
+      "type": "string",
+      "title": "Installed local proof image",
+      "description": "Enter the installed Linux image by immutable digest, such as registry.example.com/team/chromium@sha256:<64 lowercase hex digits>. The plugin uses the image already on this Mac.",
+      "default": "",
+      "required": false
     }
   },
   "privacyPolicyUrl": "https://codebook.work/privacy",

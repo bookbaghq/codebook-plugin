@@ -20,6 +20,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { CodebookCheckout, CodebookClaim } from '../types'
 import { call } from './connector'
+import { runLocalContainer } from './local-container'
 import { lockedDependencySource } from './lockedDependencies'
 import { captureForMilestone, type NativeBrowserWork } from './browser-proof'
 import { capabilityOf, canObserveLockedWitness, lockedSelection, observeLockedWitness } from './native-locked-witness'
@@ -77,7 +78,7 @@ export type Sandbox = { kind: 'seatbelt' | 'bubblewrap' | 'none'; bin: string | 
 export type Egress = { kind: 'tcp'; port: number } | { kind: 'unix'; socket: string; node: string }
 /** What a run may reach: the computer itself, it and the hosts on a list, or everything. */
 export type Reach = { network: 'loopback' | 'hosts' | 'full'; rules: HostRule[]; refused: { entry: string; reason: string; from: string }[] }
-type Ran = { exitCode: number | null; output: string; isTruncated: boolean; isTimedOut: boolean; error: string | null; ms: number }
+type Ran = { started?: boolean; exitCode: number | null; output: string; isTruncated: boolean; isTimedOut: boolean; error: string | null; ms: number }
 // The operator supplies intent only. The executor owns the grant, exit observations, and report.
 export type ProofStopControl = { available: boolean; requested: boolean }
 type StopObservation = { requested: () => boolean; unconfirmed: () => void }
@@ -91,8 +92,11 @@ export const notComparedSentence = (reason: string) => `${NOT_COMPARED}${clause(
  * Why a check that did not end leaves nothing to compare: it ran into its time limit, or the engine could not start it
  * (the first sentence of what the engine said). Null when it ended, whatever it exited with.
  */
-export function unfinished(name: string, where: string, ran: { isTimedOut: boolean; error: string | null }, timeoutSeconds: number): string | null {
-  if (ran.isTimedOut) return `${name} timed out ${where} after ${Math.min(MAX_COMMAND_MS / 1000, Math.max(10, timeoutSeconds))} seconds`
+export function unfinished(name: string, where: string, ran: { isTimedOut: boolean; error: string | null; started?: boolean }, timeoutSeconds: number): string | null {
+  if (ran.isTimedOut) {
+    const limit = ran.started ? timeoutSeconds : Math.min(MAX_COMMAND_MS / 1000, Math.max(10, timeoutSeconds))
+    return `${name} timed out ${where} after ${limit} seconds`
+  }
   if (ran.error !== null) return `${name} could not be started ${where} (${clause(clause(ran.error).split(/[.!?] /)[0] ?? '')})`
   return null
 }
@@ -830,7 +834,7 @@ export async function waitingProofs($: EngineInterface): Promise<{ ok: true; wai
 }
 
 /** One line per step, for the person and for the model: what CodeBook recorded, in its words. */
-export function summaryOf(repository: string, sandbox: Sandbox, outcomes: StepOutcome[], notes: string[], network: string | null = null): string {
+export function summaryOf(repository: string, sandbox: Pick<Sandbox, 'kind'> | { kind: 'container' }, outcomes: StepOutcome[], notes: string[], network: string | null = null): string {
   const boxed = sandbox.kind === 'seatbelt' ? 'boxed by the macOS sandbox' : sandbox.kind === 'bubblewrap' ? 'boxed by bubblewrap' : 'NOT boxed: this computer has no sandbox the plugin can use'
   const lines = outcomes
     .filter(one => !one.baseline)
@@ -841,7 +845,9 @@ export function summaryOf(repository: string, sandbox: Sandbox, outcomes: StepOu
       const at = one.commit ? ` at ${one.commit.slice(0, 7)}` : ''
       return `  ${one.name}: ${verdict}${tests}${compared}${at}${one.isDirty ? ' — ON UNCOMMITTED CHANGES, so it proves no commit' : ''}`
     })
-  return [`CodeBook proof run for ${repository} (run by the plugin on this computer, ${boxed}; recorded as verified evidence):`, ...lines, ...(network ? [network] : []), ...notes].join('\n')
+  const title = sandbox.kind === 'container' ? `CodeBook proof run for ${repository} (local Linux container selected):` :
+    `CodeBook proof run for ${repository} (run by the plugin on this computer, ${boxed}; recorded as verified evidence):`
+  return [title, ...lines, ...(network ? [network] : []), ...notes].join('\n')
 }
 
 /**
@@ -849,7 +855,7 @@ export function summaryOf(repository: string, sandbox: Sandbox, outcomes: StepOu
  * CodeBook last told this session; `hosts` the person's own list of allowed hosts (the `proof_hosts` option). → the
  * summary, or why nothing ran.
  */
-export async function runProof($: EngineInterface, { proof = null, known = [], hosts = null, hint = null, expected, authorized, operatorStop }: { proof?: number | null; expected?: { repository: string; commit: string }; authorized?: () => Promise<boolean>; known?: CodebookCheckout[]; hosts?: unknown; hint?: ProofHint | null; operatorStop?: ProofStopControl }): Promise<{ isRun: boolean; text: string; stopResult?: string }> {
+export async function runProof($: EngineInterface, { proof = null, known = [], hosts = null, hint = null, expected, authorized, operatorStop, localContainer }: { localContainer?: {engine:string; image:string}; proof?: number | null; expected?: { repository: string; commit: string }; authorized?: () => Promise<boolean>; known?: CodebookCheckout[]; hosts?: unknown; hint?: ProofHint | null; operatorStop?: ProofStopControl }): Promise<{ isRun: boolean; text: string; stopResult?: string }> {
   const peeked = await waitingProofs($)
   if (!peeked.ok) return { isRun: false, text: peeked.message }
   const target = proof === null ? (peeked.waiting.find(one=>!one.dependency_wait) ?? peeked.waiting[0]) : peeked.waiting.find(one => one.proof === proof)
@@ -1008,6 +1014,30 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   const outcomes: StepOutcome[] = []
   const notes: string[] = [...placed.notes]
   const reach = reachOf(work.recipe, hosts)
+  const selected = localContainer && (localContainer.engine || localContainer.image)
+  const ordinary = (work.proof_scope === 'repository_recipe' || work.proof_scope === 'focused' || work.proof_scope === undefined)
+    && target.case_report_version === undefined && !work.steps.some(step => step.case_report)
+  const container = selected && ordinary && work.recipe?.network === 'loopback' && reach.network === 'loopback'
+    && (sandbox.kind === 'seatbelt' || (sandbox.kind === 'none' && (await quiet($, ['uname', '-s'])).stdout.trim() === 'Darwin'))
+    ? localContainer : null
+  if (container && (work.proof !== target.proof || work.repository?.full_name !== target.repository)) {
+    return {isRun:false, text:'The claimed proof or repository does not match the selected command.'}
+  }
+  const pinned = work.expected_commit ?? target.commit ?? ''
+  const runInContainer = async (step: ProofStep, revision: string): Promise<Ran> => {
+    if (!container || !FULL_COMMIT.test(pinned) || !FULL_COMMIT.test(revision) || (target.commit && target.commit !== pinned)
+      || !target.commands.includes(step.name) || typeof step.line !== 'string' || !step.line.trim()
+      || !Number.isSafeInteger(step.timeout_seconds) || step.timeout_seconds <= 0) {
+      return {started:false, exitCode:null, output:'', isTruncated:false, isTimedOut:false, ms:0,
+        error:'Check did not start. The saved command, timeout, repository or exact commit does not match the requested proof.'}
+    }
+    await $.ui.status(`Checking local container setup for ${step.name} at ${revision}…`)
+    const ran = await runLocalContainer($, {...container, directory:dir, commit:revision, checkoutCommit:pinned,
+      line:step.line, timeoutSeconds:step.timeout_seconds,
+      onStart: async () => { await $.ui.status(`Running ${step.name} in local Linux container at ${revision}…`) }})
+    if (!ran.cleanupConfirmed) stop.unconfirmed()
+    return ran
+  }
   // The streaming proxy API cannot attest to shutdown. Keep groups that use it on ordinary reporting and expiry.
   const stopToken = offerStop && work.proof === target.proof && work.group_stop_version === 1
     && typeof work.stop_token === 'string' && work.stop_token.trim() && work.stop_token !== work.token
@@ -1036,10 +1066,17 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
     const error = reason ? notComparedSentence(reason) : ran?.error
     const complete = Boolean(step.case_report && ran && !ran.isTruncated && ran.output && ran.output.length <= 60000 && new TextEncoder().encode(ran.output).length <= 60000)
     const output = step.case_report ? (complete ? ran!.output : '') : ran?.output.slice(-MAX_SENT_OUTPUT) ?? ''
+    if (container && ran) {
+      const label = step.name + (step.baseline ? ' (default branch)' : '')
+      if (!ran.started) { commit = null; dirty = isDirty; notes.push(`  ${label}: ${ran.error}`) }
+      else if (ran.isTimedOut) notes.push(`  ${label}: ${ran.error ?? ('Timed out at the saved limit of ' + step.timeout_seconds + 's.')} Output is partial.`)
+      else notes.push(`  ${label} at ${commit}: ${ran.error ?? ('command exited ' + ran.exitCode + '.')}`)
+    }
     const answered = await report($, work, ran === null
       ? { run: step.run, skipped: true, ...(error ? { error } : {}) }
-      : { run: step.run, ...(step.case_report ? {case_report:step.case_report, case_checkout:dir, complete} : {}), exit_code: ran.exitCode, output, output_sha256: await sha256Hex(output), commit, dirty, duration_ms: ran.ms, sandbox: sandbox.kind, ...(network === 'hosts' && !step.case_report ? { network, hosts: reach.rules.map(ruleText) } : {}), timed_out: ran.isTimedOut, ...(error ? { error } : {}), ...(/^[0-9a-f]{40,64}$/.test(comparedWith) ? { base_commit: comparedWith } : {}) })
-    if (!answered.ok) notes.push(`  ${step.name}${step.baseline ? ' (default branch)' : ''}: CodeBook did not record it — ${answered.message}`)
+      : { run: step.run, ...(step.case_report ? {case_report:step.case_report, case_checkout:dir, complete} : {}), exit_code: ran.exitCode, output, output_sha256: await sha256Hex(output), commit, dirty, duration_ms: ran.ms, ...(container ? (ran.started ? {sandbox:'container', network:'loopback'} : {}) : {sandbox:sandbox.kind}), ...(network === 'hosts' && !step.case_report ? { network, hosts: reach.rules.map(ruleText) } : {}), timed_out: ran.isTimedOut, ...(error ? { error } : {}), ...(/^[0-9a-f]{40,64}$/.test(comparedWith) ? { base_commit: comparedWith } : {}) })
+    if (!answered.ok) notes.push(container ? `  Receipt unconfirmed for ${step.name}. Check proof #${target.proof} before retrying. ${answered.message}` :
+      `  ${step.name}${step.baseline ? ' (default branch)' : ''}: CodeBook did not record it — ${answered.message}`)
     outcomes.push({ name: step.name, baseline: step.baseline, status: answered.status ?? (ran === null ? 'not run' : 'not recorded'), exitCode: ran?.exitCode ?? null, tests: answered.tests ?? 0, newFailures: answered.newFailures ?? null, isDirty: dirty, commit, notCompared })
   }
 
@@ -1067,7 +1104,9 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
         await send(step, unchanged ? ran : refused, unchanged ? sha : null, !unchanged)
         continue
       }
-      const ran = await runBoxed($, box(step.line, dir, [dir, cache]), dir, step.timeout_seconds)
+      const revision = isAllBaseline ? step.commit ?? pinned : pinned
+      const ran = container ? await runInContainer(step, revision) :
+        await runBoxed($, box(step.line, dir, [dir, cache]), dir, step.timeout_seconds)
       if (!Number.isSafeInteger(ran.exitCode)) stop.unconfirmed()
       const failed = ran.exitCode !== 0 && !ran.isTimedOut && ran.error === null
       const baseline = isAllBaseline ? undefined : steps.find(one => one.baseline && one.for_run === step.run)
@@ -1079,9 +1118,10 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
         if (failed && baseline.commit) {
           await $.ui.status(`CodeBook proof: ${step.name} on ${baseline.ref ?? branch}…`)
           if (!stop.requested()) {
-            const compared = await runBaseline($, { dir, cache, baseline, work, box, stop: stopToken ? stop : undefined })
+            const compared = container ? {ran: await runInContainer(baseline, baseline.commit), reason:null, notes:[]} :
+              await runBaseline($, { dir, cache, baseline, work, box, stop: stopToken ? stop : undefined })
             notes.push(...compared.notes)
-            notCompared = compared.reason
+            notCompared = compared.reason ?? (container && compared.ran ? unfinished(step.name, 'on the default branch', compared.ran, baseline.timeout_seconds) : null)
             if (compared.ran || !stop.requested()) await send(baseline, compared.ran, baseline.commit, false, { reason: compared.reason, comparedWith: baseline.commit })
           }
         } else {
@@ -1095,7 +1135,7 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
         // its answer says it does not, this is why.
         notCompared = /^[0-9a-f]{40,64}$/.test(base) ? 'CodeBook sent no default-branch step for this check' : `this checkout has no origin/${branch}`
       }
-      await send(step, ran, head || null, isDirty, { notCompared, ...(baseline?.commit ? { comparedWith: baseline.commit } : {}) })
+      await send(step, ran, container ? revision : head || null, container ? false : isDirty, { notCompared, ...(baseline?.commit ? { comparedWith: baseline.commit } : {}) })
     }
   } finally {
     requestedStop = stop.requested()
@@ -1109,9 +1149,9 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
       : `The plugin could not confirm child termination and cleanup for proof group #${target.proof}. Unfinished checks can expire normally.`
     : undefined
   if (stopResult) notes.push(stopResult)
-  if (isDirty) notes.push('  The checkout had uncommitted changes, so these results are evidence of no commit: commit, then ask for the proof again.')
-  if (work.expected_commit && head && !head.startsWith(work.expected_commit) && !work.expected_commit.startsWith(head)) notes.push(`  CodeBook asked about commit ${work.expected_commit.slice(0, 7)}; the checkout is at ${head.slice(0, 7)}, which is what ran.`)
-  return { isRun: true, text: summaryOf(target.repository, sandbox, outcomes, notes, reachLine(reach, sandbox, refusedHosts)), ...(stopResult ? { stopResult } : {}) }
+  if (!container && isDirty) notes.push('  The checkout had uncommitted changes, so these results are evidence of no commit: commit, then ask for the proof again.')
+  if (!container && work.expected_commit && head && !head.startsWith(work.expected_commit) && !work.expected_commit.startsWith(head)) notes.push(`  CodeBook asked about commit ${work.expected_commit.slice(0, 7)}; the checkout is at ${head.slice(0, 7)}, which is what ran.`)
+  return { isRun: true, text: summaryOf(target.repository, container ? {kind:'container'} : sandbox, outcomes, notes, container ? 'Network: container loopback only.' : reachLine(reach, sandbox, refusedHosts)), ...(stopResult ? { stopResult } : {}) }
 }
 
 /** The folder of a repository-relative path: "" for the root. */

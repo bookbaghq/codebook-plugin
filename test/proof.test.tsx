@@ -8,6 +8,7 @@ const BASE = 'b'.repeat(40)
 const DIR = '/Users/me/code/payments'
 const TOKEN = 'tok_' + 'x'.repeat(40)
 const REPORT = 'https://app.codebook.work/kanban/api/proof/report'
+const localContainerOptions = { proof_container_engine: 'docker', proof_container_image: 'acme/proof@sha256:' + 'c'.repeat(64) }
 
 type World = {
   /** What each recipe line exits with and prints, by the folder it ran in ("head" or "baseline"). */
@@ -20,6 +21,7 @@ type World = {
   dirty?: boolean
   origin?: string
   waiting?: boolean
+  waitingCommands?: string[]
   steps?: unknown[]
   system?: string
   lockfilesDiffer?: boolean
@@ -139,10 +141,11 @@ function world(on: On, w: World) {
     return { value: { code: 0, signal: null } } as never
   })
   const steps = w.steps ?? [{ run: 71, name: 'test', line: 'npm test', timeout_seconds: 900, baseline: false }]
+  const waitingCommands = () => w.waitingCommands ?? (w.delegated ? steps.map(step => (step as { name: string }).name) : ['test'])
   const answer = (tool: string, args: Record<string, unknown>) =>
     tool === 'claim_proof'
       ? args.peek
-        ? { waiting: w.waiting === false ? [] : [{ proof: 70, ...(w.witness&&!w.witness.legacy ? {witness_executor:'locked-dependencies-v1-'+(w.witness.platform??'darwin')} : {}), ...(w.collector ? {case_report_version:1} : {}), ...(w.delegated ? {delegated_focused_version:1} : {}), repository: 'acme/payments', default_branch: 'main', commands: w.delegated ? steps.map(step => (step as {name:string}).name) : ['test'], commit: w.commit ?? null }] }
+        ? { waiting: w.waiting === false ? [] : [{ proof: 70, ...(w.witness&&!w.witness.legacy ? {witness_executor:'locked-dependencies-v1-'+(w.witness.platform??'darwin')} : {}), ...(w.collector ? {case_report_version:1} : {}), ...(w.delegated ? {delegated_focused_version:1} : {}), repository: 'acme/payments', default_branch: 'main', commands: waitingCommands(), commit: w.commit ?? null }] }
         : { proof: 70, token: TOKEN, report_url: REPORT, report_path: '/kanban/api/proof/report', repository: { id: 5, full_name: 'acme/payments', default_branch: 'main' }, proof_scope: w.delegated || (w.witness && !w.witness.legacy) ? 'focused' : 'repository_recipe', expected_commit: w.claimedHead ?? (w.collector || w.delegated || w.witness ? HEAD : null), recipe: { revision: 2, install: 'npm ci', network: 'loopback', ...(w.recipe ?? {}) }, steps }
       : tool === 'request_proof'
         ? { proof: 70, where: 'here', repository: 'acme/payments', commands: [{ name: 'test', status: 'queued' }] }
@@ -171,8 +174,9 @@ function world(on: On, w: World) {
   on('http.fetch', (_, e) => {
     const body = JSON.parse(String(e.init?.body ?? '{}')) as Record<string, unknown>
     reports.push({ url: e.url, auth: String(e.init?.headers?.authorization ?? ''), body })
-    const failed = typeof body.exit_code === 'number' && body.exit_code !== 0
-    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ data: true, recorded: true, status: body.skipped ? 'cancelled' : failed ? 'failed' : 'passed', tests: body.skipped ? 0 : 3, new_failures: failed ? 1 : 0, remaining: 0 }) } }
+    const setupError = Boolean(body.error && body.exit_code == null)
+    const failed = setupError || (typeof body.exit_code === 'number' && body.exit_code !== 0)
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ data: true, recorded: true, status: body.skipped ? 'cancelled' : failed ? 'failed' : 'passed', tests: body.skipped || setupError ? 0 : 3, new_failures: failed && !setupError ? 1 : 0, remaining: 0 }) } }
   })
   return { processes, mcp, reports, spawned }
 }
@@ -341,7 +345,7 @@ test('the model cannot take a proof run: its token is the plugin\'s alone', asyn
 })
 
 test('the model asks; the plugin runs the check boxed and reports it itself, and the model reads what CodeBook recorded', async ($, on) => {
-  const w = world(on, { results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\nok 2 - b\nok 3 - c\n' } } })
+  const w = world(on, { commit: HEAD, claimedHead: HEAD, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\nok 2 - b\nok 3 - c\n' } } })
   const asked = await $.tool.call({ tool: `${OWN}request_proof`, story: '6KjN' } as never)
   expect(asked.deny).toBe(undefined)
   // The plugin looked, then took it with the default branch as this git sees it.
@@ -368,7 +372,7 @@ test('the model asks; the plugin runs the check boxed and reports it itself, and
   expect(JSON.stringify(asked.result)).not.toContain(TOKEN)
 })
 
-test('delegated local proof requires a clean pinned sandbox and strict loopback', { options: { proof_hosts: 'packages.example.test' } }, async ($, on) => {
+test('delegated local proof requires a clean pinned sandbox and strict loopback', { options: { ...localContainerOptions, proof_hosts: 'packages.example.test' } }, async ($, on) => {
   const step = {run:71, name:'focused', line:'node --test test/local.mjs', timeout_seconds:90, baseline:false, delegated_focused:true}
   const steps = [step]
   const state: World = {delegated:true, commit:HEAD, steps, recipe:{install:'', network:'loopback'}, results:{}}
@@ -419,12 +423,12 @@ test('delegated local proof requires a clean pinned sandbox and strict loopback'
   expect(executions().length).toBe(1)
 })
 
-test('the approved case directory runs its fixed command separately from the suite and sends complete scoped stdout', async ($, on) => {
+test('the approved case directory runs its fixed command separately from the suite and sends complete scoped stdout', { options: localContainerOptions }, async ($, on) => {
   const line = 'node --test --test-reporter=junit', directory = 'proof/whiteboard'
   const descriptor = { version:1, directory, definition:9, revision:1, hash:'a'.repeat(64) }
   const steps = [{run:71,name:'test',line:'npm test',timeout_seconds:90,baseline:false},
     {run:72,name:'case-report',line,timeout_seconds:90,baseline:false,case_report:descriptor}]
-  const w = world(on,{collector:{},steps,results:{'head:npm test':{exit:1,output:'not ok 1 - unrelated'},
+  const w = world(on,{collector:{},commit:HEAD,steps,results:{'head:npm test':{exit:1,output:'not ok 1 - unrelated'},
     ['head:'+line]:{exit:0,output:'<testsuites/>\n'}}})
   await $.tool.call({tool:OWN+'request_proof',story:'story'} as never)
   expect(w.mcp[1]?.args.case_report_version).toBe(1)
@@ -489,14 +493,47 @@ test('code that is not on this computer is never run: nothing is taken, and the 
   expect((asked.context ?? []).join('\n')).toContain('its code is not in this session\'s folder')
 })
 
-test('on Linux the line runs under bubblewrap, with the credential folders hidden', async ($, on) => {
-  const w = world(on, { system: 'Linux', results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
+test('on Linux the line runs under bubblewrap, with the credential folders hidden', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, { system: 'Linux', commit: HEAD, claimedHead: HEAD, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
   await $.tool.call({ tool: `${OWN}request_proof`, story: '6KjN' } as never)
   const boxed = w.processes.find(argv => argv[0] === '/usr/bin/bwrap' && argv.at(-1)?.includes('npm test'))
   expect(boxed?.join(' ')).toContain('--tmpfs /Users/me/.ssh')
   expect(boxed).toContain('--unshare-net')
   expect(w.reports[0]?.body.sandbox).toBe('bubblewrap')
 })
+
+test('a saved full-network command on macOS keeps its native route with a local image selected', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, {
+    commit: HEAD, claimedHead: HEAD, recipe: { network: 'full' },
+    results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } },
+  })
+  await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+  const native = boxedLine(w)
+  expect(native?.[0]).toBe('/usr/bin/sandbox-exec')
+  expect(native?.[2]).not.toContain('(deny network*)')
+  expect(w.reports.map(one => [one.body.sandbox, one.body.commit, one.body.exit_code])).toEqual([['seatbelt', HEAD, 0]])
+})
+
+const invalidContainerOptions = [
+  { name: 'a missing image', options: { ...localContainerOptions, proof_container_image: '' } },
+  { name: 'a missing engine', options: { ...localContainerOptions, proof_container_engine: '' } },
+  { name: 'a mutable image tag', options: { ...localContainerOptions, proof_container_image: 'acme/proof:latest' } },
+]
+for (const { name, options } of invalidContainerOptions) {
+  test(name + ' fails before an eligible command starts', { options }, async ($, on) => {
+    const w = world(on, { commit: HEAD, claimedHead: HEAD, results: {} })
+    await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+    expect(w.reports.length).toBe(1)
+    const { body, auth } = w.reports[0]!
+    expect(auth).toBe('Bearer ' + TOKEN)
+    expect(body.run).toBe(71)
+    expect(body.exit_code).toBe(null)
+    expect(body.output ?? '').toBe('')
+    expect(String(body.error)).toMatch(/image|digest|engine/i)
+    expect(w.processes.some(argv => argv.at(-1)?.includes('npm test'))).toBe(false)
+    expect(w.spawned.length).toBe(0)
+  })
+}
 
 test('/factory prove runs what waits, and says so when nothing does', async ($, on) => {
   on('command.register', () => ({ value: { command: 'factory' } }))
@@ -528,8 +565,8 @@ test('with no list nothing changes: no proxy, no proxy variables, the box allows
   expect((asked.context ?? []).join('\n')).not.toContain('Network:')
 })
 
-test('the recipe\'s hosts: the proxy is started with them, the box stays shut, the command is told the proxy', async ($, on) => {
-  const w = world(on, { recipe: { hosts: ['registry.npmjs.org', '*.example.com:8443'] }, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
+test('the recipe\'s hosts: the proxy is started with them, the box stays shut, the command is told the proxy', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, { commit: HEAD, claimedHead: HEAD, recipe: { hosts: ['registry.npmjs.org', '*.example.com:8443'] }, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
   const asked = await $.tool.call({ tool: `${OWN}request_proof`, story: '6KjN' } as never)
   // One proxy, Node from this computer's PATH, the validated rules as JSON, on 127.0.0.1 (macOS).
   expect(w.spawned.length).toBe(1)
@@ -714,8 +751,8 @@ const fixedStep = {run:70,name:'test',timeout_seconds:120,baseline:false,native_
 const fixedWorld = ():World=>({commit:HEAD,recipe:{install:'',network:'loopback'},steps:[fixedStep],results:{},
   witness:{output:JSON.stringify({verified_offline_dependency:'passed',parked_dependency_proof:'passed'})}})
 
-test('typed witness dispatch keeps the real report token outside the fixture process', async ($, on)=>{
-  const testbed = world(on,fixedWorld())
+test('typed witness dispatch keeps the real report token outside the fixture process', { options: localContainerOptions }, async ($, on)=>{
+  const testbed = world(on, fixedWorld())
   await $.tool.call({tool:OWN+'request_proof',story:'story'} as never)
   expect(testbed.mcp.filter(c=>c.tool==='claim_proof').at(-1)?.args).toEqual({proof:70,native_witness:{version:1,platform:'darwin',sandbox:'seatbelt'}})
   const actual=testbed.processes.filter(argv=>argv[0]==='/usr/bin/python3' && argv.at(-1)!=='probe')
@@ -724,6 +761,17 @@ test('typed witness dispatch keeps the real report token outside the fixture pro
   expect(testbed.reports[0].auth).toBe('Bearer '+TOKEN)
   expect(testbed.reports[0].body.native_witness).toEqual({selection:fixedSelection,cases:[
     {id:'verified_offline_dependency',status:'passed'},{id:'parked_dependency_proof',status:'passed'}]})
+})
+
+test('a typed milestone browser proof with an unavailable capture retains its native failure', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, {
+    commit: HEAD, claimedHead: HEAD, waitingCommands: ['milestone_browser'],
+    steps: [{ run: 71, name: 'milestone_browser', local_browser: { adapter: 'node-loopback-v1' } }],
+    results: {},
+  })
+  await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+  expect(w.mcp.at(-1)?.args).toEqual({ proof: 70, local_browser_version: 1 })
+  expect(w.reports.map(one => [one.body.run, one.body.error])).toEqual([[71, 'Native browser capture unavailable.']])
 })
 
 test('incomplete observations and changed selections cannot report witness cases', async ($, on)=>{
