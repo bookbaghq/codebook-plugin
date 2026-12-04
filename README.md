@@ -435,6 +435,25 @@ On your computer that program is this plugin.
   `~/.npmrc`; it gets a short list of environment variables (`PATH`, `HOME` and a few more), not your session's; and it
   reaches only the computer itself unless the recipe says its checks need the network, or a list of allowed hosts
   names more (below). With no sandbox on the computer the command still runs, and the story says it was not boxed.
+- **Local Chromium on macOS.** In `claude plugin configure codebook`, set `proof_container_engine` to
+  `docker` for Docker Desktop or `podman` for an OCI container in a local rootless Podman machine.
+  For checks that create their own Linux namespaces, select `podman-bwrap` to run Bubblewrap inside that machine
+  with the pinned image as its read-only root. Both Podman modes require a running machine that shares
+  `/private/tmp` with the Mac. The plugin checks the share before running the command. The Bubblewrap route also
+  needs Bash, Bubblewrap, `setpriv` and a running systemd user manager in the VM. The guest service enforces the
+  saved deadline and cleans up its mounted image even if the Mac client disconnects.
+  For Podman, `proof_container_machine` selects the machine by name (for example, `codebook-verification`)
+  and defaults to `podman-machine-default` when empty. Leave the machine field empty for Docker.
+  Set `proof_container_image` to an installed Linux image pinned by `repository@sha256:<64 lowercase hex digits>`.
+  Podman also accepts an installed image ID such as `sha256:<64 lowercase hex digits>`. Choose an image with a shell,
+  Chromium, `cp` and the dependencies the approved command needs. Use an image with no declared volumes.
+  The plugin uses only the installed image.
+  Run the usual proof command. For an ordinary command with a saved loopback-only policy, the plugin checks the
+  clean checkout against the approved commit, stages its tracked source, and runs the saved command with its timeout.
+  Loopback belongs to the container. Its temporary working files are discarded after the attempt.
+  A partial selection, unavailable runtime or missing image ends the check before the command runs. The plugin
+  reports the command result and submits its evidence from the Mac. If it says “Receipt unconfirmed,” read that
+  proof's result before requesting another attempt. Clear all three container options to use the native executor.
 - **Allowed hosts.** Between "the computer itself" and "everything" is a list: the hosts a repository's checks may
   reach, and no others. You keep yours in the plugin's `proof_hosts` option (its row in `/config`, or
   `claude plugin configure codebook` in a terminal), separated by commas; the recipe's own
@@ -542,6 +561,13 @@ The local test command type-checks the plugin before running its native tests. R
 The check uses Claude Code declarations from its plugin-authoring skill or a `claude-code.d.ts` selected through
 `CLAUDE_CODE_TYPES`. It reports which declarations it used, including when it falls back to the newest cached version,
 or where it looked if none were found.
+
+On a Mac, set `CODEBOOK_PROOF_CONTAINER_ENGINE` to `docker`, `podman`, or `podman-bwrap` and `CODEBOOK_PROOF_CONTAINER_IMAGE`
+to the pinned reference of an installed Linux image containing Node and Chromium. Start the selected engine.
+For Podman, set `CODEBOOK_PROOF_CONTAINER_MACHINE` if your rootless machine has a name other than `podman-machine-default`.
+Run `node --test test/local-container.mjs` to exercise the production execution path against that image.
+The real Chromium case skips on other platforms and on a Mac with no selection. A broken selection fails the case.
+The other cases use local stand-ins.
 
 `scripts/art.sh <folder of PNGs>` rebuilds `hooks/art.ts` from the illustrations.
 
