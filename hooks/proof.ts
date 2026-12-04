@@ -845,7 +845,7 @@ export async function waitingProofs($: EngineInterface): Promise<{ ok: true; wai
 }
 
 /** One line per step, for the person and for the model: what CodeBook recorded, in its words. */
-export function summaryOf(repository: string, sandbox: Pick<Sandbox, 'kind'> | { kind: 'container' }, outcomes: StepOutcome[], notes: string[], network: string | null = null): string {
+export function summaryOf(repository: string, sandbox: Sandbox | { kind: 'container' }, outcomes: StepOutcome[], notes: string[], network: string | null = null): string {
   const boxed = sandbox.kind === 'seatbelt' ? 'boxed by the macOS sandbox' : sandbox.kind === 'bubblewrap' ? 'boxed by bubblewrap' : 'NOT boxed: this computer has no sandbox the plugin can use'
   const lines = outcomes
     .filter(one => !one.baseline)

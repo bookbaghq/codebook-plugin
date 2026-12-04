@@ -515,7 +515,7 @@ test('a saved full-network command on macOS keeps its native route with a Podman
   expect(w.reports.map(one => [one.body.sandbox, one.body.commit, one.body.exit_code])).toEqual([['seatbelt', HEAD, 0]])
 })
 
-const invalidContainerOptions = [
+const invalidContainerOptions: { name: string; options: Record<string, string>; error: RegExp }[] = [
   { name: 'a missing image', options: { ...localContainerOptions, proof_container_image: '' }, error: /image|digest/i },
   { name: 'a missing engine', options: { ...localContainerOptions, proof_container_engine: '' }, error: /engine|select/i },
   { name: 'a mutable image tag', options: { ...localContainerOptions, proof_container_image: 'acme/proof:latest' }, error: /image|digest/i },
