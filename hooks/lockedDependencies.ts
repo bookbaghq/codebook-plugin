@@ -84,7 +84,10 @@ def run(args, **options):
 
 def runtime():
     js = 'JSON.stringify({node:process.versions.node,abi:process.versions.modules,platform:process.platform,arch:process.arch,exec:process.execPath})'
-    return json.loads(run(['node', '-p', js]))
+    # Node uses argv[0] for execPath on hosts without procfs. Keep it absolute for native header lookup.
+    node = shutil.which('node')
+    if not node: stop('runtime_mismatch', 'Node is unavailable in the sandbox.')
+    return json.loads(run([node, '-p', js]))
 
 def source_tree(repo, sha, source, expected_head=None):
     env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_TERMINAL_PROMPT': '0'}

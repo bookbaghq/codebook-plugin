@@ -73,7 +73,7 @@ export type ProofWork = {
 export type ProofWaiting = { witness_executor?: string; dependency_wait_version?: number; dependency_wait?: {code:string;detail:string;condition_hash:string}; delegated_focused_version?: number; case_report_version?: number; proof: number; repository: string; commands: string[]; commit: string | null; default_branch?: string; run?: number | null; branch?: string | null; worktree?: string | null }
 /** What this session knows of the run that asked for a proof: its worktree and branch (declare_work), the story's key and branch (its brief). */
 export type ProofHint = { run: number | null; worktree?: string; branch?: string; key?: string }
-export type Sandbox = { kind: 'seatbelt' | 'bubblewrap' | 'none'; bin: string | null }
+export type Sandbox = { kind: 'seatbelt' | 'bubblewrap' | 'none'; bin: string | null; privateProc?: boolean }
 /** Where a boxed command's way out is: the proxy's port on this computer (macOS), or its socket and the forwarder that reaches it (Linux). */
 export type Egress = { kind: 'tcp'; port: number } | { kind: 'unix'; socket: string; node: string }
 /** What a run may reach: the computer itself, it and the hosts on a list, or everything. */
@@ -559,8 +559,9 @@ function delegatedBox(sandbox: Sandbox, dir: string, scratch: string, args: stri
     ...RUNTIME_PATHS.flatMap(path => ['--ro-bind-try', path, path]),
     // Delegated commands use pipes. A private /dev without terminals also works inside rootless containers.
     '--tmpfs', '/dev', ...['null', 'zero', 'random', 'urandom'].flatMap(name => ['--dev-bind', '/dev/' + name, '/dev/' + name]),
-    '--symlink', '/proc/self/fd', '/dev/fd', '--symlink', 'fd/0', '/dev/stdin', '--symlink', 'fd/1', '/dev/stdout', '--symlink', 'fd/2', '/dev/stderr',
-    '--proc', '/proc', '--tmpfs', '/tmp',
+    ...(sandbox.privateProc ? ['--proc', '/proc', '--symlink', '/proc/self/fd', '/dev/fd', '--symlink', 'fd/0', '/dev/stdin',
+      '--symlink', 'fd/1', '/dev/stdout', '--symlink', 'fd/2', '/dev/stderr'] : []),
+    '--tmpfs', '/tmp',
     '--ro-bind', dir, dir, ...metadata.flatMap(path => ['--ro-bind-try', path, path]),
     ...deps.reads.flatMap(path => ['--ro-bind', path, path]),
     ...deps.hides.flatMap(([path, kind]) => kind === 'dir' ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]),
@@ -892,6 +893,12 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   const delegatedSandbox = delegated ? await findSandbox($) : null
   if (delegated && (target.delegated_focused_version !== 1 || !delegatedSandbox?.bin || !FULL_COMMIT.test(target.commit ?? ''))) {
     return { isRun:false, text:'The waiting delegated proof requires protocol version 1, a native sandbox and a full commit.' }
+  }
+
+  if (delegatedSandbox?.kind === 'bubblewrap' && delegatedSandbox.bin) {
+    // Some rootless hosts cannot mount another procfs. Probe with a trusted program before any repository code runs.
+    const probe = await quiet($, [delegatedSandbox.bin, '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '/bin/true'])
+    delegatedSandbox.privateProc = probe.exitCode === 0
   }
 
   // Where the run that asked works (P1): what CodeBook says of it first, then what this session holds.

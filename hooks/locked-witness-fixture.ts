@@ -1,6 +1,6 @@
 // Installed fixture code. No repository file supplies an operation, path, expected value, or host command.
 export const lockedWitnessFixture = String.raw`
-import base64, hashlib, io, json, os, re, resource, secrets, selectors, stat, subprocess, sys, tarfile, tempfile, time
+import base64, functools, hashlib, io, json, os, re, resource, secrets, selectors, stat, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 
 checkout = Path(sys.argv[1]).resolve(strict=True)
@@ -38,6 +38,14 @@ def run(argv, cwd, limit=500000):
         if code or len(data)>limit: raise RuntimeError('fixed child did not complete')
         return data
 
+@functools.lru_cache(maxsize=1)
+def proc_args(bwrap):
+    probe=subprocess.run([bwrap,'--unshare-all','--ro-bind','/','/','--proc','/proc','/bin/true'],env=env,
+                         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+    if probe.returncode: return []
+    return ['--proc','/proc','--symlink','/proc/self/fd','/dev/fd','--symlink','fd/0','/dev/stdin',
+            '--symlink','fd/1','/dev/stdout','--symlink','fd/2','/dev/stderr']
+
 def box(read, write, argv):
     read=[str(p) for p in read]; write=str(write)
     if platform == 'darwin':
@@ -54,8 +62,7 @@ def box(read, write, argv):
     # Witness children use redirected files, with no terminal or devpts mount.
     devices=[item for name in ['null','zero','random','urandom'] for item in ('--dev-bind','/dev/'+name,'/dev/'+name)]
     return [bwrap,'--unshare-all','--die-with-parent','--new-session',*bindings,'--tmpfs','/dev',*devices,
-            '--symlink','/proc/self/fd','/dev/fd','--symlink','fd/0','/dev/stdin','--symlink','fd/1','/dev/stdout','--symlink','fd/2','/dev/stderr',
-            '--proc','/proc','--tmpfs','/tmp',
+            *proc_args(bwrap),'--tmpfs','/tmp',
             *[i for p in read for i in ('--ro-bind',p,p)],'--bind',write,write,*argv]
 
 def safe_file(root, relative, maximum):
