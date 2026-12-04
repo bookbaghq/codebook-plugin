@@ -138,7 +138,7 @@ def verify(base, driver):
     candidate=base/'candidate'; candidate.mkdir()
     names=['proof','connector','egress','lockedDependencies']
     available=git('ls-tree','--name-only',selected+':hooks').decode().splitlines()
-    names += [name for name in ['native-locked-witness','locked-witness-fixture'] if name+'.ts' in available]
+    names += [name for name in ['native-locked-witness','locked-witness-fixture','browser-proof','local-container','podman-bwrap'] if name+'.ts' in available]
     for name in names:
         blob=git('cat-file','blob',selected+':hooks/'+name+'.ts')
         (candidate/(name+'.ts')).write_bytes(blob)
