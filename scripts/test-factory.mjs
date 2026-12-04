@@ -47,12 +47,12 @@ try {
   process.exitCode = result.status !== 0 ? result.status ?? 1 : (result.error || report.error || report.failed ? 1 : 0)
   let tap = report.tap
   if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
-    // These fixtures run the native sandbox, installed dependencies and Chromium. Each reports its observed cases.
+    // The focused proof suite exercises the native dependency sandboxes. The full host suite also runs real Chromium.
     const observed = []
     for (const [file, expected] of [
       ['test/support/locked-proof-native.mjs', 2],
       ['test/support/delegated-installed-native.mjs', 5],
-      ['scripts/test-story-browser.mjs', 1],
+      ...(asked.length === 0 ? [['scripts/test-story-browser.mjs', 1]] : []),
     ]) {
       const native = spawnSync(process.execPath, [join(root, file)], {
         cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
