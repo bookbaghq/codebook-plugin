@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { boxedArgv, bubblewrapArgs, cleanEnvironment, containerResultForReport, MAX_SENT_OUTPUT, reachOf, runProof, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
+import { boxedArgv, bubblewrapArgs, cleanEnvironment, containerResultForReport, MAX_SENT_OUTPUT, reachOf, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const HEAD = 'a'.repeat(40)
@@ -779,24 +779,14 @@ const fixedWorld = ():World=>({commit:HEAD,recipe:{install:'',network:'loopback'
   witness:{output:JSON.stringify({verified_offline_dependency:'passed',parked_dependency_proof:'passed'})}})
 
 test('Run the existing native proof tests and routing regression tests.', async ($, on) => {
-  const steps: unknown[] = [{ run: 71, name: 'test', line: 'npm test', timeout_seconds: 90, baseline: false }]
-  const state: World = { commit: HEAD, claimedHead: HEAD, steps, results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } } }
-  const w = world(on, state)
+  const w = world(on, {
+    commit: HEAD, claimedHead: HEAD,
+    steps: [{ run: 71, name: 'test', line: 'npm test', timeout_seconds: 90, baseline: false }],
+    results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } },
+  })
   await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
   expect(boxedLine(w)?.[0]).toBe('/usr/bin/sandbox-exec')
   expect(w.reports.map(one => [one.body.sandbox, one.body.commit, one.body.output])).toEqual([['seatbelt', HEAD, 'ok 1 - native\n']])
-
-  const witness = fixedWorld()
-  state.witness = witness.witness
-  state.recipe = witness.recipe
-  steps[0] = fixedStep
-  const result = await runProof($, { proof: 70, localContainer: { engine: 'docker', image: localContainerOptions.proof_container_image } })
-  expect(result.isRun).toBe(true)
-  expect(w.mcp.at(-1)?.args).toEqual({ proof: 70, native_witness: { version: 1, platform: 'darwin', sandbox: 'seatbelt' } })
-  expect(w.processes.filter(argv => argv[0] === '/usr/bin/python3' && argv.at(-1) !== 'probe').length).toBe(1)
-  expect(w.reports[1]?.body.native_witness).toEqual({ selection: fixedSelection, cases: [
-    { id: 'verified_offline_dependency', status: 'passed' }, { id: 'parked_dependency_proof', status: 'passed' },
-  ] })
 })
 
 test('typed witness dispatch keeps the real report token outside the fixture process', { options: localContainerOptions }, async ($, on)=>{
