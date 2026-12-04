@@ -29,7 +29,7 @@
     "proof_container_engine": {
       "type": "string",
       "title": "Local proof container engine",
-      "description": "Enter docker for Docker Desktop or podman for a running rootless Podman machine on this Mac. Select an installed image for approved loopback-only command proofs. Leave all container fields empty for native execution.",
+      "description": "Select docker for Docker Desktop, podman for a rootless Podman container, or podman-bwrap for Bubblewrap inside a local rootless Podman machine. Leave all container fields empty for native execution.",
       "default": "",
       "required": false
     },

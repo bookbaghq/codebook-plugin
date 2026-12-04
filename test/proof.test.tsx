@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { boxedArgv, bubblewrapArgs, cleanEnvironment, reachOf, runProof, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
+import { boxedArgv, bubblewrapArgs, cleanEnvironment, containerResultForReport, MAX_SENT_OUTPUT, reachOf, runProof, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const HEAD = 'a'.repeat(40)
@@ -541,6 +541,25 @@ for (const { name, options, error } of invalidContainerOptions) {
 test('a command that started and lost its evidence is reported as incomplete', () => {
   const ran = { started: true, isTimedOut: false, error: 'Could not read the exit status.' }
   expect(unfinished('test', 'at the head', ran, 60)).toBe('test did not complete at the head (Could not read the exit status)')
+})
+
+test('truncated container logs cannot report partial cases or a passing exit', () => {
+  const complete = 'ok 1 - first case\n'
+  const ran = { started: true, exitCode: 0, output: complete, isTruncated: false, isTimedOut: false, error: null, ms: 25 }
+  expect(containerResultForReport(ran)).toEqual(ran)
+
+  // A prefix can contain valid records before an unfinished case; clipping a tail could also turn "not ok" into "ok".
+  const sdkPrefix = { ...ran, output: complete + 'not ok 2 - incom', isTruncated: true }
+  const clippedLine = 'ok 2 - final case\n'
+  const oversized = { ...ran, output: complete + 'not ' + clippedLine + ' '.repeat(MAX_SENT_OUTPUT - clippedLine.length) }
+  for (const result of [sdkPrefix, oversized]) {
+    const reported = containerResultForReport(result)
+    expect(reported.output).toBe('')
+    expect(reported.exitCode).toBe(null)
+    expect(reported.error).toContain('truncated')
+    expect(reported.error).toContain('Command exited 0')
+    expect(reported.started).toBe(true)
+  }
 })
 
 test('/factory prove runs what waits, and says so when nothing does', async ($, on) => {

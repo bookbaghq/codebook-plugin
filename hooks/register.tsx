@@ -643,7 +643,10 @@ export const register: Register = (on, options) => {
           const hint = hintOf(await readClaims($), (e as { run?: unknown }).run, e.agentId, typeof repository === 'string' ? repository : null)
           told = (await runProof($, { proof: asked, known: await read($, checkouts), ...proofOptions, hint })).text
         } catch (error) {
-          told = `The CodeBook plugin could not run proof ${asked} here: ${error instanceof Error ? error.message : String(error)}. It is still waiting; /factory prove tries again.`
+          const detail = error instanceof Error ? error.message : String(error)
+          told = proofOptions.localContainer
+            ? `Receipt unconfirmed for proof ${asked}. Check its status in CodeBook before retrying. ${detail}`
+            : `The CodeBook plugin could not run proof ${asked} here: ${detail}. It is still waiting; /factory prove tries again.`
         }
         return { ...ran, context: [...(ran.context ?? []), told] }
       }

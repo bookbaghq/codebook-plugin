@@ -29,7 +29,7 @@ import type { HostRule } from './egress'
 
 /** A command on this computer may run this long: the engine's limit for one process. */
 export const MAX_COMMAND_MS = 10 * 60 * 1000
-/** What is sent of a command's output: its last million characters. */
+/** Limit for ordinary command output in a single report. */
 export const MAX_SENT_OUTPUT = 1_000_000
 /**
  * Folders a repository's dependencies live in: linked into the baseline worktree instead of installed again. The one at
@@ -79,6 +79,15 @@ export type Egress = { kind: 'tcp'; port: number } | { kind: 'unix'; socket: str
 /** What a run may reach: the computer itself, it and the hosts on a list, or everything. */
 export type Reach = { network: 'loopback' | 'hosts' | 'full'; rules: HostRule[]; refused: { entry: string; reason: string; from: string }[] }
 type Ran = { started?: boolean; exitCode: number | null; output: string; isTruncated: boolean; isTimedOut: boolean; error: string | null; ms: number }
+
+/** Ordinary reports parse case events from text. Neither a partial prefix nor a clipped tail is a complete case record. */
+export function containerResultForReport(ran: Ran): Ran {
+  if (!ran.isTruncated && ran.output.length <= MAX_SENT_OUTPUT) return ran
+  const exit = ran.exitCode === null ? '' : ` Command exited ${ran.exitCode}.`
+  const incomplete = `Container output was truncated. No case results were submitted.${exit}`
+  return { ...ran, output: '', exitCode: null, error: [ran.error, incomplete].filter(Boolean).join(' ') }
+}
+
 // The operator supplies intent only. The executor owns the grant, exit observations, and report.
 export type ProofStopControl = { available: boolean; requested: boolean }
 type StopObservation = { requested: () => boolean; unconfirmed: () => void }
@@ -1040,14 +1049,15 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
         error:'Check did not start. The saved command, timeout, repository or exact commit does not match the requested proof.'}
     }
     const engine = displayContainerOption(container.engine, 32)
-    const machine = container.machine || (container.engine === 'podman' ? 'podman-machine-default' : '')
+    const usesPodman = container.engine === 'podman' || container.engine === 'podman-bwrap'
+    const machine = container.machine || (usesPodman ? 'podman-machine-default' : '')
     const runtime = machine ? `${engine} (machine ${displayContainerOption(machine, 128)})` : engine
     await $.ui.status(`Checking ${runtime} with image ${displayContainerOption(container.image, 328)} for ${step.name} at ${revision}…`)
     const ran = await runLocalContainer($, {...container, directory:dir, commit:revision, checkoutCommit:pinned,
       line:step.line, timeoutSeconds:step.timeout_seconds,
       onStart: async () => { await $.ui.status(`Running ${step.name} in local Linux container at ${revision}…`) }})
     if (!ran.cleanupConfirmed) stop.unconfirmed()
-    return ran
+    return containerResultForReport(ran)
   }
   // The streaming proxy API cannot attest to shutdown. Keep groups that use it on ordinary reporting and expiry.
   const stopToken = offerStop && work.proof === target.proof && work.group_stop_version === 1

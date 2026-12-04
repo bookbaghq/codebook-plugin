@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { guestController, observeMachineJob, prepareMachineStage } from './podman-bwrap'
 import { lockedDependencySource } from './lockedDependencies'
 
 type Options = {
@@ -38,24 +39,27 @@ const MACHINE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/
 const MAC_TEMP = /^\/(?:private\/)?var\/folders\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\/T\/?$/
 
 // The child shell evaluates the saved line verbatim from its own writable /work (the approved checkout root).
-const COMMAND = 'exec 2>&1; cp -R /input/. /work/ && exec /bin/sh -c "$1"'
+const COMMAND = 'exec 2>&1; cp -R /input/. /work/ && cd /work && printf "CODEBOOK_STARTED_%s\\n" "$2" && exec /bin/sh -c "$1"'
 
 /** Execute one already-authorized ordinary command in the selected local Linux engine. */
 export async function runLocalContainer($: EngineInterface, options: Options): Promise<Result> {
   const result: Result = { started: false, exitCode: null, output: '', isTruncated: false, isTimedOut: false,
     error: null, ms: 0, cleanupConfirmed: true }
   const run = (argv: string[], timeoutMs = CONTROL_MS) => $.process.run(argv, { cwd: '/', timeoutMs })
-  const podman = options.engine === 'podman'
+  const bubblewrap = options.engine === 'podman-bwrap'
+  const podman = options.engine === 'podman' || bubblewrap
   const engineName = podman ? 'Podman' : 'Docker'
   let clientPrefix: string[] = []
   const client = (args: string[], timeoutMs = CONTROL_MS) => run([...clientPrefix, ...args], timeoutMs)
   let scratch = '', container = '', attemptLabel = '', createAttempted = false
   let startTime: number | null = null
+  let guest: ((command: string) => ReturnType<typeof run>) | undefined
+  let guestSubmitted = false, guestReplied = false, guestFinal = false
   let failure = 'Check did not start. Local container setup could not be confirmed.'
   const cleanupErrors: string[] = []
 
   try {
-    failure = 'Check did not start. Select a supported local engine (docker or podman) and an installed, immutable Linux image.'
+    failure = 'Check did not start. Select a supported local engine (docker, podman or podman-bwrap) and an installed, immutable Linux image.'
     if ((!podman && options.engine !== 'docker') || !(IMAGE.test(options.image) || (podman && IMAGE_ID.test(options.image)))) throw new Error()
     failure = 'Check did not start. The machine selection requires Podman and a valid local machine name.'
     const machine = options.machine || 'podman-machine-default'
@@ -100,8 +104,10 @@ export async function runLocalContainer($: EngineInterface, options: Options): P
           || fields[1] !== 'running' || fields[2] !== 'false' || !socket.endsWith(socketSuffix)
           || socket.slice(0, -socketSuffix.length).replace(/^\/private\//, '/') !==
              temp.replace(/^\/private\//, '/').replace(/\/$/, '')) throw new Error()
-      // Podman binds from inside its VM. The Mac home directory is shared by default, /tmp is VM-local.
-      stagePrefix = home + '/.codebook-container-'
+      // The machine SSH subcommand targets localhost. Force its SSH client to ignore user config.
+      guest = command => run(['/usr/bin/env', '-i', `PATH=${scratch}/config:/usr/bin:/bin`,
+        `HOME=${home}`, `TMPDIR=${temp}`, binary, 'machine', 'ssh', machine, command])
+      stagePrefix = '/private/tmp/codebook-container-'
     } else {
       failure = 'Check did not start. The selected local Docker Desktop engine is unavailable. Start it and retry.'
       if ((await run(['/bin/test', '-x', binary])).exitCode !== 0) throw new Error()
@@ -143,6 +149,67 @@ export async function runLocalContainer($: EngineInterface, options: Options): P
     const image = 'sha256:' + imageId[2]
     if (IMAGE_ID.test(options.image) && image !== options.image) throw new Error()
 
+    if (podman && guest) {
+      failure = `Check did not start. Podman machine ${machine} must already share /private/tmp with this Mac.`
+      const request = { attempt: staged.attempt, image, commit: options.commit, line: options.line, timeout: options.timeoutSeconds, stage: scratch }
+      const prepared = await run([...CLEAN_ENV, '/usr/bin/python3', '-I', '-S', '-c', prepareMachineStage,
+        scratch, staged.attempt, bubblewrap ? guestController : '', bubblewrap ? JSON.stringify(request) : ''])
+      if (prepared.exitCode !== 0) throw new Error()
+      // The only guest shell text here consists of fixed literals and a strictly validated mktemp path.
+      const marker = await guest('/usr/bin/cat ' + scratch + '/share-token')
+      if (marker.exitCode !== 0 || marker.isStdoutTruncated || marker.stdout.trimEnd() !== staged.attempt) throw new Error()
+      if (bubblewrap) {
+        failure = 'Guest Bubblewrap setup or submission could not be confirmed. Check the rootless machine and its user service manager.'
+        startTime = await $.clock.now()
+        guestSubmitted = true
+        const submit = await guest('/usr/bin/bash ' + scratch + '/guest.sh submit')
+        guestReplied = submit.exitCode >= 0 && submit.exitCode < 255
+        if (submit.exitCode !== 0) throw new Error()
+        // RuntimeMaxSec and the guest finalizer continue to enforce the saved deadline across Mac disconnects.
+        const deadline = startTime + limitMs + 30_000
+        while (!guestFinal) {
+          const remaining = deadline - (await $.clock.now())
+          if (remaining <= 0) throw new Error()
+          const slice = Math.min(remaining, 20_000)
+          const observed = await run([...CLEAN_ENV, '/usr/bin/python3', '-I', '-S', '-c', observeMachineJob,
+            scratch, result.started ? 'finish' : 'start', String(slice)], slice + CONTROL_MS)
+          if (observed.exitCode !== 0 || observed.isStdoutTruncated) throw new Error()
+          const receipt = observed.stdout.trim()
+          if (receipt === 'pending') continue
+          if (receipt === 'started') {
+            result.started = true
+            void options.onStart?.().catch(() => {})
+            continue
+          }
+          const final = JSON.parse(receipt)
+          if (!final || typeof final.started !== 'boolean' || typeof final.isTimedOut !== 'boolean'
+              || typeof final.isTruncated !== 'boolean' || typeof final.cleanupConfirmed !== 'boolean'
+              || !(final.error === null || typeof final.error === 'string')
+              || !(final.exitCode === null || (Number.isInteger(final.exitCode) && final.exitCode >= 0 && final.exitCode <= 255))
+              || (!final.started && final.exitCode !== null)
+              || (final.exitCode !== null && (final.isTimedOut || final.error || !final.cleanupConfirmed))
+              || (final.exitCode === null && !final.isTimedOut && !final.error)) throw new Error()
+          guestFinal = true
+          if (final.started && !result.started) void options.onStart?.().catch(() => {})
+          result.started = final.started
+          result.isTimedOut = final.isTimedOut
+          result.isTruncated = final.isTruncated
+          result.cleanupConfirmed = final.cleanupConfirmed
+          result.exitCode = final.exitCode
+          result.error = final.error
+          result.ms = Math.max(0, (await $.clock.now()) - startTime)
+          if (result.started) {
+            failure = 'Guest Bubblewrap could not return the command output.'
+            const output = await run(['/bin/cat', scratch + '/output'])
+            if (output.exitCode !== 0) throw new Error()
+            result.output = output.stdout
+            result.isTruncated ||= output.isStdoutTruncated
+          }
+        }
+        return result
+      }
+    }
+
     failure = `Check did not start. ${engineName} could not create the isolated Linux container.`
     createAttempted = true
     // The rootless VM needs chroot for Chromium's own sandbox. Never pass server proxy environment to the command.
@@ -151,10 +218,10 @@ export async function runLocalContainer($: EngineInterface, options: Options): P
       '--user', '65534:65534', '--cap-drop', 'ALL', ...podmanFlags, '--security-opt', 'no-new-privileges', '--no-healthcheck',
       '--pids-limit', '512', '--ipc', 'private', '--shm-size', '256m', '--log-driver', podman ? 'k8s-file' : 'local',
       '--mount', `type=bind,src=${scratch}/source,dst=/input,readonly`,
-      '--tmpfs', '/work:rw,nosuid,nodev,exec,size=1g,mode=0755,uid=65534,gid=65534',
+      '--tmpfs', podman ? '/work:rw,nosuid,nodev,exec,size=1g,mode=1777' : '/work:rw,nosuid,nodev,exec,size=1g,mode=0755,uid=65534,gid=65534',
       '--tmpfs', '/tmp:rw,nosuid,nodev,size=512m,mode=1777', '--workdir', '/work',
       '--env', 'HOME=/tmp', '--env', 'TMPDIR=/tmp', '--env', 'CI=1', '--env', `CODEBOOK_PROOF_COMMIT=${options.commit}`,
-      '--entrypoint', '/bin/sh', image, '-c', COMMAND, 'codebook-proof', options.line])
+      '--entrypoint', '/bin/sh', image, '-c', COMMAND, 'codebook-proof', options.line, staged.attempt])
     if (created.exitCode !== 0 || created.isStdoutTruncated || !CONTAINER_ID.test(created.stdout.trim())) throw new Error()
     container = created.stdout.trim()
 
@@ -162,9 +229,12 @@ export async function runLocalContainer($: EngineInterface, options: Options): P
     startTime = await $.clock.now()
     const started = await client(['start', container], Math.min(CONTROL_MS, limitMs))
     if (started.exitCode !== 0) throw new Error()
-    result.started = true
-    // Waiting for the UI must never extend the command deadline.
-    void options.onStart?.().catch(() => {})
+    const prefix = `CODEBOOK_STARTED_${staged.attempt}\n`
+    const initial = await client(['logs', container], Math.min(CONTROL_MS, Math.max(1, limitMs - ((await $.clock.now()) - startTime))))
+    if (initial.exitCode === 0 && initial.stdout.startsWith(prefix)) {
+      result.started = true
+      void options.onStart?.().catch(() => {})
+    }
     failure = `The local container started, but ${engineName} could not confirm its exit status.`
     // The plugin host limits a single process call. Reattach the wait command until the saved command deadline.
     while (result.exitCode === null) {
@@ -194,13 +264,33 @@ export async function runLocalContainer($: EngineInterface, options: Options): P
     failure = `${engineName} could not retrieve the local command output.`
     const logs = await client(['logs', container])
     if (logs.exitCode !== 0) throw new Error()
-    result.output = logs.stdout + (logs.stderr ? '\n' + logs.stderr : '')
-    result.isTruncated = logs.isStdoutTruncated || logs.isStderrTruncated
+    failure = result.started
+      ? 'The container started, but its complete marked command output is unavailable.'
+      : 'Check did not start. The isolated container could not prepare the approved checkout, or its start marker is unavailable.'
+    if (!logs.stdout.startsWith(prefix)) throw new Error()
+    if (!result.started) void options.onStart?.().catch(() => {})
+    result.started = true
+    // COMMAND already combined its streams inside the container. CLI stderr belongs to the engine.
+    result.output = logs.stdout.slice(prefix.length)
+    result.isTruncated = logs.isStdoutTruncated
   } catch {
     result.error = failure
     result.exitCode = null
     if (startTime !== null) result.ms = Math.max(0, (await $.clock.now()) - startTime)
   } finally {
+    if (guestSubmitted && !guestFinal && guest) {
+      try {
+        // stop waits for the service finalizer. A lost reply never causes another submit.
+        const cancelled = await guest('/usr/bin/bash ' + scratch + '/guest.sh cancel')
+        if (cancelled.exitCode !== 0) throw new Error()
+        if (!(guestReplied && !cancelled.isStdoutTruncated && cancelled.stdout.trim() === 'absent')) {
+          const receipt = await run(['/bin/cat', scratch + '/final.json'])
+          if (receipt.exitCode !== 0 || receipt.isStdoutTruncated || JSON.parse(receipt.stdout).cleanupConfirmed !== true) throw new Error()
+        }
+      } catch {
+        cleanupErrors.push('Guest Bubblewrap cleanup is unconfirmed. Its independent service deadline remains in force.')
+      }
+    }
     // If create's reply was lost, recover only this attempt's unpredictable label. Never prune other resources.
     if (createAttempted) {
       try {
