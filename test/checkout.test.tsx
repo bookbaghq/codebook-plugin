@@ -135,6 +135,21 @@ test('in a factory\'s checkout the conversation is given the manager\'s instruct
   expect(w.asked.length).toBe(1)
 })
 
+test('session.start adds one standing-decisions line in a factory checkout and none elsewhere', async ($, on) => {
+  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, standing_decisions: 3 }] }) })
+  await $.session.start({ cwd: '/work/shop' } as never)
+  const text = await blockOf($)
+  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; manager_brief carries them in manager_brief.memory. Read it before anything else.'])
+  expect(await noteOf($)).toEqual([])
+})
+
+test('session.start adds the standing-decisions line without a count when CodeBook sent none, and none elsewhere', async ($, on) => {
+  const w = world(on)
+  expect(await blockOf($)).toContain('Standing decisions: manager_brief carries them in manager_brief.memory.')
+  w.cwd = '/tmp/notes'
+  expect(await blockOf($)).toBeNull()
+})
+
 test('a folder inside the checkout is the same checkout', async ($, on) => {
   const w = world(on, { cwd: '/work/shop/src' })
   expect(await blockOf($)).toContain('this folder (/work/shop) is a checkout of acme/shop')
@@ -233,6 +248,26 @@ test('manager merge keeps the ask', async ($, on) => {
   await $.tool.call({ tool: OWN + 'claim_work', run: 811, agentId: 'worker' } as never)
   const verdict = await check($, 'gh pr merge 12 --squash')
   expect(verdict.decision).toBe('ask')
+  expect(verdict.reason).toContain('Allow it to do this yourself, this once')
+})
+
+test('Q10b: a manager session may merge when the factory says CodeBook merges', async ($, on) => {
+  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, merge: { at_done: true, person_station: null } }] }) })
+  await blockOf($)
+  expect((await check($, 'gh pr merge 12 --squash')).decision).toBe('allow')
+  // Only the merge is let through: a push and a pull request are still put to the person.
+  expect((await check($, 'git push origin main')).decision).toBe('ask')
+  expect((await check($, 'gh pr create --draft --title x')).decision).toBe('ask')
+  // A repository no factory of this person works on is not affected.
+  expect((await check($, 'cd /work/other && gh pr merge 4')).decision).toBe('allow')
+})
+
+test('Q10b: a merge is refused where the factory keeps a person\'s station', async ($, on) => {
+  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, merge: { at_done: true, person_station: 'Review' } }] }) })
+  await blockOf($)
+  const verdict = await check($, 'gh pr merge 12 --squash')
+  expect(verdict.decision).toBe('ask')
+  expect(verdict.reason).toContain('a person at the station "Review" merges')
   expect(verdict.reason).toContain('Allow it to do this yourself, this once')
 })
 

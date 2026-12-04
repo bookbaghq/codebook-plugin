@@ -31,7 +31,7 @@ have no account" is never a reason to stop: you make both. In steps:
 7. **Settings.** Copy `.env.example` (or the like) into your worktree and fill it with made-up local values. Never
    copy the person's `.env` and never read a secret out of it: a service that needs a real key gets a stand-in.
 8. **Test against it**: only the changed behavior and relevant acceptance criteria. Use a real browser when browser interactions are required; HTTP is useful supporting evidence but cannot stand in for a browser criterion. If the capability is unavailable, report that gap separately from a failed check. Then stop
-   the app and throw the local database away. Stop only what you started.
+   the app and throw the local database away. Stop only what you started. Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
 9. **Write what you ran** in the test report: the commit, how the instance was started, what was a stand-in, and
    what was not checked.
 

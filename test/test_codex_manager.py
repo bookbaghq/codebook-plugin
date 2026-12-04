@@ -672,6 +672,33 @@ def development_routing():
 
 
 
+def signed_out_hold():
+    api = runpy.run_path(str(SCRIPT))
+    for account in (None, {"type": "apiKey"}):
+        calls = []
+
+        def call(method, params, account=account, calls=calls):
+            calls.append(method)
+            return {"account": account} if method == "account/read" else {}
+
+        host = api["Host"].__new__(api["Host"])
+        host.call, host.send = call, lambda message: None
+        try:
+            host.open("/tmp")
+            raise AssertionError("a Codex without a ChatGPT account must hold")
+        except api["Hold"] as hold:
+            assert "Sign in to Codex using ChatGPT" in str(hold)
+        assert "thread/start" not in calls and "turn/start" not in calls
+
+
+def runner_proof_prompt():
+    api = runpy.run_path(str(SCRIPT))
+    item = dict(key="story:1", story="story", run=1, station="Development", agent="Alex")
+    text = api["prompt"](dict(SCOPE), item)
+    assert "request_proof" in text and 'executor "runner"' in text
+    assert "you never report a verified result yourself" in text and "proof_result" in text
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--host-fixture"]:
         fake_server()
@@ -699,4 +726,8 @@ if __name__ == "__main__":
         print("ok 8 - held and pending supervisors observe existing receipts without starting work")
         claim_before_model()
         print("ok 9 - Codex claims a station before spending a model turn")
-        print("1..9")
+        signed_out_hold()
+        print("ok 10 - codex manager holds as signed out and never starts a turn without a chatgpt account")
+        runner_proof_prompt()
+        print("ok 11 - codex run requests runner proof for a delegated check")
+        print("1..11")

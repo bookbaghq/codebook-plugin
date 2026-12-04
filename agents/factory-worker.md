@@ -146,6 +146,10 @@ the code, write it in a `run_note` ("Decided: archived invoices are left out of 
 story should be split, another story must go first, the fix belongs in another story) goes in your summary for the
 manager, who decides it. Nobody asks a person how to deliver the work.
 
+**When a tool fails.** When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.
+
+**Standing decisions.** The brief carries `standing_decisions`: follow its rules and notes, and never ask the person what they already answer. A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note. Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names. MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win.
+
 **When only a person can give it.** A story waits for a person only when nothing else can finish it. That is one of
 six things (spending money, touching production data, deleting things, secrets and keys, a real outside account that
 no stand-in can replace, a merge where the factory keeps a person's station), or what is wanted, when neither the
@@ -181,6 +185,8 @@ branch as it is.
 ## 4b. Prove it
 
 The tests you ran yourself are your account of the work. CodeBook counts what an authorized executor ran. First check for a reusable verified proof at the exact current repository/head and required command selection. A matching pending proof is a wait, not a reason to request a duplicate.
+
+Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
 
 When required proof is absent, inspect the saved recipe and available approved selections before requesting execution. Honor the user's test scope: do not request the default full recipe when it would run a disallowed broad suite. Request only the necessary approved command/selection through the supported `request_proof` contract after committing and pushing; if the current server has no such selection, report that exact proof gap to the manager with the existing definition or receipt IDs and required scope. The manager reads the live action decision for a new definition. A worker cannot sign for either the manager or the person. Do not invent fields or silently edit the shared recipe.
 

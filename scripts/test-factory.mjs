@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { run } from 'node:test'
 import { nativeResultsToTap } from './native-test-output.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -40,31 +41,20 @@ try {
   // so transcribe only results the real runner printed; never infer a test pass from exit 0.
   process.stdout.write(result.stdout ?? '')
   process.stderr.write(result.stderr ?? '')
-  const browser = files.some(file => basename(file) === 'proof.test.tsx')
-    ? spawnSync(process.execPath, [join(root, 'scripts/test-story-browser.mjs')], { encoding: 'utf8', timeout: 80000 })
-    : null
-  if (browser) {
-    process.stderr.write(browser.stderr ?? '')
-    process.stdout.write(browser.stdout ?? '')
-  }
   const report = nativeResultsToTap(`${result.stdout ?? ''}\n${result.stderr ?? ''}`)
   if (report.error) console.error(report.error)
   if (result.error) console.error(result.error.message)
   process.exitCode = result.status !== 0 ? result.status ?? 1 : (result.error || report.error || report.failed ? 1 : 0)
-  const observed = []
-  if (browser && browser.status === 0) {
-    const passed = /^\(pass\) ([^\r\n]+)$/m.exec(browser.stdout ?? '')
-    if (passed) observed.push(passed[1])
-    else {
-      console.error('The browser witness returned no executed assertion name.')
-      process.exitCode = 1
-    }
-  }
+  let tap = report.tap
   if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
-    // The SDK mocks exercise orchestration. These fixtures forward process calls to the real OS sandbox: one with the
-    // packages rebuilt from the npm cache, one with the checkout's own installed node_modules. Each names what it saw.
-    for (const [file, expected] of [['locked-proof-native.mjs', 2], ['delegated-installed-native.mjs', 5]]) {
-      const native = spawnSync(process.execPath, [join(root, 'test/support', file)], {
+    // These fixtures run the native sandbox, installed dependencies and Chromium. Each reports its observed cases.
+    const observed = []
+    for (const [file, expected] of [
+      ['test/support/locked-proof-native.mjs', 2],
+      ['test/support/delegated-installed-native.mjs', 5],
+      ['scripts/test-story-browser.mjs', 1],
+    ]) {
+      const native = spawnSync(process.execPath, [join(root, file)], {
         cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
       })
       process.stderr.write(native.stderr || '')
@@ -73,23 +63,31 @@ try {
       if (native.error || native.status !== 0 || seen.length !== expected) {
         process.stderr.write(native.stdout || '')
         if (native.error) console.error(native.error.message)
-        console.error(`test/support/${file}: ${seen.length} of ${expected} native observations`)
+        console.error(`${file}: ${seen.length} of ${expected} native observations`)
         process.exitCode = native.status || 1
       }
     }
-  }
-  if (browser && (browser.error || browser.status !== 0)) {
-    if (browser.error) console.error(browser.error.message)
-    process.exitCode = browser.status || 1
-  }
-  if (report.tap) {
-    const tap = report.tap.replace(/1\.\.(\d+)\n$/, (_, total) => {
+    // Keep the real-image observation marked SKIP unless the macOS operator provided its local configuration.
+    const cases = observed.map(name => ({ name, status: 'ok', skip: false }))
+    const containerFile = join(root, 'test/local-container.mjs')
+    for await (const { type, data } of run({ files: [containerFile] })) {
+      if (type === 'test:diagnostic' || type === 'test:stderr') console.error(data.message || data.text)
+      if (type !== 'test:pass' && type !== 'test:fail') continue
+      const failed = type === 'test:fail'
+      if (failed) {
+        console.error(data.details.error)
+        process.exitCode = 1
+      }
+      cases.push({ name: data.name, status: failed ? 'not ok' : 'ok', skip: data.skip })
+    }
+    tap = tap.replace(/1\.\.(\d+)\n$/, (_, total) => {
       const count = Number(total)
-      const extra = observed.map((name, index) => 'ok ' + (count + index + 1) + ' - ' + name)
+      const extra = cases.map((one, index) =>
+        one.status + ' ' + (count + index + 1) + ' - ' + one.name + (one.skip ? ' # SKIP ' + one.skip : ''))
       return [...extra, '1..' + (count + extra.length), ''].join('\n')
     })
-    process.stdout.write(tap)
   }
+  if (tap) process.stdout.write(tap)
 } finally {
   rmSync(stage, { recursive: true, force: true })
 }

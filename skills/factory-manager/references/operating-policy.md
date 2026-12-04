@@ -81,4 +81,14 @@ computer (`set_parallel { factory, on_my_computer }`) is the person's own, not a
 not the switch. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 
+**When a milestone check cannot run**, follow the factory's setting `check_cannot_run`, as CodeBook words each choice:
+
+- `ask`: Use the current check route for person review.
+- `hold`: Hold the unavailable check and continue independent work.
+- `pass_on_story_tests`: Use the recorded story-test rule and its decision owner.
+
+Say in one line which one applied. Where the server's words and these differ, the server wins.
+
+**When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.
+
 **Step 0 is setup, not delivery.** Where the code lives on this computer is asked there, once.

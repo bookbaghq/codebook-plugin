@@ -5,6 +5,22 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.37.0 (29 November 2026)
+
+- The manager skill and the worker agent carry the server's three proof-reuse sentences: reuse a verified proof at the pull request's head, after a failure ask again with `retry_of` so only what failed runs, and leave the whole suite to the milestone check (codebook-app #300).
+- The manager skill carries the server's park sentence after the self-fixing one: what `found_while` names, one fix story for a repeated error, and parking only the story that truly waits for the fix (codebook-app #128).
+- The repository guard reads a `gh api` call with no `-X`/`--method` other than GET and no `-f`/`-F`/`--field`/`--raw-field`/`--input` as a read, in a script, a loop or a substitution too, so a script that only reads `gh api repos/<o>/<r>/commits/main --jq .sha` or `gh pr list --json` is no longer refused; API writes (including `-iX POST`), `gh pr merge/ready/create` and `git push` are still refused.
+
+## 0.36.0 (29 November 2026)
+
+- The manager skill carries the server's three sentences for the "check cannot run" setting: ask, hold and pass on the story's tests (PR 86, SD-3).
+- A manager session's pull request merge is no longer put to the person when every factory working the repository merges at Done and keeps no person's station; otherwise the question stays and names who merges. This reads the optional `factories[].merge` from `checkout_factory`, and the plugin keeps asking until CodeBook sends it (PR 87, SD-4).
+- The manager skill and the worker agent say that a tool problem is written on the run, filed as a fix story by the manager, and the work goes on another way (PR 88, SD-129).
+- The manager skill, the worker agent and the session hook carry the factory's standing decisions, with one standing-decisions line in a factory checkout's context (PR 89, SD-292).
+- The Codex manager proves through the registered runner and never reports a verified result itself, and a Codex session that is signed out is held instead of started (PR 90, SD-291).
+- The repository guard drops a held run once CodeBook reports it finished, applies a station's rules only to the repositories of the held run, and no longer reads a `curl` of an `/api/` address beside a read-only pull request view as `gh api` (PR 91, SD-327).
+- The classic hook event fields are read as before (SD-293, merged in the 0.35.0 cycle and missing from its section).
+
 ## 0.35.0 (28 November 2026)
 
 ### A failed check is compared with the default branch on the same dependencies, or says why not (SD-302)

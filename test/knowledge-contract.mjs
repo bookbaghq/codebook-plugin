@@ -2,7 +2,7 @@
 // network: the texts a model reads are checked as files, and the contract's selector is driven by a scripted client
 // against a stand-in CodeBook (test/support/knowledge-stand-in.mjs).
 //
-//   node --test test/knowledge-contract.mjs      (test/rule-texts.mjs imports this file, so its command runs these too)
+//   node --test test/knowledge-contract.mjs      (test/rule-texts.mjs also registers these cases)
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -47,7 +47,12 @@ const STEPS = [
 ]
 const VERSION_RULE = 'A change in this package\'s source is not a release, and a release is not an update of your installed copy: each needs its own evidence.'
 
-test('agent integrations use codebook knowledge and madebook policies consistently', () => {
+export function registerKnowledgeContractTests(testCase) {
+  testCase('agent integrations use codebook knowledge and madebook policies consistently', integrationPolicies)
+  testCase('agent knowledge integration handles retrieval gaps without context inflation', retrievalGaps)
+}
+
+function integrationPolicies() {
   const contract = plain(file(CONTRACT))
   for (const sentence of [...OWNERSHIP, ...PRIVACY, ...STEPS]) assert.ok(contract.includes(sentence), `the contract does not say: ${sentence}`)
   assert.ok(Buffer.byteLength(file(CONTRACT)) < 6000, 'the contract is short enough to read on demand')
@@ -128,7 +133,7 @@ test('agent integrations use codebook knowledge and madebook policies consistent
   const [major, minor, patch] = JSON.parse(file('.claude-plugin/plugin.json')).version.split('.').map(Number)
   const [sinceMajor, sinceMinor, sincePatch] = KNOWLEDGE_CONTRACT_SINCE.split('.').map(Number)
   assert.ok(major > sinceMajor || (major === sinceMajor && (minor > sinceMinor || (minor === sinceMinor && patch >= sincePatch))))
-})
+}
 
 // ---- The scripted client -------------------------------------------------------------------------------------------
 
@@ -183,7 +188,7 @@ const gapOf = (brief, more = {}) => ({
   observation: 'The brief and its index name no command for the Windows installer check.', citations: [{ kind: 'run', id: brief.run }], ...more,
 })
 
-test('agent knowledge integration handles retrieval gaps without context inflation', () => {
+function retrievalGaps() {
   const selector = file('skills/factory-manager/scripts/knowledge-contract.mjs')
   assert.doesNotMatch(selector, /\bimport\b|\bfetch\(|child_process|node:(?:http|https|net)/, 'the selector reaches nothing outside its arguments')
   assert.equal(PAGE_BYTES, 8192)
@@ -369,4 +374,8 @@ test('agent knowledge integration handles retrieval gaps without context inflati
   assert.ok(calls.every(call => call.tool !== 'retrieve_run_knowledge' || (call.args.limit <= PAGE_BYTES && call.args.fence === 1)))
   assert.ok(!calls.some(call => call.tool === 'manager_memory'), 'private manager memory was read')
   assert.deepEqual(Object.keys(SCHEMAS).sort(), ['list_knowledge_gaps', 'manager_memory', 'report_knowledge_gap', 'retrieve_run_knowledge', 'run_knowledge_index', 'run_note'])
-})
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  registerKnowledgeContractTests(test)
+}

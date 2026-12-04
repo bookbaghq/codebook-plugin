@@ -28,7 +28,7 @@ const cleanEnv = {
     GIT_NO_REPLACE_OBJECTS: '1'
 };
 function git(dir, args, maxBuffer = 1024 * 1024) {
-    return execFileSync('git', ['-C', dir, ...args], { env: cleanEnv, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer });
+    return execFileSync('git', ['-c', 'core.fsmonitor=false', '-C', dir, ...args], { env: cleanEnv, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer });
 }
 function identity(address) {
     try {

@@ -413,13 +413,47 @@ On your computer that program is this plugin.
   worktree runs, and the summary says it proves no pull request's head; your checkout on another branch never runs in
   its place, and the proof stays waiting. When CodeBook names the commit, the working tree that has it checked out
   runs, or nothing does.
+- **EvalBook checks on this computer.** When the Factory selects EvalBook and **here**, the plugin starts the requested checks in order. The host needs a matching Git checkout, Node 20 or later under `/opt/homebrew`, `/usr/local` or `/usr`, and a Linux container engine supported by EvalBook. On first use the plugin downloads the standalone runner from the trusted EvalBook service, verifies the SHA-256 pinned by this plugin release and caches it privately in `~/.evalbook-proof-programs`. Subsequent checks verify the cached program before launch. A compatible global npm installation of `evalbook-runner` takes precedence. For a self-hosted instance, set **Trusted EvalBook origin** in the plugin options. The default is `https://evalbook.bookbag.ai`. EvalBook may open its sign-in window to confirm this device. Read `proof_result` for the signed outcome. If the local program or checkout is unavailable, the receipt retains the ordered CLI instructions. Cloud checks run on the selected EvalBook host.
 - **`/factory prove`** runs a proof that is waiting, such as the one "Try it" queues from Factory settings → Proof runs.
+  In headless Claude Code, if the public CodeBook connector is also enabled, use the already authenticated
+  `plugin:codebook:codebook` connector with this one-session setting:
+
+  ```sh
+  claude -p --settings '{"disableClaudeAiConnectors":true}' '/factory prove 123'
+  ```
+
+  Replace `123` with the proof ID. The [Claude Code setting](https://code.claude.com/docs/en/settings#cloud-connectors)
+  disables cloud connectors for this invocation and leaves the installed plugin available.
+- **Stop a background proof.** In an interactive session, use `/factory prove start 123`, then `/factory prove stop 123`
+  while the proof has a stop grant. The plugin waits for the current command to exit and for cleanup, then CodeBook
+  reports how many unfinished checks it retired from the original group. Read the result with `/factory prove status 123`.
+  Older servers and proof types without a stop grant continue normally. If the client exits or cannot confirm
+  shutdown and cleanup, unfinished checks can expire normally. Use the usual proof request to retry.
 - **Boxed.** Each command runs under the system's sandbox where there is one: Seatbelt (`sandbox-exec`) on macOS,
   bubblewrap (`bwrap`) on Linux. It can write only in the checkout, in `~/.codebook/proof` and in the temporary folders;
   it cannot read `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.claude`, `~/.netrc` or
   `~/.npmrc`; it gets a short list of environment variables (`PATH`, `HOME` and a few more), not your session's; and it
   reaches only the computer itself unless the recipe says its checks need the network, or a list of allowed hosts
   names more (below). With no sandbox on the computer the command still runs, and the story says it was not boxed.
+- **Local Chromium on macOS.** In `claude plugin configure codebook`, set `proof_container_engine` to
+  `docker` for Docker Desktop or `podman` for an OCI container in a local rootless Podman machine.
+  For checks that create their own Linux namespaces, select `podman-bwrap` to run Bubblewrap inside that machine
+  with the pinned image as its read-only root. Both Podman modes require a running machine that shares
+  `/private/tmp` with the Mac. The plugin checks the share before running the command. The Bubblewrap route also
+  needs Bash, Bubblewrap, `setpriv` and a running systemd user manager in the VM. The guest service enforces the
+  saved deadline and cleans up its mounted image even if the Mac client disconnects.
+  For Podman, `proof_container_machine` selects the machine by name (for example, `codebook-verification`)
+  and defaults to `podman-machine-default` when empty. Leave the machine field empty for Docker.
+  Set `proof_container_image` to an installed Linux image pinned by `repository@sha256:<64 lowercase hex digits>`.
+  Podman also accepts an installed image ID such as `sha256:<64 lowercase hex digits>`. Choose an image with a shell,
+  Chromium, `cp` and the dependencies the approved command needs. Use an image with no declared volumes.
+  The plugin uses only the installed image.
+  Run the usual proof command. For an ordinary command with a saved loopback-only policy, the plugin checks the
+  clean checkout against the approved commit, stages its tracked source, and runs the saved command with its timeout.
+  Loopback belongs to the container. Its temporary working files are discarded after the attempt.
+  A partial selection, unavailable runtime or missing image ends the check before the command runs. The plugin
+  reports the command result and submits its evidence from the Mac. If it says “Receipt unconfirmed,” read that
+  proof's result before requesting another attempt. Clear all three container options to use the native executor.
 - **Allowed hosts.** Between "the computer itself" and "everything" is a list: the hosts a repository's checks may
   reach, and no others. You keep yours in the plugin's `proof_hosts` option (its row in `/config`, or
   `claude plugin configure codebook` in a terminal), separated by commas; the recipe's own
@@ -527,6 +561,13 @@ The local test command type-checks the plugin before running its native tests. R
 The check uses Claude Code declarations from its plugin-authoring skill or a `claude-code.d.ts` selected through
 `CLAUDE_CODE_TYPES`. It reports which declarations it used, including when it falls back to the newest cached version,
 or where it looked if none were found.
+
+On a Mac, set `CODEBOOK_PROOF_CONTAINER_ENGINE` to `docker`, `podman`, or `podman-bwrap` and `CODEBOOK_PROOF_CONTAINER_IMAGE`
+to the pinned reference of an installed Linux image containing Node and Chromium. Start the selected engine.
+For Podman, set `CODEBOOK_PROOF_CONTAINER_MACHINE` if your rootless machine has a name other than `podman-machine-default`.
+Run `node --test test/local-container.mjs` to exercise the production execution path against that image.
+The real Chromium case skips on other platforms and on a Mac with no selection. A broken selection fails the case.
+The other cases use local stand-ins.
 
 `scripts/art.sh <folder of PNGs>` rebuilds `hooks/art.ts` from the illustrations.
 

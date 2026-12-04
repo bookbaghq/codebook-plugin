@@ -802,8 +802,8 @@ test('workers never merge pull requests', async ($, on) => {
     files: { '/work/sandbox/release.sh': '#!/bin/sh\ngh pr merge 12\n' },
   })
   expect(await bash('gh pr merge 12 --squash')).toContain('The factory merges them at Done')
-  expect(await bash('gh pr merge --auto -R acme/other 12')).toContain('The factory merges them at Done')
-  expect(await bash('gh pr ready -R acme/other 12')).toContain('Station workers keep pull requests as drafts')
+  expect(await bash('gh pr merge --auto -R bookbaghq/codebook-plugin-sandbox 12')).toContain('The factory merges them at Done')
+  expect(await bash('gh pr ready -R bookbaghq/codebook-plugin-sandbox 12')).toContain('Station workers keep pull requests as drafts')
   expect(await bash('gh ship 12')).toContain('is an alias')
   expect(await bash('sh release.sh')).toContain('release.sh')
   expect(await bash('git push origin codebook/SD-201')).toBe('')

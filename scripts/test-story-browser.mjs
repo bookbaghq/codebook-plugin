@@ -174,6 +174,10 @@ try {
         assert.ok(result.isRun, result.text);
         return receipt.at(-1);
     };
+    const denied = await runProof(engine, {proof: 11, known: [{repository: name, checkoutPath: dir}], authorized: async () => false});
+    assert.equal(denied.isRun, false);
+    assert.equal(claimed, false);
+    assert.equal(receipt.length, 0);
     const pass = await run();
     assert.ok(!pass.unavailable, 'Static preview unavailable: ' + pass.unavailable);
     assert.equal(pass.commit, commit);
@@ -198,4 +202,4 @@ try {
     rmSync(tmp, { recursive: true, force: true });
 }
 
-console.log('(pass) the installed story browser executor confines its preview and reports authenticated evidence');
+console.log('PASS the installed story browser executor confines its preview and reports authenticated evidence');
