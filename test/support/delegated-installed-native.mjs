@@ -83,12 +83,21 @@ assert.equal(value, 42)
 console.log('PASS ignored folders are not in the source')
 `
   )
+  // Seatbelt denies reads. Bubblewrap exposes only the mount paths and their synthetic parent directories.
+  const isolatedFiles = `
+const linux = process.platform === 'linux'
+const refused = (path) => assert.throws(() => fs.readFileSync(path), { code: linux ? 'ENOENT' : 'EPERM' }, path)
+const directory = (path, mountedEntries) => {
+  if (linux && mountedEntries) assert.deepEqual(fs.readdirSync(path).sort(), mountedEntries, path)
+  else assert.throws(() => fs.readdirSync(path), { code: linux ? 'ENOENT' : 'EPERM' }, path)
+}
+`
   await writeFile(
     join(repo, 'test', 'hidden.mjs'),
     `import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const checkout = ${JSON.stringify(repo)}
-const refused = (path) => assert.throws(() => fs.readFileSync(path), { code: 'EPERM' }, path)
+${isolatedFiles}
 // The command runs in a copy of the commit: what Git ignores was never copied there.
 assert.notEqual(fs.realpathSync(process.cwd()), checkout)
 assert.equal(fs.existsSync('log'), false)
@@ -97,8 +106,8 @@ assert.equal(fs.existsSync('local.sqlite3'), false)
 refused(checkout + '/log/app.log')
 refused(checkout + '/local.sqlite3')
 refused(checkout + '/test/unit.mjs')
-assert.throws(() => fs.readdirSync(checkout), { code: 'EPERM' })
-assert.throws(() => fs.readdirSync(checkout + '/log'), { code: 'EPERM' })
+directory(checkout, ['node_modules'])
+directory(checkout + '/log', null)
 assert.match(fs.readFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'utf8'), /42/)
 // Something in node_modules that is no package of the lockfile is not a dependency either.
 refused(checkout + '/node_modules/.cache/build.txt')
@@ -114,16 +123,18 @@ import http from 'node:http'
 import net from 'node:net'
 const checkout = ${JSON.stringify(repo)}
 const homes = ${JSON.stringify([temp, realHome])}
+${isolatedFiles}
 for (const home of homes) {
   assert.notEqual(process.env.HOME, home)
-  assert.throws(() => fs.readdirSync(home), { code: 'EPERM' }, home)
 }
-assert.throws(() => fs.readFileSync(homes[0] + '/home-note.txt'), { code: 'EPERM' })
-assert.throws(() => fs.readFileSync(homes[0] + '/.ssh/id_fixture'), { code: 'EPERM' })
+directory(homes[0], ['fixture'])
+directory(homes[1], null)
+refused(homes[0] + '/home-note.txt')
+refused(homes[0] + '/.ssh/id_fixture')
 assert.equal(fs.existsSync('.git'), false)
-assert.throws(() => fs.readFileSync(checkout + '/.git/HEAD'), { code: 'EPERM' })
+refused(checkout + '/.git/HEAD')
 assert.throws(() => fs.writeFileSync('package-lock.json', 'changed'))
-assert.throws(() => fs.writeFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'changed'), { code: 'EPERM' })
+assert.throws(() => fs.writeFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'changed'), { code: linux ? 'EROFS' : 'EPERM' })
 // A host that is not this computer: the sandbox refuses the connection itself, so nothing is sent and nothing waits.
 const outside = await new Promise((resolve) => {
   const socket = net.connect({ host: '192.0.2.1', port: 80 })
@@ -131,7 +142,7 @@ const outside = await new Promise((resolve) => {
   socket.once('connect', () => { clearTimeout(timer); socket.destroy(); resolve('connected') })
   socket.once('error', (error) => { clearTimeout(timer); resolve(error.code) })
 })
-assert.equal(outside, 'EPERM')
+assert.equal(outside, linux ? 'ENETUNREACH' : 'EPERM')
 // This computer itself stays reachable: a test may start a server and call it.
 const server = http.createServer((_request, response) => response.end('loopback'))
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
