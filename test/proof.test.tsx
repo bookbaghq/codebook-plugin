@@ -190,6 +190,35 @@ function proofFixture(on: On) {
   }))
 }
 
+test('background proof reports its result through the native session command', async ($, on) => {
+  proofFixture(on)
+  let finishPeek!: () => void
+  let showResult!: () => void
+  const peek = new Promise<void>(resolve => { finishPeek = resolve })
+  const resultShown = new Promise<void>(resolve => { showResult = resolve })
+  on('session.id', () => ({ value: 'background-proof-session' }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: PRIVATE } }))
+  on('mcp.call', async () => {
+    await peek
+    return { value: { content: [], structuredContent: { waiting: [] }, isError: false } }
+  })
+  on('ui.status', () => {
+    showResult()
+    return { value: undefined }
+  })
+  const command = (action: string) => ({
+    command: 'factory', args: `prove ${action} 70`, origin: { kind: 'human' },
+  }) as never
+  try {
+    expect((await $.command.run(command('start'))).text).toContain('Starting proof group #70.')
+    expect((await $.command.run(command('status'))).text).toContain('Proof group #70 is running.')
+  } finally {
+    finishPeek()
+  }
+  await resultShown
+  expect((await $.command.run(command('status'))).text).toContain('Proof run 70 is not waiting')
+})
+
 test('Headless factory proof keeps claim_proof on the authenticated CodeBook plugin connector', async ($, on) => {
   const connections: string[] = []
   const claims: string[] = []
