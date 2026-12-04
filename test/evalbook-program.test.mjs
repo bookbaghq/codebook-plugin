@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
+import { serialize } from 'node:v8'
 import { loadHook } from './support/native-hooks.mjs'
 
 const exec = promisify(execFile)
@@ -26,23 +29,44 @@ async function host(t, program) {
   // Substitute only the operating system's home lookup, so the production entry point uses a fresh, private host.
   const preload = join(dir, 'home.cjs')
   await writeFile(preload, "require('node:os').userInfo = () => ({homedir:" + JSON.stringify(home) + "})")
-  const seen = []
-  let reply = (_req, res) => res.end(program)
+  const requested = join(dir, 'requests')
+  const responseFile = join(dir, 'response')
+  await writeFile(requested, '')
+  let response
+  const reply = (status, chunks = [], headers = {}) => {
+    response = {status, chunks, headers}
+    writeFileSync(responseFile, serialize(response))
+  }
+  reply(200, [program])
   const server = createServer((req, res) => {
-    seen.push(req.url)
+    writeFileSync(requested, req.url + '\n', {flag: 'a'})
     assert.equal(req.headers.authorization, undefined)
     assert.equal(req.headers.cookie, undefined)
-    reply(req, res)
+    res.writeHead(response.status, response.headers)
+    for (const chunk of response.chunks) res.write(chunk)
+    res.end()
   })
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
-  t.after(() => new Promise(resolve => server.close(resolve)))
-  const site = 'http://127.0.0.1:' + server.address().port
+  let site
+  try {
+    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+    t.after(() => new Promise(resolve => server.close(resolve)))
+    site = 'http://127.0.0.1:' + server.address().port
+  } catch (error) {
+    if (error.code !== 'EPERM' && error.code !== 'EACCES') throw error
+    // Some proof sandboxes deny even loopback listeners. Replay the same response
+    // status, headers and body chunks at fetch, retaining the launcher's URL checks.
+    site = 'http://127.0.0.1'
+    const stub = fileURLToPath(new URL('./fixtures/evalbook/cache-fetch.cjs', import.meta.url))
+    await writeFile(preload, '\nrequire(' + JSON.stringify(stub) + ')('
+      + [site, requested, responseFile].map(value => JSON.stringify(value)).join(',') + ')', {flag: 'a'})
+  }
   const digest = hash(program)
   const cache = join(home, '.evalbook-proof-programs')
   const file = join(cache, digest + '.mjs')
   const get = async (endpoint = site, repo = checkout) => (await exec(process.execPath,
     ['--require', preload, '-e', acquireProgram, endpoint, digest, repo], {cwd: '/', timeout: 12000})).stdout
-  return {get, home, checkout, site, cache, file, seen, digest, programSha256, runProofs, reply(fn) { reply = fn }}
+  return {get, home, checkout, site, cache, file, digest, programSha256, runProofs, reply,
+    get seen() { return readFileSync(requested, 'utf8').split('\n').filter(Boolean) }}
 }
 
 test('a fresh host provisions an exact runner atomically and reuses the verified private cache', async t => {
@@ -55,7 +79,7 @@ test('a fresh host provisions an exact runner atomically and reuses the verified
   assert.match((await exec(process.execPath, [h.file, '--help'])).stdout, /--proof/)
   assert.ok(h.seen.every(url => url === '/api/v1/runner/program'))
   const count = h.seen.length
-  h.reply((_req, res) => res.writeHead(404).end())
+  h.reply(404)
   assert.equal(await h.get(), h.file)
   assert.equal(h.seen.length, count)
 })
@@ -66,25 +90,25 @@ test('tampered served or cached bytes never run and a subsequent valid release r
   const marker = join(h.checkout, 'executed')
   const changed = Buffer.from("require('node:fs').writeFileSync(" + JSON.stringify(marker) + ",'yes')")
   await writeFile(h.file, changed)
-  h.reply((_req, res) => res.end(changed))
+  h.reply(200, [changed])
   await assert.rejects(h.get())
   await assert.rejects(exec(process.execPath, ['-e', h.runProofs, h.digest, h.file, h.checkout, h.site, 'fp_' + 'c'.repeat(32), '1']))
   await assert.rejects(lstat(marker), {code:'ENOENT'})
-  h.reply((_req, res) => res.end(fixture))
+  h.reply(200, [fixture])
   assert.equal(await h.get(), h.file)
   assert.deepEqual(await readFile(h.file), fixture)
 })
 
 test('redirects, oversized responses, unavailable releases, overlapping checkouts and unsafe caches are rejected', async t => {
   const h = await host(t, fixture)
-  h.reply((_req, res) => res.writeHead(302, {location: '/other'}).end())
+  h.reply(302, [], {location: '/other'})
   await assert.rejects(h.get())
   assert.deepEqual(h.seen, ['/api/v1/runner/program'])
-  h.reply((_req, res) => res.writeHead(200, {'content-length': 600000}).end())
+  h.reply(200, [], {'content-length': 600000})
   await assert.rejects(h.get())
-  h.reply((_req, res) => { res.writeHead(200); res.write(Buffer.alloc(512 * 1024)); res.end(Buffer.alloc(1)) })
+  h.reply(200, [Buffer.alloc(512 * 1024), Buffer.alloc(1)])
   await assert.rejects(h.get())
-  h.reply((_req, res) => res.writeHead(404).end())
+  h.reply(404)
   await assert.rejects(h.get())
   const count = h.seen.length
   await assert.rejects(h.get(h.site + '/arbitrary'))
@@ -98,9 +122,10 @@ test('redirects, oversized responses, unavailable releases, overlapping checkout
   assert.equal(h.seen.length, count)
 })
 
-const canonicalFile = process.env.EVALBOOK_TEST_RUNNER_PROGRAM
-test('a fresh host runs the canonical EvalBook release with no global installation', {skip: !canonicalFile}, async t => {
-  const program = await readFile(canonicalFile)
+test('a fresh host runs the canonical EvalBook release with no global installation', async t => {
+  const program = process.env.EVALBOOK_TEST_RUNNER_PROGRAM
+    ? await readFile(process.env.EVALBOOK_TEST_RUNNER_PROGRAM)
+    : gunzipSync(await readFile(new URL('./fixtures/evalbook/128.mjs.gz', import.meta.url)))
   const h = await host(t, program)
   assert.equal(h.digest, h.programSha256)
   const cached = await h.get()
