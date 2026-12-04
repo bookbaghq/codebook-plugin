@@ -106,8 +106,12 @@ try {
         plugin: { root },
         env: { get: async (key) => (key === 'HOME' ? tmp : undefined) },
         mcp: {
-            connect: async () => ({ isConnected: true, server: 'fixture' }),
+            connect: async (server) => {
+                assert.equal(server, 'plugin:codebook:codebook');
+                return { isConnected: true, server };
+            },
             call: async (_server, tool, args) => {
+                assert.equal(_server, 'plugin:codebook:codebook');
                 assert.equal(tool, 'claim_proof');
                 assert.equal(args.story_browser_version, 1);
                 let data;
