@@ -41,6 +41,7 @@ import { orderReport, type WorkOrderReport } from './work-order-report'
 import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
 import { hintOf, runProof, waitingProofs } from './proof'
+import { evalbookHandoff } from './evalbook'
 import type { ProofStopControl } from './proof'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -550,6 +551,7 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
 export const register: Register = (on, options) => {
   // The person's own list of hosts a proof run may reach beyond this computer (the `proof_hosts` option; egress.ts).
   const proofHosts = options?.proof_hosts ?? null
+  const localEvalbook = { origin: options?.evalbook_url, active: new Set<string>(), attempted: new Set<string>() }
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
@@ -580,7 +582,7 @@ export const register: Register = (on, options) => {
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
-    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
+    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown; proof?: unknown; executor?: unknown; where?: unknown } | null
     const guidance = proposalGuidance(name, data)
     if (ran.isError) {
       if (name !== 'confirm_stories' || !guidance) return ran
@@ -623,10 +625,16 @@ export const register: Register = (on, options) => {
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
-    // A proof the model asked for is run here and now, by the plugin: the commands, the sandbox and the report are
-    // proof.ts's, and the model reads only what CodeBook recorded. A failure to run it never fails the model's call.
-    if (name === 'request_proof') {
-      const asked = (data as { proof?: unknown } | null)?.proof
+    if (['request_proof', 'proof_result'].includes(name) && data?.executor === 'evalbook') {
+      try {
+        const notice = await evalbookHandoff($, data, await read($, checkouts), localEvalbook)
+        if (notice) return { ...ran, context: [...(ran.context ?? []), notice] }
+      } catch { /* The caller still receives the complete local_actions receipt. */ }
+      return ran
+    }
+    // EvalBook owns its receipts even for placement "here". Older CodeBook receipts identify the executor by "where".
+    if (name === 'request_proof' && (data?.executor ?? data?.where ?? 'here') === 'here') {
+      const asked = data?.proof
       if (typeof asked === 'number') {
         let told: string
         try {
