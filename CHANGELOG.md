@@ -5,7 +5,11 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.0 (4 December 2026)
+
 - The interactive manager presents CodeBook’s settings questions in chat, including a separate first-use grant. The Codex supervisor records pending EvalBook permission questions for followed stories without starting a model turn.
+- Local checks assigned to EvalBook use its verified runner. The plugin also supports approved Chromium checks in a local Linux container on macOS and story browser checks against a pinned loopback fixture.
+- Background native proof checks load in the plugin and recover when their process group is confirmed stopped.
 
 ## 0.37.0 (29 November 2026)
 
