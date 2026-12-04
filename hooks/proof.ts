@@ -56,6 +56,8 @@ export type ProofWork = {
   proof: number | null
   token?: string
   report_url?: string
+  group_stop_version?: number
+  stop_token?: string
   repository?: { id: number; full_name: string; default_branch: string }
   proof_scope?: string
   expected_commit?: string | null
@@ -76,6 +78,9 @@ export type Egress = { kind: 'tcp'; port: number } | { kind: 'unix'; socket: str
 /** What a run may reach: the computer itself, it and the hosts on a list, or everything. */
 export type Reach = { network: 'loopback' | 'hosts' | 'full'; rules: HostRule[]; refused: { entry: string; reason: string; from: string }[] }
 type Ran = { exitCode: number | null; output: string; isTruncated: boolean; isTimedOut: boolean; error: string | null; ms: number }
+// The operator supplies intent only. The executor owns the grant, exit observations, and report.
+export type ProofStopControl = { available: boolean; requested: boolean }
+type StopObservation = { requested: () => boolean; unconfirmed: () => void }
 export type StepOutcome = { name: string; baseline: boolean; status: string; exitCode: number | null; tests: number; newFailures: number | null; isDirty: boolean; commit: string | null; notCompared?: string | null }
 
 /** One line of text for a reason: no line breaks, no closing full stop. */
@@ -252,25 +257,28 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function quiet($: EngineInterface, argv: string[], cwd?: string, timeoutMs = 30000, complete = false): Promise<{ exitCode: number; stdout: string }> {
+async function quiet($: EngineInterface, argv: string[], cwd?: string, timeoutMs = 30000, complete = false, unconfirmed?: () => void): Promise<{ exitCode: number; stdout: string }> {
   try {
     const ran = await $.process.run(argv, { ...(cwd ? { cwd } : {}), timeoutMs })
+    if (!Number.isSafeInteger(ran.exitCode)) unconfirmed?.()
     return { exitCode: complete && ran.isStdoutTruncated ? 1 : ran.exitCode, stdout: ran.stdout }
   } catch {
+    unconfirmed?.()
     return { exitCode: 127, stdout: '' }
   }
 }
 
 /** The sandbox this computer has: Seatbelt on macOS, bubblewrap on Linux, else none. Looked for once per proof. */
-export async function findSandbox($: EngineInterface): Promise<Sandbox> {
-  const system = (await quiet($, ['uname', '-s'])).stdout.trim()
+export async function findSandbox($: EngineInterface, unconfirmed?: () => void): Promise<Sandbox> {
+  const probeWith = (argv: string[]) => quiet($, argv, undefined, undefined, false, unconfirmed)
+  const system = (await probeWith(['uname', '-s'])).stdout.trim()
   if (system === 'Darwin') {
-    const probe = await quiet($, ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/usr/bin/true'])
+    const probe = await probeWith(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/usr/bin/true'])
     return probe.exitCode === 0 ? { kind: 'seatbelt', bin: '/usr/bin/sandbox-exec' } : { kind: 'none', bin: null }
   }
   if (system === 'Linux') {
     for (const bin of ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap']) {
-      const probe = await quiet($, [bin, '--ro-bind', '/', '/', '/bin/true'])
+      const probe = await probeWith([bin, '--ro-bind', '/', '/', '/bin/true'])
       if (probe.exitCode === 0) return { kind: 'bubblewrap', bin }
     }
   }
@@ -304,6 +312,25 @@ async function report($: EngineInterface, work: ProofWork, body: Record<string, 
     return { ok: true, status: parsed.status, tests: parsed.tests, newFailures: parsed.new_failures ?? null }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+async function reportGroupStopped($: EngineInterface, url: string, token: string, proof: number): Promise<string> {
+  const unknown = `CodeBook did not confirm the stop for proof group #${proof}. Check its status before requesting another proof. Unfinished checks can expire normally.`
+  try {
+    const response = await $.http.fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ event: 'group_stopped', proof }),
+    })
+    if (!response.ok) return unknown
+    const result = JSON.parse(response.text || '{}') as { data?: boolean; proof?: number; remaining?: number; retired?: number }
+    const { retired } = result
+    if (result.data !== true || result.proof !== proof || result.remaining !== 0
+      || typeof retired !== 'number' || !Number.isSafeInteger(retired) || retired < 0) return unknown
+    return `CodeBook stopped proof group #${proof} and retired ${retired} unfinished ${retired === 1 ? 'check' : 'checks'}. ${result.remaining} remaining. Use the usual proof request to retry.`
+  } catch {
+    return unknown
   }
 }
 
@@ -822,7 +849,7 @@ export function summaryOf(repository: string, sandbox: Sandbox, outcomes: StepOu
  * CodeBook last told this session; `hosts` the person's own list of allowed hosts (the `proof_hosts` option). → the
  * summary, or why nothing ran.
  */
-export async function runProof($: EngineInterface, { proof = null, known = [], hosts = null, hint = null, expected, authorized }: { proof?: number | null; expected?: { repository: string; commit: string }; authorized?: () => Promise<boolean>; known?: CodebookCheckout[]; hosts?: unknown; hint?: ProofHint | null }): Promise<{ isRun: boolean; text: string }> {
+export async function runProof($: EngineInterface, { proof = null, known = [], hosts = null, hint = null, expected, authorized, operatorStop }: { proof?: number | null; expected?: { repository: string; commit: string }; authorized?: () => Promise<boolean>; known?: CodebookCheckout[]; hosts?: unknown; hint?: ProofHint | null; operatorStop?: ProofStopControl }): Promise<{ isRun: boolean; text: string; stopResult?: string }> {
   const peeked = await waitingProofs($)
   if (!peeked.ok) return { isRun: false, text: peeked.message }
   const target = proof === null ? (peeked.waiting.find(one=>!one.dependency_wait) ?? peeked.waiting[0]) : peeked.waiting.find(one => one.proof === proof)
@@ -935,7 +962,18 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   if (expected && (head !== expected.commit || isDirty || (authorized && !await authorized()))) {
     return {isRun:false, text:"The recovery proof requires a clean checkout at its authorized commit and a current route."}
   }
-  const claimed = await call<ProofWork>($, 'claim_proof', { proof: target.proof, ...(target.case_report_version === 1 ? {case_report_version:1} : {}), ...(/^[0-9a-f]{40,64}$/.test(base) ? { base: { ref: branch, commit: base } } : {}) })
+  const offerStop = Boolean(operatorStop && proof === target.proof && !expected && !authorized && !hint && !delegated && !target.case_report_version)
+  const claimArgs = {
+    proof: target.proof,
+    ...(target.case_report_version === 1 ? { case_report_version: 1 } : {}),
+    ...(/^[0-9a-f]{40,64}$/.test(base) ? { base: { ref: branch, commit: base } } : {}),
+  }
+  let claimed = await call<ProofWork>($, 'claim_proof', offerStop ? { ...claimArgs, group_stop_version: 1 } : claimArgs)
+  // An explicit argument rejection precedes execution. An ambiguous claim may already have succeeded.
+  if (offerStop && !claimed.ok && ['INVALID', 'INVALID_INPUT', 'INVALID_PARAMS'].includes(claimed.code)
+    && /group_stop_version/.test(claimed.message) && /unknown|unexpected|unrecognized|extra|additional/i.test(claimed.message)) {
+    claimed = await call<ProofWork>($, 'claim_proof', claimArgs)
+  }
   if (!claimed.ok) return { isRun: false, text: claimed.message }
   const work = claimed.data
   if (work.proof === null || !work.token || !work.report_url || !work.steps) return { isRun: false, text: 'The proof run was taken by another session first.' }
@@ -950,20 +988,30 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
     return runDelegated($, target, work, dir, {kind:'none', bin:null})
   }
 
+  let confirmed = true
+  const stop: StopObservation = {
+    requested: () => Boolean(operatorStop?.available && operatorStop.requested),
+    unconfirmed: () => { confirmed = false },
+  }
+
   const home = (await $.env.get('HOME')) ?? ''
   const cache = `${home}/.codebook/proof`
-  await quiet($, ['mkdir', '-p', `${cache}/npm`, `${cache}/baseline`])
-  const sandbox = await findSandbox($)
+  await quiet($, ['mkdir', '-p', `${cache}/npm`, `${cache}/baseline`], undefined, undefined, false, stop.unconfirmed)
+  const sandbox = await findSandbox($, stop.unconfirmed)
   const environment = cleanEnvironment(
     { PATH: await $.env.get('PATH'), HOME: home, LANG: await $.env.get('LANG'), LC_ALL: await $.env.get('LC_ALL'), TERM: await $.env.get('TERM'), TMPDIR: await $.env.get('TMPDIR'), SHELL: await $.env.get('SHELL'), USER: await $.env.get('USER'), LOGNAME: await $.env.get('LOGNAME') },
     cache,
   )
   // bubblewrap hides a folder by mounting an empty one over it, which needs the folder to exist.
   const hidden: string[] = []
-  if (sandbox.kind === 'bubblewrap') for (const name of SECRET_FOLDERS) if ((await quiet($, ['test', '-d', `${home}/${name}`])).exitCode === 0) hidden.push(`${home}/${name}`)
+  if (sandbox.kind === 'bubblewrap') for (const name of SECRET_FOLDERS) if ((await quiet($, ['test', '-d', `${home}/${name}`], undefined, undefined, false, stop.unconfirmed)).exitCode === 0) hidden.push(`${home}/${name}`)
   const outcomes: StepOutcome[] = []
   const notes: string[] = [...placed.notes]
   const reach = reachOf(work.recipe, hosts)
+  // The streaming proxy API cannot attest to shutdown. Keep groups that use it on ordinary reporting and expiry.
+  const stopToken = offerStop && work.proof === target.proof && work.group_stop_version === 1
+    && typeof work.stop_token === 'string' && work.stop_token.trim() && work.stop_token !== work.token
+    && reach.network !== 'hosts' && !work.steps.some(step => step.case_report) ? work.stop_token : null
   for (const one of reach.refused.slice(0, 10)) notes.push(`  Left out of the allowed hosts (${one.from}): ${one.entry}, as ${one.reason}.`)
   // A list of hosts needs the proxy; without it the run reaches the computer itself alone, never more.
   let egress: Egress | null = null
@@ -999,9 +1047,13 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   // A proof whose every step is the default branch (a dry run of the recipe) runs in the checkout as it stands.
   const isAllBaseline = steps.every(step => step.baseline)
   let refusedHosts: string[] = []
+  let requestedStop = false
+  if (operatorStop) operatorStop.available = stopToken !== null
   try {
     for (const step of steps.filter(one => isAllBaseline || !one.baseline)) {
+      if (stop.requested()) break
       await $.ui.status(`CodeBook proof: ${step.name}…`)
+      if (stop.requested()) break
       if (step.case_report) {
         const descriptor = step.case_report, sha = work.expected_commit ?? ''
         const valid = descriptor.version === 1 && step.line === CASE_LINE && !step.baseline
@@ -1016,26 +1068,29 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
         continue
       }
       const ran = await runBoxed($, box(step.line, dir, [dir, cache]), dir, step.timeout_seconds)
+      if (!Number.isSafeInteger(ran.exitCode)) stop.unconfirmed()
       const failed = ran.exitCode !== 0 && !ran.isTimedOut && ran.error === null
       const baseline = isAllBaseline ? undefined : steps.find(one => one.baseline && one.for_run === step.run)
       // The same check on the default branch first, so CodeBook can compare when the head's result arrives: its output
       // (CodeBook reads the failed tests' names from it) and the commit it ran, which the head's report names again.
       // When there is nothing to compare with, the reason goes with the default-branch step, in one sentence.
       let notCompared: string | null = null
-      if (baseline) {
+      if (baseline && !stop.requested()) {
         if (failed && baseline.commit) {
           await $.ui.status(`CodeBook proof: ${step.name} on ${baseline.ref ?? branch}…`)
-          const compared = await runBaseline($, { dir, cache, baseline, work, box })
-          notes.push(...compared.notes)
-          notCompared = compared.reason
-          await send(baseline, compared.ran, baseline.commit, false, { reason: compared.reason, comparedWith: baseline.commit })
+          if (!stop.requested()) {
+            const compared = await runBaseline($, { dir, cache, baseline, work, box, stop: stopToken ? stop : undefined })
+            notes.push(...compared.notes)
+            notCompared = compared.reason
+            if (compared.ran || !stop.requested()) await send(baseline, compared.ran, baseline.commit, false, { reason: compared.reason, comparedWith: baseline.commit })
+          }
         } else {
           const stopped = unfinished(step.name, 'at the head', ran, step.timeout_seconds)
           if (failed) notCompared = 'CodeBook named no commit of the default branch'
           else if (stopped) notCompared = `${stopped}, so there was no failure to compare`
           await send(baseline, null, null, false, { reason: notCompared })
         }
-      } else if (failed && !isAllBaseline) {
+      } else if (!baseline && failed && !isAllBaseline) {
         // No default-branch step came with this check. CodeBook may still hold an earlier run of it to compare with; when
         // its answer says it does not, this is why.
         notCompared = /^[0-9a-f]{40,64}$/.test(base) ? 'CodeBook sent no default-branch step for this check' : `this checkout has no origin/${branch}`
@@ -1043,12 +1098,20 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
       await send(step, ran, head || null, isDirty, { notCompared, ...(baseline?.commit ? { comparedWith: baseline.commit } : {}) })
     }
   } finally {
+    requestedStop = stop.requested()
+    if (operatorStop) operatorStop.available = false
     if (stopEgress) refusedHosts = await stopEgress()
+    await $.ui.status(undefined).catch(() => {})
   }
-  await $.ui.status(undefined)
+  const stopResult = requestedStop && stopToken
+    ? confirmed
+      ? await reportGroupStopped($, work.report_url, stopToken, target.proof)
+      : `The plugin could not confirm child termination and cleanup for proof group #${target.proof}. Unfinished checks can expire normally.`
+    : undefined
+  if (stopResult) notes.push(stopResult)
   if (isDirty) notes.push('  The checkout had uncommitted changes, so these results are evidence of no commit: commit, then ask for the proof again.')
   if (work.expected_commit && head && !head.startsWith(work.expected_commit) && !work.expected_commit.startsWith(head)) notes.push(`  CodeBook asked about commit ${work.expected_commit.slice(0, 7)}; the checkout is at ${head.slice(0, 7)}, which is what ran.`)
-  return { isRun: true, text: summaryOf(target.repository, sandbox, outcomes, notes, reachLine(reach, sandbox, refusedHosts)) }
+  return { isRun: true, text: summaryOf(target.repository, sandbox, outcomes, notes, reachLine(reach, sandbox, refusedHosts)), ...(stopResult ? { stopResult } : {}) }
 }
 
 /** The folder of a repository-relative path: "" for the root. */
@@ -1059,11 +1122,11 @@ const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.last
  * differ between the default branch's commit and the head (null when git could not say). A lock file inside a dependency
  * folder is someone else's and is left out.
  */
-async function lockedFolders($: EngineInterface, dir: string, commit: string): Promise<{ folders: { rel: string; locks: string[] }[]; changed: string[] | null }> {
+async function lockedFolders($: EngineInterface, dir: string, commit: string, unconfirmed?: () => void): Promise<{ folders: { rel: string; locks: string[] }[]; changed: string[] | null }> {
   const everywhere = LOCK_FILES.map(name => `:(glob)**/${name}`)
   const paths = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('"') && !line.split('/').some(part => DEPENDENCY_FOLDERS.includes(part)))
-  const listed = await quiet($, ['git', '-C', dir, 'ls-files', '--', ...everywhere], undefined, 30000, true)
-  const differing = await quiet($, ['git', '-C', dir, 'diff', '--name-only', commit, 'HEAD', '--', ...everywhere], undefined, 30000, true)
+  const listed = await quiet($, ['git', '-C', dir, 'ls-files', '--', ...everywhere], undefined, 30000, true, unconfirmed)
+  const differing = await quiet($, ['git', '-C', dir, 'diff', '--name-only', commit, 'HEAD', '--', ...everywhere], undefined, 30000, true, unconfirmed)
   const byFolder = new Map<string, string[]>([['', []]])
   for (const path of listed.exitCode === 0 ? paths(listed.stdout) : []) byFolder.set(folderOf(path), [...(byFolder.get(folderOf(path)) ?? []), path])
   const folders = [...byFolder].map(([rel, locks]) => ({ rel, locks })).sort((a, b) => a.rel.split('/').length - b.rel.split('/').length || (a.rel < b.rel ? -1 : 1)).slice(0, MAX_LOCKED_FOLDERS)
@@ -1079,18 +1142,27 @@ async function lockedFolders($: EngineInterface, dir: string, commit: string): P
  */
 async function runBaseline(
   $: EngineInterface,
-  { dir, cache, baseline, work, box }: { dir: string; cache: string; baseline: ProofStep; work: ProofWork; box: (line: string, cwd: string, dirs: string[], wanted?: string) => string[] },
+  { dir, cache, baseline, work, box, stop }: { dir: string; cache: string; baseline: ProofStep; work: ProofWork; box: (line: string, cwd: string, dirs: string[], wanted?: string) => string[]; stop?: StopObservation },
 ): Promise<{ ran: Ran | null; reason: string | null; notes: string[] }> {
-  const tree = `${cache}/baseline/${(work.repository?.full_name ?? 'repository').replace(/[^A-Za-z0-9._-]+/g, '__')}`
+  const repository = (work.repository?.full_name ?? 'repository').replace(/[^A-Za-z0-9._-]+/g, '__')
+  const tree = `${cache}/baseline/${repository}${stop ? `-${work.proof}` : ''}`
   const commit = baseline.commit ?? ''
   const notes: string[] = []
   const stopped = (reason: string, ran: Ran | null = null) => ({ ran, reason, notes: [...notes, `  ${baseline.name}: ${clause(reason)}, so the failure was not compared with the default branch.`] })
-  await quiet($, ['git', '-C', dir, 'worktree', 'remove', '--force', tree])
-  await quiet($, ['rm', '-rf', tree])
-  const added = await quiet($, ['git', '-C', dir, 'worktree', 'add', '--detach', '--force', tree, commit], undefined, 120000)
-  if (added.exitCode !== 0) return stopped(`${baseline.ref ?? 'the default branch'} at ${commit.slice(0, 7)} could not be checked out beside the story folder`)
+  const run = (argv: string[], timeoutMs?: number) => quiet($, argv, undefined, timeoutMs, false, stop?.unconfirmed)
+  const remove = ['git', '-C', dir, 'worktree', 'remove', '--force', tree]
+  await run(remove)
+  if ((await run(['rm', '-rf', tree])).exitCode !== 0) stop?.unconfirmed()
+  if (stop?.requested()) return { ran: null, reason: null, notes }
+  const added = await run(['git', '-C', dir, 'worktree', 'add', '--detach', '--force', tree, commit], 120000)
+  if (added.exitCode !== 0) {
+    stop?.unconfirmed()
+    return stopped(`${baseline.ref ?? 'the default branch'} at ${commit.slice(0, 7)} could not be checked out beside the story folder`)
+  }
   try {
-    const { folders, changed } = await lockedFolders($, dir, commit)
+    if (stop?.requested()) return { ran: null, reason: null, notes }
+    const { folders, changed } = await lockedFolders($, dir, commit, stop?.unconfirmed)
+    if (stop?.requested()) return { ran: null, reason: null, notes }
     if (changed === null) return stopped('git could not compare the lock files of the default branch with the head\'s')
     const differing = (rel: string, names: string[] = LOCK_FILES) => changed.filter(path => folderOf(path) === rel && names.includes(path.slice(path.lastIndexOf('/') + 1)))
     const install = work.recipe?.install ?? ''
@@ -1099,6 +1171,7 @@ async function runBaseline(
     const isInstalled = changed.length > 0 && install !== ''
     if (isInstalled) {
       const installed = await runBoxed($, box(install, tree, [tree, cache], 'full'), tree, 600)
+      if (!Number.isSafeInteger(installed.exitCode)) stop?.unconfirmed()
       if (installed.exitCode !== 0) return stopped(`the default branch's dependencies could not be installed (${install} exited ${installed.exitCode ?? '?'})`)
     }
     const linked: string[] = []
@@ -1107,16 +1180,17 @@ async function runBaseline(
       const under = rel ? `${rel}/` : ''
       let found = 0
       for (const folder of DEPENDENCY_FOLDERS) {
-        if ((await quiet($, ['test', '-e', `${dir}/${under}${folder}`])).exitCode !== 0) continue
+        if (stop?.requested()) return { ran: null, reason: null, notes }
+        if ((await run(['test', '-e', `${dir}/${under}${folder}`])).exitCode !== 0) continue
         found += 1
         // node_modules is filled from the lock file beside it, so only that lock file decides for it; any other folder
         // is left to the install line as soon as a lock file beside it differs, as it always was.
         const pinned = folder === 'node_modules' ? differing(rel, NODE_LOCK_FILES) : differing(rel)
-        const isThere = async () => (await quiet($, ['test', '-e', `${tree}/${under}${folder}`])).exitCode === 0
+        const isThere = async () => (await run(['test', '-e', `${tree}/${under}${folder}`])).exitCode === 0
         if (!pinned.length) {
           // The same dependencies, linked: nothing is installed again. After an install, only what it left out.
           if (isInstalled && await isThere()) continue
-          if ((await quiet($, ['ln', '-s', `${dir}/${under}${folder}`, `${tree}/${under}${folder}`])).exitCode === 0) linked.push(`${under}${folder}`)
+          if ((await run(['ln', '-s', `${dir}/${under}${folder}`, `${tree}/${under}${folder}`])).exitCode === 0) linked.push(`${under}${folder}`)
         } else if (folder === 'node_modules' && !(isInstalled && await isThere())) {
           // Other packages than the story folder has, and nothing installed them here: the check is not run without them.
           unmet.push(...pinned)
@@ -1130,11 +1204,13 @@ async function runBaseline(
       return stopped(`the default branch pins different dependencies in ${where} and ${install ? 'the recipe\'s install line did not install them there' : 'the recipe has no install line'}`)
     }
     if (linked.length) notes.push(`  ${baseline.name}: the default branch ran with the story folder's dependencies (${linked.join(', ')}).`)
+    if (stop?.requested()) return { ran: null, reason: null, notes }
     const ran = await runBoxed($, box(baseline.line, tree, [tree, cache]), tree, baseline.timeout_seconds)
+    if (!Number.isSafeInteger(ran.exitCode)) stop?.unconfirmed()
     const unended = unfinished(baseline.name, 'on the default branch', ran, baseline.timeout_seconds)
     return unended ? stopped(unended, ran) : { ran, reason: null, notes }
   } finally {
-    await quiet($, ['git', '-C', dir, 'worktree', 'remove', '--force', tree])
-    await quiet($, ['rm', '-rf', tree])
+    if ((await run(remove)).exitCode !== 0) stop?.unconfirmed()
+    if ((await run(['rm', '-rf', tree])).exitCode !== 0) stop?.unconfirmed()
   }
 }

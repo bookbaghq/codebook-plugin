@@ -41,6 +41,7 @@ import { orderReport, type WorkOrderReport } from './work-order-report'
 import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
 import { hintOf, runProof, waitingProofs } from './proof'
+import type { ProofStopControl } from './proof'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
@@ -115,7 +116,43 @@ const HELP = [
   '/factory stop — stop following the story',
   '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no story first, no question before a push), or through it again',
   '/factory prove [<proof>] — run a waiting proof run here: the repository\'s checks, run and reported by the plugin itself',
+  '/factory prove start|stop|status <proof> — run in the background, finish the current check and stop the group, or read the result',
 ].join('\n')
+
+type OperatorProof = {
+  id: number
+  stop: ProofStopControl
+  result?: string
+}
+const operatorProofs = new WeakMap<EngineInterface, OperatorProof>()
+const operatorProofSessions = new Map<string, OperatorProof>()
+
+async function operatorProofCommand($: EngineInterface, action: string, id: number, hosts: unknown): Promise<{ text: string }> {
+  const session = await $.session.id()
+  const running = session ? operatorProofSessions.get(session) : operatorProofs.get($)
+  if (action !== 'start') {
+    if (running?.id !== id) return { text: `This session has no background proof group #${id}.` }
+    if (running.result !== undefined) return { text: running.result }
+    if (running.stop.requested) return { text: `Proof group #${id} is waiting for the current command and cleanup to finish.` }
+    if (action === 'status') return { text: `Proof group #${id} is running.` }
+    if (!running.stop.available) return { text: `Proof group #${id} has no active stop grant. It can continue with ordinary reporting and expiry.` }
+    running.stop.requested = true
+    return { text: `Stopping proof group #${id} after the current command and cleanup finish.` }
+  }
+  if (running && running.result === undefined) return { text: `Proof group #${running.id} is already running in this session.` }
+  const entry: OperatorProof = { id, stop: { available: false, requested: false } }
+  if (session) operatorProofSessions.set(session, entry)
+  else operatorProofs.set($, entry)
+  const run = async () => {
+    const done = await runProof($, { proof: id, known: await read($, checkouts), hosts, operatorStop: entry.stop })
+    entry.result = done.text
+    await $.ui.status(done.stopResult ?? `Read the result with /factory prove status ${id}.`)
+  }
+  void run().catch(() => {
+    entry.result ??= `The plugin lost the result for proof group #${id}. Check CodeBook for recorded checks. Unfinished checks can expire normally.`
+  })
+  return { text: `Starting proof group #${id}. Use /factory prove stop ${id} to stop after the current check or /factory prove status ${id} for the result.` }
+}
 
 async function statusText($: EngineInterface): Promise<{ text: string; context?: string[] }> {
   const known = await read($, checkouts)
@@ -745,6 +782,12 @@ export const register: Register = (on, options) => {
     if (lower === 'help') return { text: HELP }
 
     if (lower === 'prove') {
+      const action = rest[0]?.toLowerCase()
+      if (action === 'start' || action === 'stop' || action === 'status') {
+        const id = Number(rest[1]?.replace(/^#/, ''))
+        if (rest.length !== 2 || !Number.isSafeInteger(id) || id < 1) return { text: `Use /factory prove ${action} <proof number>.` }
+        return operatorProofCommand($, action, id, proofHosts)
+      }
       const wanted = rest[0] ? Number(rest[0].replace(/^#/, '')) : null
       if (wanted !== null && !Number.isSafeInteger(wanted)) return { text: 'Usage: /factory prove [<proof number>]' }
       if (wanted === null) {
