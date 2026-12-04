@@ -309,7 +309,7 @@ const $={
    if(argv.includes('node')&&argv.includes('test/unit.mjs')&&observations[phase].output)return ok(observations[phase].output)
    throw Error('fixture received unexpected process request')
  }},
- mcp:{connect:async()=>({isConnected:true,server:'fixture'}),call:async(_server,tool,args)=>{
+ mcp:{connect:async()=>({isConnected:true,server:'plugin:codebook:codebook'}),call:async(_server,tool,args)=>{
    if(tool!=='claim_proof') throw Error('unexpected fixture operation')
    let value
    if(args.peek) value=await exchange({op:'peek'})
