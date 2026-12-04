@@ -1101,7 +1101,7 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
     requestedStop = stop.requested()
     if (operatorStop) operatorStop.available = false
     if (stopEgress) refusedHosts = await stopEgress()
-    await $.ui.status(undefined).catch(() => {})
+    try { await $.ui.status(undefined) } catch { /* A lost status line does not change what ran. */ }
   }
   const stopResult = requestedStop && stopToken
     ? confirmed

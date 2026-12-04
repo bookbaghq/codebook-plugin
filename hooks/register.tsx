@@ -124,12 +124,12 @@ type OperatorProof = {
   stop: ProofStopControl
   result?: string
 }
-const operatorProofs = new WeakMap<EngineInterface, OperatorProof>()
 const operatorProofSessions = new Map<string, OperatorProof>()
 
 async function operatorProofCommand($: EngineInterface, action: string, id: number, hosts: unknown): Promise<{ text: string }> {
   const session = await $.session.id()
-  const running = session ? operatorProofSessions.get(session) : operatorProofs.get($)
+  if (!session) return { text: 'Background proof controls require an active Claude Code session.' }
+  const running = operatorProofSessions.get(session)
   if (action !== 'start') {
     if (running?.id !== id) return { text: `This session has no background proof group #${id}.` }
     if (running.result !== undefined) return { text: running.result }
@@ -141,8 +141,7 @@ async function operatorProofCommand($: EngineInterface, action: string, id: numb
   }
   if (running && running.result === undefined) return { text: `Proof group #${running.id} is already running in this session.` }
   const entry: OperatorProof = { id, stop: { available: false, requested: false } }
-  if (session) operatorProofSessions.set(session, entry)
-  else operatorProofs.set($, entry)
+  operatorProofSessions.set(session, entry)
   const run = async () => {
     const done = await runProof($, { proof: id, known: await read($, checkouts), hosts, operatorStop: entry.stop })
     entry.result = done.text
