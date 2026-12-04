@@ -10,6 +10,24 @@ from native_usage import completion_fence, turn_usage
 
 
 class NativeUsage(unittest.TestCase):
+    def test_shared_thread_keeps_pending_receipts_for_each_turn(self):
+        manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
+        with tempfile.TemporaryDirectory() as directory:
+            manager = manager_type(Path(directory), {}, None)
+            manager.queue_usage({"thread": "shared", "run": 41, "native_fence": 1}, {"id": "first"})
+            manager.queue_usage({"thread": "shared", "run": 42, "native_fence": 2}, {"id": "second"})
+            pending = manager.state["usage_pending"]
+            self.assertEqual(set(pending), {"shared:first", "shared:second"})
+            receipts = []
+            for entry, total in zip(pending.values(), (10, 20)):
+                entry["unavailable"] = True
+                receipts.append({**entry, "delivered": True, "usage": {"total_tokens": total}})
+            for receipt in (receipts[0], receipts[0], receipts[1]):
+                manager.usage_results.put(receipt)
+                manager.report_usage()
+            self.assertEqual(manager.state["local_tokens_used"], 30)
+            self.assertEqual(pending, {})
+
     def test_upgrade_preserves_receipts_fences_and_uncertain_operations(self):
         manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
         with tempfile.TemporaryDirectory() as directory:
