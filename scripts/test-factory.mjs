@@ -47,11 +47,14 @@ try {
   process.exitCode = result.status !== 0 ? result.status ?? 1 : (result.error || report.error || report.failed ? 1 : 0)
   let tap = report.tap
   if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
-    // The SDK mocks exercise orchestration. These fixtures forward process calls to the real OS sandbox: one with the
-    // packages rebuilt from the npm cache, one with the checkout's own installed node_modules. Each names what it saw.
+    // The focused proof suite exercises the native dependency sandboxes. The full host suite also runs real Chromium.
     const observed = []
-    for (const [file, expected] of [['locked-proof-native.mjs', 2], ['delegated-installed-native.mjs', 5]]) {
-      const native = spawnSync(process.execPath, [join(root, 'test/support', file)], {
+    for (const [file, expected] of [
+      ['test/support/locked-proof-native.mjs', 2],
+      ['test/support/delegated-installed-native.mjs', 5],
+      ...(asked.length === 0 ? [['scripts/test-story-browser.mjs', 1]] : []),
+    ]) {
+      const native = spawnSync(process.execPath, [join(root, file)], {
         cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
       })
       process.stderr.write(native.stderr || '')
@@ -60,7 +63,7 @@ try {
       if (native.error || native.status !== 0 || seen.length !== expected) {
         process.stderr.write(native.stdout || '')
         if (native.error) console.error(native.error.message)
-        console.error(`test/support/${file}: ${seen.length} of ${expected} native observations`)
+        console.error(`${file}: ${seen.length} of ${expected} native observations`)
         process.exitCode = native.status || 1
       }
     }
