@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findPlaywrightChromium } from './installed-chromium.mjs';
+import { findPlaywrightChromium } from './signed-billing.mjs';
 import { chromiumLaunchArgs } from './story-browser.mjs';
 
 const profile = '/temporary fixture/profile';

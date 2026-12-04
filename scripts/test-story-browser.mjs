@@ -45,6 +45,7 @@ const repo = 'https://git.example.test/sample/static-docs',
     name = 'sample/static-docs';
 const token = randomBytes(32).toString('hex');
 const receipt = [];
+let changeClaim = (work) => work;
 let claimed = false,
     outsideRequests = 0;
 const outside = createServer((_req, res) => {
@@ -132,7 +133,7 @@ try {
                     assert.equal(args.proof, 11);
                     assert.equal(claimed, false);
                     claimed = true;
-                    data = {
+                    data = changeClaim({
                         proof: 11,
                         proof_scope: 'story_browser_v1',
                         expected_commit: commit,
@@ -140,7 +141,7 @@ try {
                         steps: [{ run: 11, name: 'story_browser', story_browser: plan }],
                         token,
                         report_url
-                    };
+                    });
                 }
                 return { structuredContent: data, content: [] };
             }
@@ -178,10 +179,23 @@ try {
         assert.ok(result.isRun, result.text);
         return receipt.at(-1);
     };
-    const denied = await runProof(engine, {proof: 11, known: [{repository: name, checkoutPath: dir}], authorized: async () => false});
+    const selection = { proof: 11, known: [{ repository: name, checkoutPath: dir }] };
+    const denied = await runProof(engine, { ...selection, authorized: async () => false });
     assert.equal(denied.isRun, false);
     assert.equal(claimed, false);
     assert.equal(receipt.length, 0);
+    for (const altered of [
+        (work) => ({ ...work, expected_commit: '1'.repeat(40) }),
+        (work) => ({ ...work, repository: { ...work.repository, full_name: 'sample/other' } }),
+        (work) => ({ ...work, steps: [{ ...work.steps[0], run: 12 }] }),
+        (work) => ({ ...work, steps: [{ ...work.steps[0], line: 'unexpected command' }] })
+    ]) {
+        changeClaim = altered;
+        assert.equal((await runProof(engine, selection)).isRun, false);
+        assert.equal(receipt.length, 0);
+        claimed = false; // Discard the mismatched synthetic claim.
+    }
+    changeClaim = (work) => work;
     const pass = await run();
     assert.ok(!pass.unavailable, 'Static preview unavailable: ' + pass.unavailable);
     assert.equal(pass.commit, commit);

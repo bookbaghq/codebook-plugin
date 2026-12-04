@@ -18,7 +18,7 @@ import http from 'node:http';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installedChromium } from './installed-chromium.mjs';
+import { installedChromium } from './signed-billing.mjs';
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const cleanEnv = {
     PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',

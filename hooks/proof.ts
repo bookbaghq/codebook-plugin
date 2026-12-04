@@ -918,28 +918,36 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
 
   if (target.story_browser_version !== undefined || target.commands.includes('story_browser')) {
     if (target.story_browser_version !== 1 || target.commands.length !== 1 || target.commands[0] !== 'story_browser' ||
-        target.witness_executor !== undefined || delegated || !FULL_COMMIT.test(target.commit ?? ''))
-      return {isRun:false,text:'This story browser proof requires its exact commit and supported browser operation.'}
-    if (authorized && !await authorized()) return {isRun:false,text:'The recovery route changed before the proof claim.'}
-    const claimed = await call<ProofWork>($,'claim_proof',{proof:target.proof,story_browser_version:1})
-    if (!claimed.ok) return {isRun:false,text:claimed.message}
-    const work=claimed.data, step=work.steps?.[0]
-    if (work.proof!==target.proof || work.proof_scope!=='story_browser_v1' || !work.token || !work.report_url || work.steps?.length!==1 ||
-        step?.name!=='story_browser' || step.run!==target.proof || !step.story_browser || !work.repository?.url || work.repository.full_name!==target.repository ||
-        !target.commit || work.expected_commit!==target.commit) return {isRun:false,text:'The native static browser request is no longer available.'}
-    const job={dir,repository:work.repository.url,commit:target.commit,plan:step.story_browser}
-    let capture:Record<string,unknown>={unavailable:'capture_failed'}
+        target.witness_executor !== undefined || delegated || !FULL_COMMIT.test(target.commit ?? '')) {
+      return { isRun: false, text: 'This story browser proof requires its exact commit and supported browser operation.' }
+    }
+    if (authorized && !await authorized()) return { isRun: false, text: 'The recovery route changed before the proof claim.' }
+    const claimed = await call<ProofWork>($, 'claim_proof', { proof: target.proof, story_browser_version: 1 })
+    if (!claimed.ok) return { isRun: false, text: claimed.message }
+    const work = claimed.data
+    const step = work.steps?.[0]
+    if (work.proof !== target.proof || work.proof_scope !== 'story_browser_v1' || !work.token || !work.report_url ||
+        work.steps?.length !== 1 || step?.name !== 'story_browser' || step.run !== target.proof || !step.story_browser ||
+        step.native_witness !== undefined || step.delegated_focused || step.line !== undefined ||
+        !work.repository?.url || work.repository.full_name !== target.repository || !target.commit || work.expected_commit !== target.commit) {
+      return { isRun: false, text: 'The native static browser request is no longer available.' }
+    }
+    const job = { dir, repository: work.repository.url, commit: target.commit, plan: step.story_browser }
+    let capture: Record<string, unknown> = { unavailable: 'capture_failed' }
     try {
-      const stream=$.process.spawn({argv:['/usr/bin/env','-i','PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin','node',`${$.plugin.root}/scripts/story-browser.mjs`,JSON.stringify(job)]})
-      let output=''
+      const stream = $.process.spawn({
+        argv: ['/usr/bin/env', '-i', 'PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin', 'node',
+          `${$.plugin.root}/scripts/story-browser.mjs`, JSON.stringify(job)],
+      })
+      let output = ''
       for await (const chunk of stream) {
-        if (chunk.stream==='stdout') output+=chunk.text
-        if (output.length>400000) throw Error('Oversized browser evidence')
+        if (chunk.stream === 'stdout') output += chunk.text
+        if (output.length > 400000) throw Error('Oversized browser evidence')
       }
-      capture=JSON.parse(output)
-    } catch { /* Only the bounded prerequisite is sent; no app-provided diagnostic or private credential leaves the hook. */ }
-    const result=await report($,work,{...capture,run:step.run})
-    return {isRun:true,text:result.ok ? `Static browser proof ${target.proof}: ${result.status}.` : `CodeBook could not record the browser check: ${result.message}`}
+      capture = JSON.parse(output)
+    } catch { /* Only bounded evidence from the helper may leave the hook. */ }
+    const result = await report($, work, { ...capture, run: step.run })
+    return { isRun: true, text: result.ok ? `Static browser proof ${target.proof}: ${result.status}.` : `CodeBook could not record the browser check: ${result.message}` }
   }
 
   if (target.witness_executor !== undefined) {
