@@ -51,7 +51,11 @@ def box(read, write, argv):
     bwrap=next((p for p in ['/usr/bin/bwrap','/bin/bwrap'] if Path(p).is_file()),None)
     if not bwrap: raise ValueError('no bubblewrap')
     bindings=[item for p in system_paths for item in ('--ro-bind-try',p,p)]
-    return [bwrap,'--unshare-all','--die-with-parent','--new-session',*bindings,'--dev','/dev','--proc','/proc','--tmpfs','/tmp',
+    # Witness children use redirected files, with no terminal or devpts mount.
+    devices=[item for name in ['null','zero','random','urandom'] for item in ('--dev-bind','/dev/'+name,'/dev/'+name)]
+    return [bwrap,'--unshare-all','--die-with-parent','--new-session',*bindings,'--tmpfs','/dev',*devices,
+            '--symlink','/proc/self/fd','/dev/fd','--symlink','fd/0','/dev/stdin','--symlink','fd/1','/dev/stdout','--symlink','fd/2','/dev/stderr',
+            '--proc','/proc','--tmpfs','/tmp',
             *[i for p in read for i in ('--ro-bind',p,p)],'--bind',write,write,*argv]
 
 def safe_file(root, relative, maximum):

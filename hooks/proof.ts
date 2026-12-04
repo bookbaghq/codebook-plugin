@@ -556,7 +556,11 @@ function delegatedBox(sandbox: Sandbox, dir: string, scratch: string, args: stri
   const inner = ['/usr/bin/env', '-i', 'PATH=' + path, 'HOME=' + scratch, 'TMPDIR=' + scratch,
     'CI=1', 'GIT_TERMINAL_PROMPT=0', ...args]
   if (sandbox.kind === 'bubblewrap') return [sandbox.bin, '--unshare-all', '--die-with-parent', '--new-session',
-    ...RUNTIME_PATHS.flatMap(path => ['--ro-bind-try', path, path]), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
+    ...RUNTIME_PATHS.flatMap(path => ['--ro-bind-try', path, path]),
+    // Delegated commands use pipes. A private /dev without terminals also works inside rootless containers.
+    '--tmpfs', '/dev', ...['null', 'zero', 'random', 'urandom'].flatMap(name => ['--dev-bind', '/dev/' + name, '/dev/' + name]),
+    '--symlink', '/proc/self/fd', '/dev/fd', '--symlink', 'fd/0', '/dev/stdin', '--symlink', 'fd/1', '/dev/stdout', '--symlink', 'fd/2', '/dev/stderr',
+    '--proc', '/proc', '--tmpfs', '/tmp',
     '--ro-bind', dir, dir, ...metadata.flatMap(path => ['--ro-bind-try', path, path]),
     ...deps.reads.flatMap(path => ['--ro-bind', path, path]),
     ...deps.hides.flatMap(([path, kind]) => kind === 'dir' ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]),
