@@ -65,8 +65,8 @@ export const RULES = {
   },
   SETTINGS_TOGGLE: 'Let the manager change this factory\'s settings. It still asks you before each change.',
   SETTINGS_ON: 'This factory lets you change its settings, and you still ask first. Say in the chat which setting you would change and what that does, and change it only after the person\'s yes.',
-  SETTINGS_OFF: 'This factory does not let you change its settings. Tell the person where the setting is, and change nothing.',
-  SETTINGS_RULE: 'A factory\'s settings are changed only where the factory lets you, by its own switch, and only after the person\'s yes each time. Where it does not, tell the person where the setting is, and change nothing.',
+  SETTINGS_OFF: 'Manager settings proposals are off for this factory. When a change is needed, call its settings tool to ask the person in this chat whether to enable proposals. Ask separately before applying the requested change.',
+  SETTINGS_RULE: 'A factory\'s settings are changed only where the factory lets you, by its own switch, and after the person\'s yes, or under the exact saved routine-proof authority returned by the preview. When proposals are off, use the settings tool to ask for permission in chat. Once enabled, ask separately before applying the requested change.',
   BACKLOG_LOOK: 'After each finished story, look at the Backlog too. Start the stories that are ready, as the factory\'s setting for new stories allows, and tell the person which ones are parked and on what.',
   NO_RECIPE: 'When a check or a proof cannot run because the repository has no recipe, do not stop there. Read the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by hand is the last resort.',
 }
@@ -203,6 +203,9 @@ test('the factory\'s settings change only where its switch lets the manager, aft
   }
   // The server's principle no longer forbids changing a setting outright: neither does the skill.
   for (const old of ['change a setting', 'Controls; you never do']) assert.ok(!skill.includes(old), `The manager skill still says: ${old}`)
+  for (const current of ['review_evalbook_permission { factory, story }', 'separate `settings_approval`',
+    'Present that question in the same chat and wait for its own answer.']) assert.ok(skill.includes(current), current)
+  assert.ok(!skill.includes('In `off` mode the owner changes settings on the website.'))
   carries(readme, 'The README', RULES.SETTINGS_TOGGLE)
   assert.ok(readme.includes('`change_factory_setting`'))
 })

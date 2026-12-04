@@ -68,9 +68,9 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     cards_at_once }`. Or several agents sharing it, `set_parallel { factory, station, agents: ["Maya", "Priya"] }`
     (after `install_agent` if the second is not installed), which is worth it when they should differ in skill or model;
     more runs of the same agent go just as fast. Each is an offer: carry on meanwhile, and change it on the person's
-    yes. A station's limit and its agents are factory settings: change them only where
-    `manager_brief.settings.manager_may_change` is true, and otherwise tell the person they are in the station's own
-    settings (click the station on the board). A computer running many test suites
+    yes. A station's limit and its agents are factory settings. For a requested change, follow the in-chat
+    permission and confirmation procedure in [operating policy](operating-policy.md). On older servers, follow
+    `manager_brief.settings.manager_may_change` and the documented legacy rule. A computer running many test suites
     at once slows down, and tests that share a port or database can fail each other: if that happens, offer a lower number.
   - **Two cards touching the same files.** Workers say what they expect to change (`declare_work`), and CodeBook compares
     it with open pull requests. `manager_brief.working_on`, `story_status.working_on` and a `run.overlap` event say which

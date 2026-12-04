@@ -691,11 +691,71 @@ def signed_out_hold():
         assert "thread/start" not in calls and "turn/start" not in calls
 
 
+def settings_question_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    scope = dict(SCOPE)
+    config = dict(scope, stories=["#372"], manage_ready=False)
+    receipt = dict(status="pending", can_answer=True, question_id="q42", question="Allow this project to run signed checks?")
+    primary = dict(story="primary", reference="#371")
+    grouped = dict(story="owned", reference="#372")
+    request = dict(factory={"factory": scope["factory"]}, workflow={"workflow": "otherWorkflow"}, story=primary,
+                   affected_stories=[primary, grouped], on_you=True, delivery="chat", evalbook_consent=receipt)
+    calls = []
+
+    class ReadHost:
+        attention = []
+
+        def tool(self, name, **args):
+            calls.append(name)
+            if name == "needs_you":
+                assert args == {"factory": scope["factory"]}
+                if self.attention is None:
+                    raise api["Hold"]("temporarily unavailable")
+                return {"for_person": self.attention}
+            if name == "story_status":
+                assert args == dict(scope, story="owned", limit=1)
+                return {**{k: {k: v} for k, v in scope.items()}, "story": {"story": "owned"}}
+            raise AssertionError(f"unexpected unattended action {name}")
+
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        host = ReadHost()
+        manager = api["Manager"](folder, config, host)
+        hidden = [dict(request, on_you=False), dict(request, factory={"factory": "otherFactory"}),
+                          dict(request, delivery="board_only"), dict(request, evalbook_consent=dict(receipt, status="declined")),
+                          dict(request, evalbook_consent=dict(receipt, can_answer=False)), dict(request, affected_stories=[primary])]
+        for index, item in enumerate(hidden):
+            item["evalbook_consent"] = dict(item["evalbook_consent"], question_id=f"hidden{index}")
+        host.attention = hidden + [request, request]
+        manager.observe_settings_questions()
+        assert calls == ["needs_you", "story_status"]
+        assert manager.state["settings_questions"] == {"q42": {"story": "owned", "question": receipt["question"],
+            "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": "owned"}}}}
+        assert manager.state["interaction_required"] is True
+        manager.observe_settings_questions()
+        assert calls == ["needs_you", "story_status"]
+        manager.record("pending")
+        manager = api["Manager"](folder, config, host)
+        host.attention = None
+        manager.observe_settings_questions()
+        assert manager.state["interaction_required"] is True and "q42" in manager.state["settings_questions"]
+        manager.observe_settings_questions({"for_person": []})
+        assert manager.state["settings_questions"] == {} and manager.state["interaction_required"] is False
+        manager.config = dict(scope, stories=[], manage_ready=True)
+        manager.observe_settings_questions({"for_person": [dict(request, affected_stories=[primary])]})
+        assert not manager.state["settings_questions"]
+        manager.observe_settings_questions({"for_person": [request]})
+        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
+        manager.observe_settings_questions({"for_person": [dict(request, workflow={"workflow": scope["workflow"]})]})
+        assert manager.state["settings_questions"]["q42"]["story"] == "primary"
+
+
 def runner_proof_prompt():
     api = runpy.run_path(str(SCRIPT))
     item = dict(key="story:1", story="story", run=1, station="Development", agent="Alex")
     text = api["prompt"](dict(SCOPE), item)
     assert "request_proof" in text and 'executor "runner"' in text
+    assert "pending evalbook_consent" in text and "saved EvalBook placement" in text
     assert "you never report a verified result yourself" in text and "proof_result" in text
 
 
@@ -730,4 +790,6 @@ if __name__ == "__main__":
         print("ok 10 - codex manager holds as signed out and never starts a turn without a chatgpt account")
         runner_proof_prompt()
         print("ok 11 - codex run requests runner proof for a delegated check")
-        print("1..11")
+        settings_question_handoff()
+        print("ok 12 - detached manager hands scoped settings questions to chat using read-only receipts")
+        print("1..12")

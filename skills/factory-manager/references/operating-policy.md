@@ -51,10 +51,13 @@ is, and offer the change in one sentence. Make it when the person says yes or as
 factory's settings, only where the factory lets you (below). `pause_factory`, `report_outcome` and
 `work_outside_factory` are the person's own switches: only on their words.
 
-**The factory’s settings.** Read `manager_brief.settings.decision_mode` for the factory. In `off` mode the owner changes settings on the website. In `ask` mode obtain the person's decision for the exact change when it is still missing. In `delegated` mode consult the live decision for the specific action. A manager-owned proof preview permits only its scoped change. A person-owned preview still needs the person's actual approval. See [Proof settings](factory-tools.md#operator-decisions) for the saved revision, decision identity and audit receipt. The owner controls delegation itself. When an action has no delegated contract, follow its existing approval rule.
+**The factory’s settings.** A factory's settings are changed only where the factory lets you, by its own switch, and after the person's yes, or under the exact saved routine-proof authority returned by the preview. When proposals are off, use the settings tool to ask for permission in chat. Once enabled, ask separately before applying the requested change.
 
-**Legacy server without an action decision.** Follow its documented switch and rule. A factory's settings are changed only where the factory lets you, by its own switch, and
-only after the person's yes each time. Where it does not, tell the person where the setting is, and change nothing.
+Read `manager_brief.settings.decision_mode` and the rule for this factory. When the server advertises `request_permission`, its rule is “Manager settings proposals are off for this factory. When a change is needed, call its settings tool to ask the person in this chat whether to enable proposals. Ask separately before applying the requested change.” Use the original requested tool and its exact scope and values. An immediate Yes returns the original change as a separate `settings_approval`. Present that question in the same chat and wait for its own answer. A request to enable manager permissions by itself has no second question. When a proposal is `submitted_for_review`, report its receipt and follow the factory's independent review policy.
+
+In `ask` mode present the returned question, including the factory or project, setting, current and proposed values when provided, and effect. Let the person answer using CodeBook's card or the host's confirmation prompt. A decline ends that request. Refresh a stale proposal before asking again. In `delegated` mode a manager-owned proof preview permits only its scoped change. See [Proof settings](factory-tools.md#operator-decisions-for-milestones-proof-settings-and-completion) for the saved revision and receipt.
+
+**Legacy server without in-chat permission requests.** Follow its advertised switch and rule.
 The switch is under Factory settings › Controls, off until a person turns it on, and the person reads it as: "Let the
 manager change this factory's settings. It still asks you before each change."
 
