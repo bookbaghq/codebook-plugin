@@ -29,14 +29,21 @@
     "proof_container_engine": {
       "type": "string",
       "title": "Local proof container engine",
-      "description": "Enter docker to run approved loopback-only command proofs in a local Linux container on macOS. Set the installed image below. Leave both fields empty for native execution.",
+      "description": "Enter docker for Docker Desktop or podman for a running rootless Podman machine on this Mac. Select an installed image for approved loopback-only command proofs. Leave all container fields empty for native execution.",
       "default": "",
       "required": false
     },
     "proof_container_image": {
       "type": "string",
       "title": "Installed local proof image",
-      "description": "Enter the installed Linux image by immutable digest, such as registry.example.com/team/chromium@sha256:<64 lowercase hex digits>. The plugin uses the image already on this Mac.",
+      "description": "Enter the installed Linux image by immutable digest, such as registry.example.com/team/chromium@sha256:<64 lowercase hex digits>. Podman also accepts an installed image ID of the form sha256:<64 lowercase hex digits>.",
+      "default": "",
+      "required": false
+    },
+    "proof_container_machine": {
+      "type": "string",
+      "title": "Local Podman machine name",
+      "description": "For Podman, enter the name of a running rootless machine on this Mac, or leave empty to use podman-machine-default. For Docker Desktop, leave this field empty.",
       "default": "",
       "required": false
     }

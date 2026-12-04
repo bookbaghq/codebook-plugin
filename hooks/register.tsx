@@ -552,9 +552,10 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
 export const register: Register = (on, options) => {
   const engine = String(options?.proof_container_engine ?? '')
   const image = String(options?.proof_container_image ?? '')
+  const machine = String(options?.proof_container_machine ?? '')
   const proofOptions: ProofOptions = {
     hosts: options?.proof_hosts ?? null,
-    localContainer: engine || image ? { engine, image } : undefined,
+    localContainer: engine || image || machine ? { engine, image, machine } : undefined,
   }
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { boxedArgv, bubblewrapArgs, cleanEnvironment, reachOf, seatbeltProfile, slugOf, summaryOf } from '../hooks/proof'
+import { boxedArgv, bubblewrapArgs, cleanEnvironment, reachOf, runProof, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const HEAD = 'a'.repeat(40)
@@ -9,6 +9,7 @@ const DIR = '/Users/me/code/payments'
 const TOKEN = 'tok_' + 'x'.repeat(40)
 const REPORT = 'https://app.codebook.work/kanban/api/proof/report'
 const localContainerOptions = { proof_container_engine: 'docker', proof_container_image: 'acme/proof@sha256:' + 'c'.repeat(64) }
+const podmanOptions = { proof_container_engine: 'podman', proof_container_image: 'sha256:' + 'd'.repeat(64), proof_container_machine: 'codebook-verification' }
 
 type World = {
   /** What each recipe line exits with and prints, by the folder it ran in ("head" or "baseline"). */
@@ -502,7 +503,7 @@ test('on Linux the line runs under bubblewrap, with the credential folders hidde
   expect(w.reports[0]?.body.sandbox).toBe('bubblewrap')
 })
 
-test('a saved full-network command on macOS keeps its native route with a local image selected', { options: localContainerOptions }, async ($, on) => {
+test('a saved full-network command on macOS keeps its native route with a Podman machine selected', { options: podmanOptions }, async ($, on) => {
   const w = world(on, {
     commit: HEAD, claimedHead: HEAD, recipe: { network: 'full' },
     results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } },
@@ -515,11 +516,13 @@ test('a saved full-network command on macOS keeps its native route with a local 
 })
 
 const invalidContainerOptions = [
-  { name: 'a missing image', options: { ...localContainerOptions, proof_container_image: '' } },
-  { name: 'a missing engine', options: { ...localContainerOptions, proof_container_engine: '' } },
-  { name: 'a mutable image tag', options: { ...localContainerOptions, proof_container_image: 'acme/proof:latest' } },
+  { name: 'a missing image', options: { ...localContainerOptions, proof_container_image: '' }, error: /image|digest/i },
+  { name: 'a missing engine', options: { ...localContainerOptions, proof_container_engine: '' }, error: /engine|select/i },
+  { name: 'a mutable image tag', options: { ...localContainerOptions, proof_container_image: 'acme/proof:latest' }, error: /image|digest/i },
+  { name: 'a machine without an engine or image', options: { proof_container_machine: 'codebook-verification' }, error: /engine|select/i },
+  { name: 'a Podman machine name with Docker', options: { ...localContainerOptions, proof_container_machine: podmanOptions.proof_container_machine }, error: /machine/i },
 ]
-for (const { name, options } of invalidContainerOptions) {
+for (const { name, options, error } of invalidContainerOptions) {
   test(name + ' fails before an eligible command starts', { options }, async ($, on) => {
     const w = world(on, { commit: HEAD, claimedHead: HEAD, results: {} })
     await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
@@ -529,11 +532,16 @@ for (const { name, options } of invalidContainerOptions) {
     expect(body.run).toBe(71)
     expect(body.exit_code).toBe(null)
     expect(body.output ?? '').toBe('')
-    expect(String(body.error)).toMatch(/image|digest|engine/i)
+    expect(String(body.error)).toMatch(error)
     expect(w.processes.some(argv => argv.at(-1)?.includes('npm test'))).toBe(false)
     expect(w.spawned.length).toBe(0)
   })
 }
+
+test('a command that started and lost its evidence is reported as incomplete', () => {
+  const ran = { started: true, isTimedOut: false, error: 'Could not read the exit status.' }
+  expect(unfinished('test', 'at the head', ran, 60)).toBe('test did not complete at the head (Could not read the exit status)')
+})
 
 test('/factory prove runs what waits, and says so when nothing does', async ($, on) => {
   on('command.register', () => ({ value: { command: 'factory' } }))
@@ -750,6 +758,27 @@ const fixedSelection = {fixture:'locked-dependencies',version:1,producer:'codebo
 const fixedStep = {run:70,name:'test',timeout_seconds:120,baseline:false,native_witness:fixedSelection}
 const fixedWorld = ():World=>({commit:HEAD,recipe:{install:'',network:'loopback'},steps:[fixedStep],results:{},
   witness:{output:JSON.stringify({verified_offline_dependency:'passed',parked_dependency_proof:'passed'})}})
+
+test('Run the existing native proof tests and routing regression tests.', async ($, on) => {
+  const steps: unknown[] = [{ run: 71, name: 'test', line: 'npm test', timeout_seconds: 90, baseline: false }]
+  const state: World = { commit: HEAD, claimedHead: HEAD, steps, results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } } }
+  const w = world(on, state)
+  await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+  expect(boxedLine(w)?.[0]).toBe('/usr/bin/sandbox-exec')
+  expect(w.reports.map(one => [one.body.sandbox, one.body.commit, one.body.output])).toEqual([['seatbelt', HEAD, 'ok 1 - native\n']])
+
+  const witness = fixedWorld()
+  state.witness = witness.witness
+  state.recipe = witness.recipe
+  steps[0] = fixedStep
+  const result = await runProof($, { proof: 70, localContainer: { engine: 'docker', image: localContainerOptions.proof_container_image } })
+  expect(result.isRun).toBe(true)
+  expect(w.mcp.at(-1)?.args).toEqual({ proof: 70, native_witness: { version: 1, platform: 'darwin', sandbox: 'seatbelt' } })
+  expect(w.processes.filter(argv => argv[0] === '/usr/bin/python3' && argv.at(-1) !== 'probe').length).toBe(1)
+  expect(w.reports[1]?.body.native_witness).toEqual({ selection: fixedSelection, cases: [
+    { id: 'verified_offline_dependency', status: 'passed' }, { id: 'parked_dependency_proof', status: 'passed' },
+  ] })
+})
 
 test('typed witness dispatch keeps the real report token outside the fixture process', { options: localContainerOptions }, async ($, on)=>{
   const testbed = world(on, fixedWorld())

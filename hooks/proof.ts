@@ -89,15 +89,17 @@ const clause = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/[.\s]
 /** The one sentence CodeBook is sent when a failure was not compared with the default branch. */
 export const notComparedSentence = (reason: string) => `${NOT_COMPARED}${clause(reason)}.`
 /**
- * Why a check that did not end leaves nothing to compare: it ran into its time limit, or the engine could not start it
- * (the first sentence of what the engine said). Null when it ended, whatever it exited with.
+ * Returns the reason a check has no complete result, or null for a command that ended with a recorded exit.
  */
 export function unfinished(name: string, where: string, ran: { isTimedOut: boolean; error: string | null; started?: boolean }, timeoutSeconds: number): string | null {
   if (ran.isTimedOut) {
     const limit = ran.started ? timeoutSeconds : Math.min(MAX_COMMAND_MS / 1000, Math.max(10, timeoutSeconds))
     return `${name} timed out ${where} after ${limit} seconds`
   }
-  if (ran.error !== null) return `${name} could not be started ${where} (${clause(clause(ran.error).split(/[.!?] /)[0] ?? '')})`
+  if (ran.error !== null) {
+    const status = ran.started === true ? 'did not complete' : 'could not be started'
+    return `${name} ${status} ${where} (${clause(clause(ran.error).split(/[.!?] /)[0] ?? '')})`
+  }
   return null
 }
 
@@ -850,12 +852,18 @@ export function summaryOf(repository: string, sandbox: Pick<Sandbox, 'kind'> | {
   return [title, ...lines, ...(network ? [network] : []), ...notes].join('\n')
 }
 
+function displayContainerOption(value: string, limit: number): string {
+  const label = value.slice(0, limit).replace(/[^A-Za-z0-9_.:@/-]/g, '?')
+  if (value.length > limit) return label + '…'
+  return label || '(unset)'
+}
+
 /**
  * Take one proof and run it. `proof` names it; without it the oldest one waiting is taken. `known` are the checkouts
  * CodeBook last told this session; `hosts` the person's own list of allowed hosts (the `proof_hosts` option). → the
  * summary, or why nothing ran.
  */
-export async function runProof($: EngineInterface, { proof = null, known = [], hosts = null, hint = null, expected, authorized, operatorStop, localContainer }: { localContainer?: {engine:string; image:string}; proof?: number | null; expected?: { repository: string; commit: string }; authorized?: () => Promise<boolean>; known?: CodebookCheckout[]; hosts?: unknown; hint?: ProofHint | null; operatorStop?: ProofStopControl }): Promise<{ isRun: boolean; text: string; stopResult?: string }> {
+export async function runProof($: EngineInterface, { proof = null, known = [], hosts = null, hint = null, expected, authorized, operatorStop, localContainer }: { localContainer?: {engine:string; image:string; machine?:string}; proof?: number | null; expected?: { repository: string; commit: string }; authorized?: () => Promise<boolean>; known?: CodebookCheckout[]; hosts?: unknown; hint?: ProofHint | null; operatorStop?: ProofStopControl }): Promise<{ isRun: boolean; text: string; stopResult?: string }> {
   const peeked = await waitingProofs($)
   if (!peeked.ok) return { isRun: false, text: peeked.message }
   const target = proof === null ? (peeked.waiting.find(one=>!one.dependency_wait) ?? peeked.waiting[0]) : peeked.waiting.find(one => one.proof === proof)
@@ -1014,7 +1022,7 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
   const outcomes: StepOutcome[] = []
   const notes: string[] = [...placed.notes]
   const reach = reachOf(work.recipe, hosts)
-  const selected = localContainer && (localContainer.engine || localContainer.image)
+  const selected = localContainer && (localContainer.engine || localContainer.image || localContainer.machine)
   const ordinary = (work.proof_scope === 'repository_recipe' || work.proof_scope === 'focused' || work.proof_scope === undefined)
     && target.case_report_version === undefined && !work.steps.some(step => step.case_report)
   const container = selected && ordinary && work.recipe?.network === 'loopback' && reach.network === 'loopback'
@@ -1031,7 +1039,10 @@ export async function runProof($: EngineInterface, { proof = null, known = [], h
       return {started:false, exitCode:null, output:'', isTruncated:false, isTimedOut:false, ms:0,
         error:'Check did not start. The saved command, timeout, repository or exact commit does not match the requested proof.'}
     }
-    await $.ui.status(`Checking local container setup for ${step.name} at ${revision}…`)
+    const engine = displayContainerOption(container.engine, 32)
+    const machine = container.machine || (container.engine === 'podman' ? 'podman-machine-default' : '')
+    const runtime = machine ? `${engine} (machine ${displayContainerOption(machine, 128)})` : engine
+    await $.ui.status(`Checking ${runtime} with image ${displayContainerOption(container.image, 328)} for ${step.name} at ${revision}…`)
     const ran = await runLocalContainer($, {...container, directory:dir, commit:revision, checkoutCommit:pinned,
       line:step.line, timeoutSeconds:step.timeout_seconds,
       onStart: async () => { await $.ui.status(`Running ${step.name} in local Linux container at ${revision}…`) }})
