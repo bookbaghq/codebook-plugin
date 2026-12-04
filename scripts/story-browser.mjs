@@ -5,7 +5,6 @@ import {
     existsSync,
     readFileSync,
     realpathSync,
-    readdirSync,
     mkdtempSync,
     mkdirSync,
     writeFileSync,
@@ -19,6 +18,7 @@ import http from 'node:http';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installedChromium } from './installed-chromium.mjs';
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const cleanEnv = {
     PATH: '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',
@@ -109,32 +109,6 @@ function devtools(proc) {
             });
         }
     };
-}
-
-// Prefer the user-installed Playwright distribution. Its headless shell also works on macOS
-// hosts where launching desktop Chrome would require a Local Network permission prompt.
-function installedChromium() {
-    const cache = path.join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache', 'ms-playwright');
-    const cached = existsSync(cache)
-        ? readdirSync(cache)
-              .filter((entry) => /^chromium_headless_shell-\d+$/.test(entry))
-              .sort((a, b) => Number(b.split('-').pop()) - Number(a.split('-').pop()))
-              .flatMap((entry) =>
-                  [
-                      'chrome-headless-shell-mac-arm64/chrome-headless-shell',
-                      'chrome-headless-shell-mac-x64/chrome-headless-shell',
-                      'chrome-headless-shell-linux64/chrome-headless-shell',
-                      'chrome-linux/headless_shell'
-                  ].map((name) => path.join(cache, entry, name))
-              )
-        : [];
-    return [
-        ...cached,
-        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-        '/usr/bin/chromium',
-        '/usr/bin/chromium-browser',
-        '/usr/bin/google-chrome'
-    ].find(existsSync);
 }
 
 const unavailable = (code) => {
