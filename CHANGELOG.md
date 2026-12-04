@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+- The interactive manager presents CodeBook’s settings questions in chat, including a separate first-use grant. The Codex supervisor records pending EvalBook permission questions for followed stories without starting a model turn.
+
 ## 0.37.0 (29 November 2026)
 
 - The manager skill and the worker agent carry the server's three proof-reuse sentences: reuse a verified proof at the pull request's head, after a failure ask again with `retry_of` so only what failed runs, and leave the whole suite to the milestone check (codebook-app #300).

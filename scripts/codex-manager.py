@@ -401,6 +401,10 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         return [], "Waiting for the selected factory execution connection."
     if not allowed and not config["manage_ready"]:
         return [], "Observing only; assign a story or opt into manager-ready drawer work."
+    if access is not None:
+        settings = brief.get("settings") or {}
+        access["settings_attention"] = bool(settings.get("request_permission") or
+                                            "set_workspace_flow" in (settings.get("change_with") or {}))
     snapshot = host.tool("factory_operations", factory=scope["factory"])["snapshot"]
     control = snapshot["control"]
     if control["paused"] or control.get("autonomy") == "observe":
@@ -515,9 +519,11 @@ def prompt(scope, item):
             "Only a confirmed personal wait goes to that person. "
             'Keep an exact wait with delivery: "board_only" on the factory board. Continue independent work. '
             'For delivery: "chat" or an absent/unknown delivery, preserve the confirmed personal approval or question. '
+            "If request_proof returns pending evalbook_consent, report the story and exact question for the interactive "
+            "manager. Leave settings confirmations to the person in chat. "
             "Respect the approved scope, proof and human gates. "
-            "For a delegated check, request proof through the registered runner once your work is committed and published: request_proof "
-            "with story, repository, commands, run, fence and executor \"runner\"; then read proof_result. A request or a pending "
+            "For a delegated check, use request_proof once your work is committed and published: "
+            "with story, repository, commands, run and fence. Use the saved EvalBook placement, or executor \"runner\" for a native runner. Then read proof_result. A request or a pending "
             "ID is not a completed proof, and you never report a verified result yourself. "
             "Project knowledge is CodeBook's: start from the frozen brief and make no knowledge call when it answers. "
             "For one missing fact, read one authorized reference by its handle with retrieve_run_knowledge in pages of "
@@ -593,6 +599,8 @@ class Manager:
                 parts = key.split(":")
                 if entry.get("confirmation") == "confirmed" and len(parts) == 3 and re.fullmatch(r"wo[1-9]\d*", parts[1]):
                     self.state["milestone_orders"].setdefault(parts[1], milestone_routes.journal())
+        self.state.setdefault("settings_questions", {})
+        self.next_settings_read = 0
         self.holds = run_holds(self.state)
         # Preserve trial receipts and uncertain operations from older installations.
         # They apply to the original worker only. A gross total never gates own-plan dispatch.
@@ -603,7 +611,7 @@ class Manager:
                 for meter in turns.values():
                     if meter.get("pending") and meter.get("wake"):
                         self.holds.setdefault(meter["wake"].partition(":expiry:")[0], time.time_ns())
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+        self.refresh_interaction()
         self.next_hold_read = 0
         self.next_milestone_read = 0
         self.last_held_story = ""
@@ -618,6 +626,54 @@ class Manager:
         self.usage_thread = None
         self.usage_results = queue.Queue()
         self.capability_holds = self.state.setdefault("development_holds", {})
+
+    def refresh_interaction(self):
+        self.state["interaction_required"] = bool(self.holds or self.state["settings_questions"] or
+                                                  any(o["questions"] for o in self.state["milestone_orders"].values()))
+
+    def observe_settings_questions(self, needs=None):
+        """Hand current, chat-delivered questions to the interactive manager without answering them."""
+        now = time.monotonic()
+        if needs is None and now < self.next_settings_read:
+            return
+        self.next_settings_read = now + RECONCILE
+        scope = {k: self.config[k] for k in ("factory", "workflow")}
+        if needs is None:
+            try:
+                needs = self.host.tool("needs_you", factory=scope["factory"])
+            except (Hold, OSError):
+                return
+        if not isinstance(needs, dict) or not isinstance(needs.get("for_person"), list):
+            return
+        owned = set(self.config["stories"]) | set(self.state["adopted"])
+        questions, statuses = {}, {}
+        for item in needs["for_person"]:
+            consent = item.get("evalbook_consent")
+            if not isinstance(consent, dict) or consent.get("status") != "pending" or consent.get("can_answer") is not True:
+                continue
+            if ((item.get("factory") or {}).get("factory") != scope["factory"] or item.get("on_you") is not True
+                    or item.get("delivery") != "chat"
+                    or not isinstance(consent.get("question_id"), str) or not consent["question_id"]
+                    or not isinstance(consent.get("question"), str) or not consent["question"]):
+                continue
+            first = item.get("story") or {}
+            same_workflow = (item.get("workflow") or {}).get("workflow") == scope["workflow"]
+            for member in item.get("affected_stories") or [first]:
+                story = member.get("story")
+                if not isinstance(story, str) or not STORY.fullmatch(story):
+                    continue
+                followed = story in owned or member.get("reference") in owned
+                primary = story == first.get("story")
+                if not followed and not self.config["manage_ready"]:
+                    continue
+                in_workflow = same_workflow if primary else scoped_story_status(self.host, scope, story, statuses)
+                if not in_workflow:
+                    continue
+                questions[consent["question_id"]] = {"story": story, "question": consent["question"],
+                    "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": story}}}
+                break
+        self.state["settings_questions"] = questions
+        self.refresh_interaction()
 
     def record(self, reason):
         self.state["reason"] = reason
@@ -887,7 +943,7 @@ class Manager:
             for key, held in by_story[story]:
                 if operator_hold_ended(status, held):
                     del self.holds[key]
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+        self.refresh_interaction()
 
     def confirm(self, item, entry):
         """Caller holds the control fence; record intent before the single allowed MCP mutation."""
@@ -926,6 +982,7 @@ class Manager:
         needs = self.host.tool("needs_you", factory=factory)
         if not all(isinstance(needs.get(k), list) for k in ("for_person", "for_manager")):
             raise Hold("Milestone attention is unavailable.")
+        self.observe_settings_questions(needs)
         return view, milestone_routes.decisions(view, needs, factory, order)
 
     def observe_milestone(self):
@@ -973,7 +1030,7 @@ class Manager:
                 record["state"] = outcome
         ledger["prerequisites"] = {key: route["reason"] for key, (route, _) in actions.items() if route["action"] == "hold"}
         ledger["questions"] = {key: question for key, question in ledger["questions"].items() if key in actions}
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in orders.values()))
+        self.refresh_interaction()
         if (view.get("work_order") or {}).get("status") in ("done", "cancelled") and not (ledger["retries"] or targets):
             del orders[order]
             return None
@@ -1031,7 +1088,7 @@ class Manager:
                             record.update(state="confirmed", actor="manager", check=reply["check"]["id"])
         except (Hold, OSError):
             ledger["read_pending"] = True
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+        self.refresh_interaction()
         return candidates
 
     def development_ready(self, item, base):
@@ -1286,6 +1343,8 @@ class Manager:
         self.last_scan = time.monotonic()
         access = {}
         ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, access=access, connect=self.connect_harness)
+        if access.get("settings_attention"):
+            self.observe_settings_questions()
         recovery = self.act_on_milestone(snapshot, access.get("may_work", False))
         selected = {item["key"] for item in recovery}
         ready = recovery + [item for item in ready if item["key"] not in selected]
@@ -1314,7 +1373,7 @@ class Manager:
                     continue
                 del self.holds[held_run]
                 entry.update(attempts=0, next=0)
-                self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+                self.refresh_interaction()
             if entry["attempts"] >= MAX_ATTEMPTS:
                 reason = "Wake retry limit reached for " + item["key"] + "; inspect the dedicated thread."
                 continue

@@ -10,6 +10,10 @@ When an owned story or pull request finishes, tell the person which one and what
 Use the delivery value on the current `story_status.waiting`, `story_status.question` or matching `needs_you` item. `board_only` keeps that optional capability request on the factory board under **Factory settings → Controls → Agent approval requests in chat → Keep these requests on the board**. Continue other eligible work. When the person asks about the board, report its current state. `chat`, absent and unknown values preserve the usual approval flow.
 
 
+When a chat-delivered `needs_you` item has a pending `evalbook_consent` addressed to this person, open `review_evalbook_permission { factory, story }` in the interactive chat. CodeBook presents the linked project and the permission for the person to accept or decline. Stories sharing that question need one answer. Check the returned proof requests before retrying.
+
+For a requested settings change, use the procedure in [operating policy](references/operating-policy.md). CodeBook's confirmation card or host question collects the person's decision in chat. Leave unattended settings questions pending and continue other eligible work.
+
 Manage the workflow through the `codebook` connector. Delegate station work to `codebook:factory-worker`; do not do its code, tests or review yourself. Start with this file, the current manager brief and the task. Read a linked reference only when its condition applies, not all references at startup. If a required reference cannot be read, report that gap before its action; never invent a protocol.
 
 ## When this applies
