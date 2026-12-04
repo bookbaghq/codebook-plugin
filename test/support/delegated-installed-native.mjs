@@ -88,7 +88,8 @@ console.log('PASS ignored folders are not in the source')
     `import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const checkout = ${JSON.stringify(repo)}
-const refused = (path) => assert.throws(() => fs.readFileSync(path), { code: 'EPERM' }, path)
+const denied = process.platform === 'darwin' ? ['EPERM'] : ['ENOENT', 'EACCES', 'EPERM']
+const refused = (path) => assert.throws(() => fs.readFileSync(path), error => denied.includes(error.code), path)
 // The command runs in a copy of the commit: what Git ignores was never copied there.
 assert.notEqual(fs.realpathSync(process.cwd()), checkout)
 assert.equal(fs.existsSync('log'), false)
@@ -97,8 +98,9 @@ assert.equal(fs.existsSync('local.sqlite3'), false)
 refused(checkout + '/log/app.log')
 refused(checkout + '/local.sqlite3')
 refused(checkout + '/test/unit.mjs')
-assert.throws(() => fs.readdirSync(checkout), { code: 'EPERM' })
-assert.throws(() => fs.readdirSync(checkout + '/log'), { code: 'EPERM' })
+if (process.platform === 'linux') assert.deepEqual(fs.readdirSync(checkout), ['node_modules'])
+else assert.throws(() => fs.readdirSync(checkout), { code: 'EPERM' })
+assert.throws(() => fs.readdirSync(checkout + '/log'), error => denied.includes(error.code))
 assert.match(fs.readFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'utf8'), /42/)
 // Something in node_modules that is no package of the lockfile is not a dependency either.
 refused(checkout + '/node_modules/.cache/build.txt')
@@ -114,16 +116,21 @@ import http from 'node:http'
 import net from 'node:net'
 const checkout = ${JSON.stringify(repo)}
 const homes = ${JSON.stringify([temp, realHome])}
+const denied = process.platform === 'darwin' ? ['EPERM'] : ['ENOENT', 'EACCES', 'EPERM']
 for (const home of homes) {
   assert.notEqual(process.env.HOME, home)
-  assert.throws(() => fs.readdirSync(home), { code: 'EPERM' }, home)
+  if (process.platform === 'darwin') assert.throws(() => fs.readdirSync(home), { code: 'EPERM' }, home)
 }
-assert.throws(() => fs.readFileSync(homes[0] + '/home-note.txt'), { code: 'EPERM' })
-assert.throws(() => fs.readFileSync(homes[0] + '/.ssh/id_fixture'), { code: 'EPERM' })
+const refused = path => assert.throws(() => fs.readFileSync(path), error => denied.includes(error.code), path)
+refused(homes[0] + '/home-note.txt')
+refused(homes[0] + '/.ssh/id_fixture')
+if (process.platform === 'linux') refused('/proc/1/root' + homes[0] + '/home-note.txt')
 assert.equal(fs.existsSync('.git'), false)
-assert.throws(() => fs.readFileSync(checkout + '/.git/HEAD'), { code: 'EPERM' })
+refused(checkout + '/.git/HEAD')
 assert.throws(() => fs.writeFileSync('package-lock.json', 'changed'))
-assert.throws(() => fs.writeFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'changed'), { code: 'EPERM' })
+assert.throws(() => fs.writeFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'changed'), error =>
+  (process.platform === 'darwin' ? ['EPERM'] : ['EROFS', 'EACCES', 'EPERM']).includes(error.code))
+assert.match(fs.readFileSync(checkout + '/node_modules/unit-dep/index.cjs', 'utf8'), /42/)
 // A host that is not this computer: the sandbox refuses the connection itself, so nothing is sent and nothing waits.
 const outside = await new Promise((resolve) => {
   const socket = net.connect({ host: '192.0.2.1', port: 80 })
@@ -131,7 +138,7 @@ const outside = await new Promise((resolve) => {
   socket.once('connect', () => { clearTimeout(timer); socket.destroy(); resolve('connected') })
   socket.once('error', (error) => { clearTimeout(timer); resolve(error.code) })
 })
-assert.equal(outside, 'EPERM')
+assert.ok((process.platform === 'darwin' ? ['EPERM'] : ['ENETUNREACH', 'EPERM', 'EACCES']).includes(outside), outside)
 // This computer itself stays reachable: a test may start a server and call it.
 const server = http.createServer((_request, response) => response.end('loopback'))
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -186,7 +193,7 @@ console.log('PASS box hides home and outside hosts')
       }
     },
     mcp: {
-      connect: async () => ({ isConnected: true, server: 'fixture' }),
+      connect: async () => ({ isConnected: true, server: 'plugin:codebook:codebook' }),
       call: async (_server, name, args) => {
         assert.equal(name, 'claim_proof')
         calls.push(args)

@@ -109,7 +109,7 @@ function session($: Raises, on: On, name: string, answer: (args: Record<string, 
   on('store.keys', () => ({ value: [...store.keys()] }))
   on('store.set', (_, e) => { store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', (_, e) => { store.delete(e.key); return { value: undefined } })
-  on('mcp.connect', () => ({ value: { isConnected: true, server: 'codebook' } }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
   on('fs.read', (_, e) => {
     // Kept as the test spelled it, whichever computer runs the test.
     const path = at(String((e as { path?: unknown }).path))

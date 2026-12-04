@@ -1,6 +1,6 @@
 // Installed fixture code. No repository file supplies an operation, path, expected value, or host command.
 export const lockedWitnessFixture = String.raw`
-import base64, hashlib, io, json, os, re, resource, secrets, selectors, stat, subprocess, sys, tarfile, tempfile, time
+import base64, functools, hashlib, io, json, os, re, resource, secrets, selectors, stat, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 
 checkout = Path(sys.argv[1]).resolve(strict=True)
@@ -38,6 +38,14 @@ def run(argv, cwd, limit=500000):
         if code or len(data)>limit: raise RuntimeError('fixed child did not complete')
         return data
 
+@functools.lru_cache(maxsize=1)
+def proc_args(bwrap):
+    probe=subprocess.run([bwrap,'--unshare-all','--ro-bind','/','/','--proc','/proc','/bin/true'],env=env,
+                         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+    if probe.returncode: return []
+    return ['--proc','/proc','--symlink','/proc/self/fd','/dev/fd','--symlink','fd/0','/dev/stdin',
+            '--symlink','fd/1','/dev/stdout','--symlink','fd/2','/dev/stderr']
+
 def box(read, write, argv):
     read=[str(p) for p in read]; write=str(write)
     if platform == 'darwin':
@@ -51,7 +59,10 @@ def box(read, write, argv):
     bwrap=next((p for p in ['/usr/bin/bwrap','/bin/bwrap'] if Path(p).is_file()),None)
     if not bwrap: raise ValueError('no bubblewrap')
     bindings=[item for p in system_paths for item in ('--ro-bind-try',p,p)]
-    return [bwrap,'--unshare-all','--die-with-parent','--new-session',*bindings,'--dev','/dev','--proc','/proc','--tmpfs','/tmp',
+    # Witness children use redirected files, with no terminal or devpts mount.
+    devices=[item for name in ['null','zero','random','urandom'] for item in ('--dev-bind','/dev/'+name,'/dev/'+name)]
+    return [bwrap,'--unshare-all','--die-with-parent','--new-session',*bindings,'--tmpfs','/dev',*devices,
+            *proc_args(bwrap),'--tmpfs','/tmp',
             *[i for p in read for i in ('--ro-bind',p,p)],'--bind',write,write,*argv]
 
 def safe_file(root, relative, maximum):
@@ -127,7 +138,7 @@ def verify(base, driver):
     candidate=base/'candidate'; candidate.mkdir()
     names=['proof','connector','egress','lockedDependencies']
     available=git('ls-tree','--name-only',selected+':hooks').decode().splitlines()
-    names += [name for name in ['native-locked-witness','locked-witness-fixture'] if name+'.ts' in available]
+    names += [name for name in ['native-locked-witness','locked-witness-fixture','browser-proof','local-container','podman-bwrap'] if name+'.ts' in available]
     for name in names:
         blob=git('cat-file','blob',selected+':hooks/'+name+'.ts')
         (candidate/(name+'.ts')).write_bytes(blob)
@@ -298,7 +309,7 @@ const $={
    if(argv.includes('node')&&argv.includes('test/unit.mjs')&&observations[phase].output)return ok(observations[phase].output)
    throw Error('fixture received unexpected process request')
  }},
- mcp:{connect:async()=>({isConnected:true,server:'fixture'}),call:async(_server,tool,args)=>{
+ mcp:{connect:async()=>({isConnected:true,server:'plugin:codebook:codebook'}),call:async(_server,tool,args)=>{
    if(tool!=='claim_proof') throw Error('unexpected fixture operation')
    let value
    if(args.peek) value=await exchange({op:'peek'})

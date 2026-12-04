@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { run } from 'node:test'
 import { nativeResultsToTap } from './native-test-output.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -63,9 +64,23 @@ try {
         process.exitCode = native.status || 1
       }
     }
+    // Keep the real-image observation marked SKIP unless the macOS operator provided its local configuration.
+    const cases = observed.map(name => ({ name, status: 'ok', skip: false }))
+    const containerFile = join(root, 'test/local-container.mjs')
+    for await (const { type, data } of run({ files: [containerFile] })) {
+      if (type === 'test:diagnostic' || type === 'test:stderr') console.error(data.message || data.text)
+      if (type !== 'test:pass' && type !== 'test:fail') continue
+      const failed = type === 'test:fail'
+      if (failed) {
+        console.error(data.details.error)
+        process.exitCode = 1
+      }
+      cases.push({ name: data.name, status: failed ? 'not ok' : 'ok', skip: data.skip })
+    }
     tap = tap.replace(/1\.\.(\d+)\n$/, (_, total) => {
       const count = Number(total)
-      const extra = observed.map((name, index) => 'ok ' + (count + index + 1) + ' - ' + name)
+      const extra = cases.map((one, index) =>
+        one.status + ' ' + (count + index + 1) + ' - ' + one.name + (one.skip ? ' # SKIP ' + one.skip : ''))
       return [...extra, '1..' + (count + extra.length), ''].join('\n')
     })
   }

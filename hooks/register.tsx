@@ -41,6 +41,8 @@ import { orderReport, type WorkOrderReport } from './work-order-report'
 import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
 import { hintOf, runProof, waitingProofs } from './proof'
+import { evalbookHandoff } from './evalbook'
+import type { ProofStopControl } from './proof'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
@@ -67,7 +69,9 @@ const QUIET_POLL_MS = 30000
 let lastPoll = 0
 let isPolling = false
 
-async function tick($: EngineInterface, proofHosts: unknown): Promise<void> {
+type ProofOptions = Pick<Parameters<typeof runProof>[1], 'hosts' | 'localContainer'>
+
+async function tick($: EngineInterface, proofOptions: ProofOptions): Promise<void> {
   await flushAsk($)
   if (isPolling) return
   const a = await read($, active)
@@ -87,7 +91,7 @@ async function tick($: EngineInterface, proofHosts: unknown): Promise<void> {
     const monitored = new Set(others.map(one => one.story))
     if (a) monitored.add(a.story)
     const observation = await pollContinuation($, monitored, async (target, authorized) =>
-      runProof($, {proof: target.proof, expected:target, authorized, known: await read($, checkouts), hosts: proofHosts}))
+      runProof($, {proof: target.proof, expected:target, authorized, known: await read($, checkouts), ...proofOptions}))
     if (observation) await setLink($, observation)
   } finally {
     isPolling = false
@@ -115,7 +119,42 @@ const HELP = [
   '/factory stop — stop following the story',
   '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no story first, no question before a push), or through it again',
   '/factory prove [<proof>] — run a waiting proof run here: the repository\'s checks, run and reported by the plugin itself',
+  '/factory prove start|stop|status <proof> — run in the background, finish the current check and stop the group, or read the result',
 ].join('\n')
+
+type OperatorProof = {
+  id: number
+  stop: ProofStopControl
+  result?: string
+}
+const operatorProofSessions = new Map<string, OperatorProof>()
+
+async function operatorProofCommand($: EngineInterface, action: string, id: number, proofOptions: ProofOptions): Promise<{ text: string }> {
+  const session = await $.session.id()
+  if (!session) return { text: 'Background proof controls require an active Claude Code session.' }
+  const running = operatorProofSessions.get(session)
+  if (action !== 'start') {
+    if (running?.id !== id) return { text: `This session has no background proof group #${id}.` }
+    if (running.result !== undefined) return { text: running.result }
+    if (running.stop.requested) return { text: `Proof group #${id} is waiting for the current command and cleanup to finish.` }
+    if (action === 'status') return { text: `Proof group #${id} is running.` }
+    if (!running.stop.available) return { text: `Proof group #${id} has no active stop grant. It can continue with ordinary reporting and expiry.` }
+    running.stop.requested = true
+    return { text: `Stopping proof group #${id} after the current command and cleanup finish.` }
+  }
+  if (running && running.result === undefined) return { text: `Proof group #${running.id} is already running in this session.` }
+  const entry: OperatorProof = { id, stop: { available: false, requested: false } }
+  operatorProofSessions.set(session, entry)
+  const run = async () => {
+    const done = await runProof($, { proof: id, known: await read($, checkouts), ...proofOptions, operatorStop: entry.stop })
+    entry.result = done.text
+    await $.ui.status(done.stopResult ?? `Read the result with /factory prove status ${id}.`)
+  }
+  void run().catch(() => {
+    entry.result ??= `The plugin lost the result for proof group #${id}. Check CodeBook for recorded checks. Unfinished checks can expire normally.`
+  })
+  return { text: `Starting proof group #${id}. Use /factory prove stop ${id} to stop after the current check or /factory prove status ${id} for the result.` }
+}
 
 async function statusText($: EngineInterface): Promise<{ text: string; context?: string[] }> {
   const known = await read($, checkouts)
@@ -512,8 +551,14 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
 }
 
 export const register: Register = (on, options) => {
-  // The person's own list of hosts a proof run may reach beyond this computer (the `proof_hosts` option; egress.ts).
-  const proofHosts = options?.proof_hosts ?? null
+  const engine = String(options?.proof_container_engine ?? '')
+  const image = String(options?.proof_container_image ?? '')
+  const machine = String(options?.proof_container_machine ?? '')
+  const proofOptions: ProofOptions = {
+    hosts: options?.proof_hosts ?? null,
+    localContainer: engine || image || machine ? { engine, image, machine } : undefined,
+  }
+  const localEvalbook = { origin: options?.evalbook_url, active: new Set<string>(), attempted: new Set<string>() }
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
@@ -544,7 +589,7 @@ export const register: Register = (on, options) => {
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
-    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
+    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown; proof?: unknown; executor?: unknown; where?: unknown } | null
     const guidance = proposalGuidance(name, data)
     if (ran.isError) {
       if (name !== 'confirm_stories' || !guidance) return ran
@@ -587,10 +632,16 @@ export const register: Register = (on, options) => {
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
-    // A proof the model asked for is run here and now, by the plugin: the commands, the sandbox and the report are
-    // proof.ts's, and the model reads only what CodeBook recorded. A failure to run it never fails the model's call.
-    if (name === 'request_proof') {
-      const asked = (data as { proof?: unknown } | null)?.proof
+    if (['request_proof', 'proof_result'].includes(name) && data?.executor === 'evalbook') {
+      try {
+        const notice = await evalbookHandoff($, data, await read($, checkouts), localEvalbook)
+        if (notice) return { ...ran, context: [...(ran.context ?? []), notice] }
+      } catch { /* The caller still receives the complete local_actions receipt. */ }
+      return ran
+    }
+    // EvalBook owns its receipts even for placement "here". Older CodeBook receipts identify the executor by "where".
+    if (name === 'request_proof' && (data?.executor ?? data?.where ?? 'here') === 'here') {
+      const asked = data?.proof
       if (typeof asked === 'number') {
         let told: string
         try {
@@ -598,9 +649,12 @@ export const register: Register = (on, options) => {
           // where the proof runs, never the person's own checkout on another branch (P1).
           const repository = (data as { repository?: unknown } | null)?.repository
           const hint = hintOf(await readClaims($), (e as { run?: unknown }).run, e.agentId, typeof repository === 'string' ? repository : null)
-          told = (await runProof($, { proof: asked, known: await read($, checkouts), hosts: proofHosts, hint })).text
+          told = (await runProof($, { proof: asked, known: await read($, checkouts), ...proofOptions, hint })).text
         } catch (error) {
-          told = `The CodeBook plugin could not run proof ${asked} here: ${error instanceof Error ? error.message : String(error)}. It is still waiting; /factory prove tries again.`
+          const detail = error instanceof Error ? error.message : String(error)
+          told = proofOptions.localContainer
+            ? `Receipt unconfirmed for proof ${asked}. Check its status in CodeBook before retrying. ${detail}`
+            : `The CodeBook plugin could not run proof ${asked} here: ${detail}. It is still waiting; /factory prove tries again.`
         }
         return { ...ran, context: [...(ran.context ?? []), told] }
       }
@@ -718,7 +772,7 @@ export const register: Register = (on, options) => {
     $.clock.every(1000, () => {
       // A persisted result can be reported while a pane refresh or a runner recheck is still in flight.
       void flushContinuation($, 'completion')
-      void tick($, proofHosts)
+      void tick($, proofOptions)
     })
     return next(e)
   })
@@ -745,6 +799,12 @@ export const register: Register = (on, options) => {
     if (lower === 'help') return { text: HELP }
 
     if (lower === 'prove') {
+      const action = rest[0]?.toLowerCase()
+      if (action === 'start' || action === 'stop' || action === 'status') {
+        const id = Number(rest[1]?.replace(/^#/, ''))
+        if (rest.length !== 2 || !Number.isSafeInteger(id) || id < 1) return { text: `Use /factory prove ${action} <proof number>.` }
+        return operatorProofCommand($, action, id, proofOptions)
+      }
       const wanted = rest[0] ? Number(rest[0].replace(/^#/, '')) : null
       if (wanted !== null && !Number.isSafeInteger(wanted)) return { text: 'Usage: /factory prove [<proof number>]' }
       if (wanted === null) {
@@ -752,7 +812,7 @@ export const register: Register = (on, options) => {
         if (!peeked.ok) return { text: peeked.message }
         if (peeked.waiting.length === 0) return { text: 'No proof run is waiting for this computer. One is asked for by an agent (request_proof) or with "Try it" under Factory settings → Proof runs.' }
       }
-      const done = await runProof($, { proof: wanted, known: await read($, checkouts), hosts: proofHosts })
+      const done = await runProof($, { proof: wanted, known: await read($, checkouts), ...proofOptions })
       return { text: done.text }
     }
 

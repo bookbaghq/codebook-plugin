@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,9 +58,16 @@ async function fixture(t, secondValue) {
     };
 }
 test('Native signed-in billing comparison observes both rendered fixture products', async (t) => {
+    // The enrolled runner executes only the pinned file in a private directory.
+    const stage = realpathSync(mkdtempSync(join(tmpdir(), 'signed-billing-release-')));
+    t.after(() => rmSync(stage, { recursive: true, force: true }));
+    const driver = join(stage, 'driver.mjs');
+    copyFileSync(new URL('./signed-billing.mjs', import.meta.url), driver);
     for (const value of ['6/10', '5/10']) {
         const input = await fixture(t, value);
-        const result = await captureSignedBilling(input);
+        const result = JSON.parse(execFileSync(process.execPath, [driver, JSON.stringify(input)], {
+            cwd: stage, encoding: 'utf8', timeout: 180000
+        }));
         assert.equal(result.unavailable, undefined, 'Rendered comparison unavailable at ' + (result.stage || 'fixture setup') + ' (' + (result.fault || 'unavailable') + ')');
         const [a, b] = result.observations;
         assert.equal(a.signed_in && b.signed_in, true);

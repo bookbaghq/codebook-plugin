@@ -19,10 +19,38 @@
   ],
   "types": "./types/index.d.ts",
   "userConfig": {
+    "evalbook_url": {
+      "type": "string",
+      "title": "Trusted EvalBook origin",
+      "description": "Origin of the EvalBook service that supplies the verified local proof runner.",
+      "default": "https://evalbook.bookbag.ai",
+      "required": false
+    },
     "proof_hosts": {
       "type": "string",
       "title": "Hosts proof runs may reach",
       "description": "Hosts a proof run's checks may reach beyond this computer, separated by commas: example.com, *.example.com, example.com:8443, private:git.lan. Empty: the computer itself only, unless the repository's recipe asks for the whole network.",
+      "default": "",
+      "required": false
+    },
+    "proof_container_engine": {
+      "type": "string",
+      "title": "Local proof container engine",
+      "description": "Select docker for Docker Desktop, podman for a rootless Podman container, or podman-bwrap for Bubblewrap inside a local rootless Podman machine. Leave all container fields empty for native execution.",
+      "default": "",
+      "required": false
+    },
+    "proof_container_image": {
+      "type": "string",
+      "title": "Installed local proof image",
+      "description": "Enter the installed Linux image by immutable digest, such as registry.example.com/team/chromium@sha256:<64 lowercase hex digits>. Podman also accepts an installed image ID of the form sha256:<64 lowercase hex digits>.",
+      "default": "",
+      "required": false
+    },
+    "proof_container_machine": {
+      "type": "string",
+      "title": "Local Podman machine name",
+      "description": "For Podman, enter the name of a running rootless machine on this Mac, or leave empty to use podman-machine-default. For Docker Desktop, leave this field empty.",
       "default": "",
       "required": false
     }
