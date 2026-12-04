@@ -19,6 +19,13 @@
   ],
   "types": "./types/index.d.ts",
   "userConfig": {
+    "evalbook_url": {
+      "type": "string",
+      "title": "Trusted EvalBook origin",
+      "description": "Origin of the EvalBook service that supplies the verified local proof runner.",
+      "default": "https://evalbook.bookbag.ai",
+      "required": false
+    },
     "proof_hosts": {
       "type": "string",
       "title": "Hosts proof runs may reach",

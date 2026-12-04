@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { programSha256 } from '../hooks/evalbook-program'
 import type { On } from 'claude-code'
 import { boxedArgv, bubblewrapArgs, cleanEnvironment, containerResultForReport, MAX_SENT_OUTPUT, reachOf, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
 
@@ -7,6 +8,8 @@ const HEAD = 'a'.repeat(40)
 const BASE = 'b'.repeat(40)
 const DIR = '/Users/me/code/payments'
 const TOKEN = 'tok_' + 'x'.repeat(40)
+const EV_SITE = 'https://evalbook.bookbag.ai'
+const EV_RUNNER = '/opt/homebrew/lib/node_modules/evalbook-runner/evalbook-runner.mjs'
 const REPORT = 'https://app.codebook.work/kanban/api/proof/report'
 const localContainerOptions = { proof_container_engine: 'docker', proof_container_image: 'acme/proof@sha256:' + 'c'.repeat(64) }
 const podmanOptions = { proof_container_engine: 'podman', proof_container_image: 'sha256:' + 'd'.repeat(64), proof_container_machine: 'codebook-verification' }
@@ -23,6 +26,9 @@ type World = {
   origin?: string
   waiting?: boolean
   waitingCommands?: string[]
+  requestReceipt?: Record<string, unknown>
+  installedEvalbook?: string
+  cachedEvalbook?: string
   steps?: unknown[]
   system?: string
   lockfilesDiffer?: boolean
@@ -66,6 +72,11 @@ function world(on: On, w: World) {
     const argv = [...e.argv]
     processes.push(argv)
     const joined = argv.join(' ')
+    if (argv[0] === '/bin/test' && argv.at(-1)?.endsWith('/bin/node')) return out('', argv.at(-1) === '/opt/homebrew/bin/node' ? 0 : 1) as never
+    if (argv[0] === '/usr/bin/env' && argv.includes('-e') && argv.some(a => a.includes('child.unref()'))) return out('started') as never
+    if (argv[0] === '/usr/bin/env' && argv.includes('-e') && argv.some(a => a.includes('/api/v1/runner/program'))) return out(w.cachedEvalbook ?? '', w.cachedEvalbook ? 0 : 1) as never
+    if (argv[0] === '/usr/bin/env' && argv.includes('-e') && argv.includes(EV_RUNNER)) return out(w.installedEvalbook ?? '') as never
+    if (argv[0] === '/usr/bin/env' && argv.includes(EV_RUNNER)) return out(argv.at(-1) === '--help' ? '--proof PROOF --checkout PATH' : '') as never
     if (w.witness && argv[0] === '/usr/bin/python3') {
       if (argv.at(-1)==='probe') return out(w.witness.hostReady===false ? '' : 'ready') as never
       return out(w.witness.output ?? '') as never
@@ -114,7 +125,7 @@ function world(on: On, w: World) {
       if (rest.startsWith('diff --quiet')) return out('', w.lockfilesDiffer ? 1 : 0) as never
       return out('') as never
     }
-    if (argv[0] === 'git') {
+    if (argv[0] === 'git' || argv[0] === '/usr/bin/git') {
       if (joined.includes('rev-parse --show-toplevel')) return out(`${DIR}\n`) as never
       if (joined.includes('remote get-url origin')) return out(`${w.origin ?? 'git@github.com:acme/payments.git'}\n`) as never
       if (joined.includes('rev-parse HEAD')) return out(`${HEAD}\n`) as never
@@ -148,8 +159,8 @@ function world(on: On, w: World) {
       ? args.peek
         ? { waiting: w.waiting === false ? [] : [{ proof: 70, ...(w.witness&&!w.witness.legacy ? {witness_executor:'locked-dependencies-v1-'+(w.witness.platform??'darwin')} : {}), ...(w.collector ? {case_report_version:1} : {}), ...(w.delegated ? {delegated_focused_version:1} : {}), repository: 'acme/payments', default_branch: 'main', commands: waitingCommands(), commit: w.commit ?? null }] }
         : { proof: 70, token: TOKEN, report_url: REPORT, report_path: '/kanban/api/proof/report', repository: { id: 5, full_name: 'acme/payments', default_branch: 'main' }, proof_scope: w.delegated || (w.witness && !w.witness.legacy) ? 'focused' : 'repository_recipe', expected_commit: w.claimedHead ?? (w.collector || w.delegated || w.witness ? HEAD : null), recipe: { revision: 2, install: 'npm ci', network: 'loopback', ...(w.recipe ?? {}) }, steps }
-      : tool === 'request_proof'
-        ? { proof: 70, where: 'here', repository: 'acme/payments', commands: [{ name: 'test', status: 'queued' }] }
+      : tool === 'request_proof' || tool === 'proof_result'
+        ? w.requestReceipt ?? { proof: 70, where: 'here', repository: 'acme/payments', commands: [{ name: 'test', status: 'queued' }] }
         : tool === 'claim_work'
           ? { run: args.run, where: 'here', lease: { fence: 1 }, brief: w.brief ?? null }
           : tool === 'declare_work'
@@ -344,6 +355,94 @@ test('the model cannot take a proof run: its token is the plugin\'s alone', asyn
   const check = await $.tool.check({ tool: `${OWN}claim_proof`, input: {} } as never)
   expect(check.decision).toBe('deny')
 })
+
+for (const where of ['here', 'cloud']) {
+  test(`EvalBook retains a proof placed ${where} and the caller receives its instructions`, async ($, on) => {
+    const localActions = ['first-proof', 'second-proof'].map(proof_id => ({
+      kind: 'evalbook_local_command', proof_id, project_id: 5, url: 'https://evalbook.example',
+    }))
+    const receipt = {
+      proof: 70, executor: 'evalbook', where,
+      ...(where === 'here' ? { local_actions: localActions } : {}),
+      next: where === 'here' ? 'Run the local actions in order.' : 'Read proof_result for the EvalBook receipt.',
+    }
+    const w = world(on, { results: {}, requestReceipt: receipt })
+    const asked = await $.tool.call({ tool: OWN + 'request_proof', story: '6KjN' } as never)
+    expect(JSON.parse(asked.text ?? '')).toEqual(receipt)
+    expect((asked.result as { structuredContent?: unknown } | undefined)?.structuredContent).toEqual(receipt)
+    expect(asked.context ?? []).toEqual([])
+    expect(w.mcp).toEqual([])
+    expect(w.processes).toEqual([])
+    expect(w.spawned).toEqual([])
+    expect(w.reports).toEqual([])
+  })
+}
+
+function evalbookReceipt(ids: string[], where = 'here', project: string | number = 5) {
+  return {
+    proof: 70, executor: 'evalbook', where, repository: 'acme/payments',
+    local_actions: ids.map(proof_id => ({ kind: 'evalbook_local_command', proof_id, project_id: project, url: EV_SITE, repository: 'acme/payments' })),
+    next: 'Run the local checks in order, then read proof_result.',
+  }
+}
+
+for (const tool of ['request_proof', 'proof_result']) {
+  test(`a local ${tool} starts the installed EvalBook runner with the exact ordered proofs`, async ($, on) => {
+    const ids = ['fp_' + 'a'.repeat(32), 'fp_' + 'b'.repeat(32)]
+    const project = tool === 'proof_result' ? 'project_key' : 5
+    const receipt = evalbookReceipt(ids, 'here', project)
+    const w = world(on, { results: {}, requestReceipt: receipt, installedEvalbook: EV_RUNNER })
+    const asked = await $.tool.call({ tool: OWN + tool, proof: 70 } as never)
+    expect((asked.context ?? []).join(' ')).toContain('Started the EvalBook runner')
+    expect(JSON.parse(asked.text ?? '')).toEqual(receipt)
+    const poll = await $.tool.call({ tool: OWN + 'proof_result', proof: 70 } as never)
+    expect((poll.context ?? []).join(' ')).not.toContain('Started the EvalBook runner')
+    const started = w.processes.filter(argv => argv.some(a => a.includes('child.unref()')))
+    expect(started.length).toBe(1)
+    const argv = started[0]!
+    expect(argv.slice(argv.indexOf(EV_RUNNER))).toEqual([EV_RUNNER, DIR, EV_SITE, ids[0], String(project), ids[1], String(project)])
+    expect(argv[0]).toBe('/usr/bin/env')
+    expect(argv.includes('/opt/homebrew/bin/node')).toBe(true)
+    expect(argv.includes('/bin/sh')).toBe(false)
+    expect(w.mcp).toEqual([])
+    expect(w.reports).toEqual([])
+  })
+}
+
+test('a local proof with no installed runner provisions the pinned program and launches it', async ($, on) => {
+  const id = 'fp_' + 'd'.repeat(32)
+  const cache = '/Users/me/.evalbook-proof-programs/' + programSha256 + '.mjs'
+  const receipt = evalbookReceipt([id])
+  const w = world(on, {results: {}, requestReceipt: receipt, cachedEvalbook: cache})
+  const result = await $.tool.call({tool: OWN + 'request_proof', proof: 70} as never)
+  expect(JSON.parse(result.text ?? '')).toEqual(receipt)
+  expect((result.context ?? []).join(' ')).toContain('Started the EvalBook runner')
+  const acquire = w.processes.find(argv => argv.some(a => a.includes('/api/v1/runner/program')))
+  expect(acquire?.slice(-3)).toEqual([EV_SITE, programSha256, DIR])
+  const launch = w.processes.find(argv => argv.some(a => a.includes('child.unref()')))
+  expect(launch?.slice(-6)).toEqual([programSha256, cache, DIR, EV_SITE, id, '5'])
+  expect(w.mcp).toEqual([])
+  expect(w.reports).toEqual([])
+})
+
+for (const condition of ['absent install', 'linked checkout', 'wrong repository', 'different Git host', 'invalid project', 'cloud', 'untrusted origin', 'different action repository', 'invalid ID']) {
+  test(`the EvalBook handoff preserves instructions for ${condition}`, async ($, on) => {
+    const receipt = evalbookReceipt(['fp_' + 'c'.repeat(32)], condition === 'cloud' ? 'cloud' : 'here')
+    if (condition === 'invalid project') receipt.local_actions[0]!.project_id = '--help'
+    if (condition === 'untrusted origin') receipt.local_actions[0]!.url = 'https://another.example'
+    if (condition === 'different action repository') receipt.local_actions[0]!.repository = 'other/payments'
+    if (condition === 'invalid ID') receipt.local_actions[0]!.proof_id = '--help'
+    const w = world(on, { results: {}, requestReceipt: receipt, origin: condition === 'wrong repository' ? 'git@github.com:other/repo.git' : condition === 'different Git host' ? 'git@example.com:acme/payments.git' : undefined,
+      installedEvalbook: condition === 'linked checkout' ? DIR + '/runner.mjs' : condition === 'absent install' ? undefined : EV_RUNNER })
+    const asked = await $.tool.call({ tool: OWN + 'request_proof', proof: 70 } as never)
+    expect(asked.context ?? []).toEqual([])
+    expect(JSON.parse(asked.text ?? '')).toEqual(receipt)
+    expect(w.processes.some(argv => argv.some(a => a.includes('child.unref()')))).toBe(false)
+    if (['cloud', 'invalid project', 'untrusted origin', 'different action repository', 'invalid ID'].includes(condition)) expect(w.processes).toEqual([])
+    expect(w.mcp).toEqual([])
+    expect(w.reports).toEqual([])
+  })
+}
 
 test('the model asks; the plugin runs the check boxed and reports it itself, and the model reads what CodeBook recorded', async ($, on) => {
   const w = world(on, { commit: HEAD, claimedHead: HEAD, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\nok 2 - b\nok 3 - c\n' } } })

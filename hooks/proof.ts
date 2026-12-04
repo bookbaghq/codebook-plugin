@@ -350,15 +350,18 @@ async function reportGroupStopped($: EngineInterface, url: string, token: string
 }
 
 /** The folder on this computer that holds `repository`: the one CodeBook was told, else this session's own, when its origin is that repository. */
-export async function checkoutFor($: EngineInterface, repository: string, known: CodebookCheckout[]): Promise<string | null> {
+export async function checkoutFor($: EngineInterface, repository: string, known: CodebookCheckout[], { github = false } = {}): Promise<string | null> {
   const home = (await $.env.get('HOME')) ?? ''
   const wanted = repository.toLowerCase()
+  const git = github ? '/usr/bin/git' : 'git'
   const candidates = [...known.filter(one => one.repository.toLowerCase() === wanted && one.checkoutPath !== null).map(one => (one.checkoutPath ?? '').replace(/^~(?=\/|$)/, home)), '.']
   for (const dir of candidates) {
-    const top = await quiet($, ['git', '-C', dir, 'rev-parse', '--show-toplevel'])
+    const top = await quiet($, [git, '-C', dir, 'rev-parse', '--show-toplevel'])
     if (top.exitCode !== 0) continue
-    const origin = await quiet($, ['git', '-C', dir, 'remote', 'get-url', 'origin'])
-    if (origin.exitCode === 0 && slugOf(origin.stdout) === wanted) return top.stdout.trim()
+    const origin = await quiet($, [git, '-C', dir, 'remote', 'get-url', 'origin'])
+    if (origin.exitCode !== 0 || slugOf(origin.stdout) !== wanted) continue
+    if (github && !/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)[\w.-]+\/[\w.-]+$/i.test(origin.stdout.trim())) continue
+    return top.stdout.trim()
   }
   return null
 }
