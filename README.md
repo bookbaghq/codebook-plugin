@@ -423,6 +423,11 @@ On your computer that program is this plugin.
 
   Replace `123` with the proof ID. The [Claude Code setting](https://code.claude.com/docs/en/settings#cloud-connectors)
   disables cloud connectors for this invocation and leaves the installed plugin available.
+- **Stop a background proof.** In an interactive session, use `/factory prove start 123`, then `/factory prove stop 123`
+  while the proof has a stop grant. The plugin waits for the current command to exit and for cleanup, then CodeBook
+  reports how many unfinished checks it retired from the original group. Read the result with `/factory prove status 123`.
+  Older servers and proof types without a stop grant continue normally. If the client exits or cannot confirm
+  shutdown and cleanup, unfinished checks can expire normally. Use the usual proof request to retry.
 - **Boxed.** Each command runs under the system's sandbox where there is one: Seatbelt (`sandbox-exec`) on macOS,
   bubblewrap (`bwrap`) on Linux. It can write only in the checkout, in `~/.codebook/proof` and in the temporary folders;
   it cannot read `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.claude`, `~/.netrc` or
