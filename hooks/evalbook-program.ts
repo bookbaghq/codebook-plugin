@@ -1,5 +1,5 @@
 // Updated when EvalBook publishes a new standalone runner. The service always owns the program bytes.
-export const programSha256 = '12add45fe8f378b5d08b9fe426da3c626f32a4c3799aff23279654de8b596469'
+export const programSha256 = '9204055213017c858b961395d81d34429d5e7f432ecea441216882159f7d45c4'
 
 // This code runs in the host's Node process. The native plugin itself has no filesystem or Node module access.
 const programCache = String.raw`
