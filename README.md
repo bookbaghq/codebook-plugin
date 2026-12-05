@@ -146,15 +146,14 @@ Everything else is instruction: Claude is told to work through the factory, and 
 | this session | `/factory outside` (`/factory inside` turns it back on). |
 | always, in this checkout, in every assistant | Tell Claude "I work outside the factory here" (it saves it with `work_outside_factory`), or Factory settings → Your computer in CodeBook. |
 
-**ChatGPT and Codex** have no plugin, so nothing asks before a push there. They are told two ways: the CodeBook
-connector's own instructions, and a block in the repository's `AGENTS.md` that an owner or admin adds with one draft pull
-request (ask Claude for it: `propose_agents_block`). Codex reads `AGENTS.md` at the
-start of every run.
-In a trial with the Codex CLI, the block made Codex ask CodeBook first (and stop and ask you when CodeBook was not
-connected); the connector's instructions alone did not. So add the block to each repository a factory works on.
-Codex has no plugin, so the manager's rules below ("What the manager decides, and what it asks you") reach it from
-CodeBook itself: the `AGENTS.md` block, and what `checkout_factory` and `manager_brief` answer. What Codex does
-follows the server's text, not this plugin's.
+**ChatGPT and Codex** can both present the Factory manager's owner questions through the CodeBook connector.
+For a managed operation such as publishing a blocked draft PR or changing a Factory setting, the manager
+shows the proposed change, asks for your decision, and uses your answer for that change.
+The shell hook that intercepts a direct `git push`, `gh pr create` or `gh pr merge` runs in Claude Code.
+
+Codex reads the manager's instructions from CodeBook through `checkout_factory` and `manager_brief`.
+An owner or admin can also use `propose_agents_block` to prepare a draft pull request with the Factory's
+instructions for the repository's `AGENTS.md`. Codex reads that file at the start of each run.
 
 ## The two run modes
 
@@ -252,10 +251,10 @@ wrong; it never falls back to the session's folder. Code stations work in a work
 `<checkout>-<story number>` (for example `~/code/payments-58`), which QA then tests. With an older CodeBook that has no
 **Your computer** setting, the session's folder is the checkout, as before.
 
-Claude chat and ChatGPT on the web cannot reach your computer: stations that change code run here in Claude Code, or in
-CodeBook's cloud. Codex can work a station in a checkout too, through the supervisor in the
-[local Codex manager guide](docs/codex-local-manager.md). The pane, `/factory` and the question before a push are this
-plugin's and exist only in Claude Code.
+Claude chat and ChatGPT on the web use the connected CodeBook manager to review work and answer Factory questions.
+Stations that need a checkout run on a configured local host or in CodeBook's cloud. A local Codex supervisor
+can work a station on your computer. Claude Code supplies its own Factory pane, `/factory` commands and shell hook
+for direct Git publication. See the [local Codex manager guide](docs/codex-local-manager.md).
 
 ### What the manager decides, and what it asks you
 
