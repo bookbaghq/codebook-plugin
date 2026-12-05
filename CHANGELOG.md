@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.3 (4 December 2026)
+
+- Desktop notifications tell you how to review a waiting decision in Codex or ChatGPT. Manager status includes the CodeBook connector call for your workflow, including when the supervisor is stopped.
+
 ## 0.38.2 (4 December 2026)
 
 - Codex also notifies the owner when a followed story asks a personal question such as a spending decision. The manager checks that the question is still open before asking for the answer in chat.
