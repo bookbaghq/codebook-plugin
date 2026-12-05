@@ -591,7 +591,7 @@ def operator_hold_ended(status, held):
 
 
 def notify_manager_question():
-    message = "In your Codex or ChatGPT chat, ask CodeBook: What Factory decisions need my answer?"
+    message = "Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it."
     if sys.platform == "darwin":
         command = ["osascript", "-e", 'display notification "' + message + '" with title "CodeBook"']
     elif sys.platform.startswith("linux"):

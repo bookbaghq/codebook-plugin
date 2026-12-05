@@ -847,7 +847,7 @@ def interactive_question_entry():
             notify.assert_called_once()
             command = notify.call_args.args[0]
             assert command[0] == executable
-            assert "In your Codex or ChatGPT chat, ask CodeBook: What Factory decisions need my answer?" in command[-1]
+            assert "Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it." in command[-1]
     with tempfile.TemporaryDirectory() as folder:
         result = subprocess.run([sys.executable, str(SCRIPT), "status", "--factory", SCOPE["factory"],
                                  "--workflow", SCOPE["workflow"]], capture_output=True, text=True, check=True,
