@@ -401,10 +401,6 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         return [], "Waiting for the selected factory execution connection."
     if not allowed and not config["manage_ready"]:
         return [], "Observing only; assign a story or opt into manager-ready drawer work."
-    if access is not None:
-        settings = brief.get("settings") or {}
-        access["settings_attention"] = bool(settings.get("request_permission") or
-                                            "set_workspace_flow" in (settings.get("change_with") or {}))
     snapshot = host.tool("factory_operations", factory=scope["factory"])["snapshot"]
     control = snapshot["control"]
     if control["paused"] or control.get("autonomy") == "observe":
@@ -585,9 +581,25 @@ def operator_hold_ended(status, held):
     return bool(exact) and all(station_run_ended(run) for run in exact)
 
 
+def notify_manager_question():
+    message = "Your Factory manager has a question. Open the manager chat to review it."
+    if sys.platform == "darwin":
+        command = ["osascript", "-e", 'display notification "' + message + '" with title "CodeBook"']
+    elif sys.platform.startswith("linux"):
+        command = ["notify-send", "CodeBook", message]
+    else:
+        return
+    try:
+        subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # A headless host still delivers the question through manager status.
+
+
 class Manager:
-    def __init__(self, folder, config, host):
+    def __init__(self, folder, config, host, notify_question=None):
         self.folder, self.config, self.host = folder, config, host
+        self.notify_question = notify_question
         self.state = read(folder / "status.json", {"cursor": 0, "notices": {}})
         self.state.setdefault("adopted", [])
         self.state.setdefault("lease_events", {})
@@ -619,6 +631,7 @@ class Manager:
         self.last_scan = 0
         self.immediate = False
         self.supports_harness = False
+        self.supports_approval_questions = False
         self.next_harness_heartbeat = 0
         self.selected_harness = False
         self.worker = None
@@ -648,18 +661,34 @@ class Manager:
         owned = set(self.config["stories"]) | set(self.state["adopted"])
         questions, statuses = {}, {}
         for item in needs["for_person"]:
-            consent = item.get("evalbook_consent")
-            if not isinstance(consent, dict) or consent.get("status") != "pending" or consent.get("can_answer") is not True:
+            if (not isinstance(item, dict) or not isinstance(item.get("factory"), dict)
+                    or item["factory"].get("factory") != scope["factory"] or item.get("on_you") is not True
+                    or item.get("delivery") != "chat"):
                 continue
-            if ((item.get("factory") or {}).get("factory") != scope["factory"] or item.get("on_you") is not True
-                    or item.get("delivery") != "chat"
+            first = item.get("story") or {}
+            workflow = item.get("workflow")
+            same_workflow = isinstance(workflow, dict) and workflow.get("workflow") == scope["workflow"]
+            if not isinstance(first, dict):
+                continue
+            draft = item.get("draft_publication")
+            if isinstance(draft, dict):
+                decision, story = draft.get("id"), first.get("story")
+                if (same_workflow and draft.get("status") == "pending" and draft.get("can_answer") is True
+                        and type(decision) is int and decision > 0 and isinstance(story, str) and STORY.fullmatch(story)
+                        and (self.config["manage_ready"] or story in owned or first.get("reference") in owned)
+                        and item.get("review_args") == {"story": story, "decision": decision}
+                        and isinstance(draft.get("question"), str) and draft["question"]):
+                    questions[f"draft:{decision}"] = {"story": story, "question": draft["question"],
+                        "review": {"tool": "review_draft_publication", "arguments": {
+                            "factory": scope["factory"], "story": story, "decision": decision}}}
+                continue
+            consent = item.get("evalbook_consent")
+            if (not isinstance(consent, dict) or consent.get("status") != "pending" or consent.get("can_answer") is not True
                     or not isinstance(consent.get("question_id"), str) or not consent["question_id"]
                     or not isinstance(consent.get("question"), str) or not consent["question"]):
                 continue
-            first = item.get("story") or {}
-            same_workflow = (item.get("workflow") or {}).get("workflow") == scope["workflow"]
             for member in item.get("affected_stories") or [first]:
-                story = member.get("story")
+                story = member.get("story") if isinstance(member, dict) else None
                 if not isinstance(story, str) or not STORY.fullmatch(story):
                     continue
                 followed = story in owned or member.get("reference") in owned
@@ -672,8 +701,12 @@ class Manager:
                 questions[consent["question_id"]] = {"story": story, "question": consent["question"],
                     "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": story}}}
                 break
+        new_question = bool(questions.keys() - self.state["settings_questions"].keys())
         self.state["settings_questions"] = questions
         self.refresh_interaction()
+        if new_question and self.notify_question:
+            self.record("The Factory manager has an approval question for you.")
+            self.notify_question()
 
     def record(self, reason):
         self.state["reason"] = reason
@@ -1278,6 +1311,12 @@ class Manager:
 
     def connect_harness(self, brief=None):
         if brief is not None:
+            settings = brief.get("settings") or {}
+            self.supports_approval_questions = bool(
+                "review_draft_publication" in (brief.get("tools") or {}).get("people", []) or
+                settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
+            if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+                self.observe_settings_questions()
             contract = (brief.get("you") or {}).get("local_harness")
             if contract is not None:
                 if not isinstance(contract, dict) or contract.get("version") != 1 or contract.get("register") != "connect_factory_harness":
@@ -1315,6 +1354,8 @@ class Manager:
         if changed or now >= self.next_milestone_read:
             self.next_milestone_read = now + RECONCILE
             snapshot = self.observe_milestone()
+        if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+            self.observe_settings_questions()
         if error is not None:
             # Keep independent receipts; the supervisor persists them and reconnects.
             raise error
@@ -1343,8 +1384,6 @@ class Manager:
         self.last_scan = time.monotonic()
         access = {}
         ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, access=access, connect=self.connect_harness)
-        if access.get("settings_attention"):
-            self.observe_settings_questions()
         recovery = self.act_on_milestone(snapshot, access.get("may_work", False))
         selected = {item["key"] for item in recovery}
         ready = recovery + [item for item in ready if item["key"] not in selected]
@@ -1449,7 +1488,7 @@ def supervise(folder):
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-    manager = Manager(folder, read(folder / "control.json", {}), None)
+    manager = Manager(folder, read(folder / "control.json", {}), None, notify_question=notify_manager_question)
     failures = 0
     try:
         while not stop.is_set():

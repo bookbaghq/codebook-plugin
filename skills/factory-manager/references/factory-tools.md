@@ -27,8 +27,7 @@ and is refused changes.
 - **Operations**: `factory_operations` says whether the factory is paused, what is stuck, its budgets and alerts.
   `pause_factory { paused: true, reason }` stops it starting new work (reversible; the person's own switch, only on
   their words); `alert_action`
-  acknowledges or resolves an alert. The kill switch, autonomy and emergency revoke stay on the website: send the
-  person there for those.
+  acknowledges or resolves an alert. Read the available settings in `manager_brief.settings`. Use the approval flow for a supported autonomy change. The owner controls the kill switch and emergency revoke on the website.
 - **Outcomes**: `outcomes { factory, story }` says what became of one finished story. When the person tells you shipped
   work broke production or had to be redone, offer `report_outcome { story, kind: "production_issue" |
   "human_override" | "deployed" | "rolled_back", note }`: it is recorded on the story, told to EvalBook when linked, and

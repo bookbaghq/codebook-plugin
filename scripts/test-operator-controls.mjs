@@ -17,7 +17,7 @@ test('MCP operator controls plugin guidance preserves approval boundaries', asyn
   assert.match(section('Pass by hand'), /owner explicitly approves this attempt and their reason/);
   assert.match(section('Pass by hand'), /approved: true/);
   const settings = section('Proof settings');
-  assert.match(settings, /preview_proof_definition[\s\S]+expected_revision[\s\S]+explicit owner approval[\s\S]+approve_proof_definition[\s\S]+preview_hash/);
+  assert.match(settings, /preview_proof_definition[\s\S]+expected_revision[\s\S]+decision.by[\s\S]+approve_proof_definition[\s\S]+preview hash and reason/);
   assert.match(settings, /focused checks require administrator access/);
   assert.match(settings, /saved_with_audit_error/);
   const close = section('Mark Done');
@@ -41,7 +41,7 @@ test('Manager guidance follows the live decision owner and reuses exact approval
   const decision = owner => section.split('If `decision.by` is `' + owner + '`')[1].split('\n  - ')[0];
   assert.match(decision('manager'), /current mode is `delegated`[\s\S]*preview_hash[\s\S]*decision_mode: "delegated"[\s\S]*Omit `approved`/);
   assert.doesNotMatch(decision('manager'), /approved: true/);
-  assert.match(decision('person'), /exact preview[\s\S]*approved: true[\s\S]*owner's reason/);
+  assert.match(decision('person'), /exact change and reason[\s\S]*present the person's question[\s\S]*separate approval[\s\S]*older servers[\s\S]*approved: true[\s\S]*only after the owner approves that exact preview/);
   assert.match(section, /stale revision or hash requires a fresh preview/);
   assert.match(section, /lost response read back the revision and receipt/);
   assert.match(review, /story_status\.done[\s\S]*needs_you[\s\S]*publication provenance[\s\S]*branch prefix proves no ownership/);

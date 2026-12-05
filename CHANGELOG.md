@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.1 (4 December 2026)
+
+- The Codex supervisor now hands blocked draft publications to the interactive manager. The owner can review each draft in chat, alongside any pending EvalBook permission.
+
 ## 0.38.0 (4 December 2026)
 
 - The interactive manager presents CodeBook’s settings questions in chat, including a separate first-use grant. The Codex supervisor records pending EvalBook permission questions for followed stories without starting a model turn.

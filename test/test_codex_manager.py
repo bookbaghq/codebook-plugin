@@ -741,6 +741,31 @@ def settings_question_handoff():
         assert manager.state["interaction_required"] is True and "q42" in manager.state["settings_questions"]
         manager.observe_settings_questions({"for_person": []})
         assert manager.state["settings_questions"] == {} and manager.state["interaction_required"] is False
+        draft = dict(id=23, status="pending", can_answer=True, question="Publish the draft for this commit?")
+        target = dict(story="owned", decision=23)
+        publication = dict(factory=request["factory"], workflow={"workflow": scope["workflow"]}, story=grouped,
+                           on_you=True, delivery="chat", draft_publication=draft, review_args=target)
+        hidden_drafts = [dict(publication, on_you=False), dict(publication, delivery="board_only"),
+                         dict(publication, workflow={"workflow": "otherWorkflow"}), dict(publication, story=primary),
+                         dict(publication, review_args=dict(target, decision=24)), dict(publication, review_args={}),
+                         dict(publication, draft_publication=dict(draft, status="declined")),
+                         dict(publication, draft_publication=dict(draft, can_answer=False))]
+        alerts = []
+        manager.notify_question = lambda: alerts.append(True)
+        manager.observe_settings_questions({"for_person": hidden_drafts})
+        assert not manager.state["interaction_required"]
+        assert not alerts
+        manager.observe_settings_questions({"for_person": [request, publication, publication]})
+        assert alerts == [True]
+        manager = api["Manager"](folder, config, host, notify_question=lambda: alerts.append(True))
+        manager.observe_settings_questions({"for_person": [request, publication]})
+        assert alerts == [True]
+        questions = manager.state["settings_questions"]
+        assert set(questions) == {"q42", "draft:23"} and manager.state["interaction_required"]
+        assert questions["draft:23"] == {"story": "owned", "question": draft["question"], "review": {
+            "tool": "review_draft_publication", "arguments": {"factory": scope["factory"], **target}}}
+        manager.observe_settings_questions({"for_person": [request]})
+        assert set(manager.state["settings_questions"]) == {"q42"}
         manager.config = dict(scope, stories=[], manage_ready=True)
         manager.observe_settings_questions({"for_person": [dict(request, affected_stories=[primary])]})
         assert not manager.state["settings_questions"]
