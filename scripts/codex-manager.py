@@ -513,6 +513,8 @@ def prompt(scope, item):
             'An asked: false can be a duplicate. For an ambiguous or lost result read story_status for this story '
             'and match its run/question to needs_you for this factory before retrying or surfacing it. '
             "Only a confirmed personal wait goes to that person. "
+            "When the brief supports a draft_publication_blocked blocker and publishing a pushed branch is blocked, "
+            "return complete_work with outcome blocked and that blocker with the full pushed head_sha. "
             'Keep an exact wait with delivery: "board_only" on the factory board. Continue independent work. '
             'For delivery: "chat" or an absent/unknown delivery, preserve the confirmed personal approval or question. '
             "If request_proof returns pending evalbook_consent, report the story and exact question for the interactive "
@@ -683,6 +685,16 @@ class Manager:
                             "factory": scope["factory"], "story": story, "decision": decision}}}
                 continue
             consent = item.get("evalbook_consent")
+            if consent is None and item.get("kind") == "question":
+                story, decision, question = first.get("story"), item.get("question_id"), item.get("question")
+                answers = item.get("answer_with")
+                if (same_workflow and item.get("reserved") and isinstance(answers, list) and "answer_question" in answers
+                        and type(decision) is int and decision > 0 and isinstance(question, str) and question.strip()
+                        and isinstance(story, str) and STORY.fullmatch(story)
+                        and (self.config["manage_ready"] or story in owned or first.get("reference") in owned)):
+                    questions[f"question:{story}:{decision}"] = {"story": story, "question_id": decision, "question": question,
+                        "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}
+                continue
             if (not isinstance(consent, dict) or consent.get("status") != "pending" or consent.get("can_answer") is not True
                     or not isinstance(consent.get("question_id"), str) or not consent["question_id"]
                     or not isinstance(consent.get("question"), str) or not consent["question"]):

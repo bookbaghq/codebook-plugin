@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.2 (4 December 2026)
+
+- Codex also notifies the owner when a followed story asks a personal question such as a spending decision. The manager checks that the question is still open before asking for the answer in chat.
+
 ## 0.38.1 (4 December 2026)
 
 - The Codex supervisor now hands blocked draft publications to the interactive manager. The owner can review each draft in chat, alongside any pending EvalBook permission.
