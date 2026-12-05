@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.12 (5 December 2026)
+
+- When a factory first needs a proof project, the Codex manager can ask you to link an available EvalBook project or create one in chat.
+
 ## 0.38.11 (5 December 2026)
 
 - The Codex manager brings available EvalBook proof projects to the person when a signed check needs a project selection or reconnection.

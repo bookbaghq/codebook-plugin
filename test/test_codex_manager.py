@@ -983,6 +983,19 @@ def project_choice_row(story="adopted"):
             "proof_project_choice": {"factory": factory, "revision": "snapshot1", "question": "Choose a proof project.", "choices": choices}}
 
 
+def first_project_choice_row(story="adopted"):
+    row = project_choice_row(story)
+    packet = row["proof_project_choice"]
+    packet.update(revision="first-snapshot", question="Which EvalBook project should this factory use?", choices=[])
+    for tool, field, value, name, effect in (
+        ("link_evalbook_proof_project", "project_id", "customer-project", "Customer checks", "Link the existing project."),
+        ("create_evalbook_proof_project", "project_name", "Bookbag checks", "Bookbag checks", "Create and link a new project."),
+    ):
+        packet["choices"].append({"tool": tool, field: value, "project": name, "effect": effect,
+                                  "arguments": {"factory": packet["factory"], "revision": packet["revision"], field: value}})
+    return row
+
+
 def project_selection_handoff():
     api = runpy.run_path(str(SCRIPT))
     status_calls = []
@@ -1010,6 +1023,26 @@ def project_selection_handoff():
         {"choices": [dict(first, arguments=dict(first["arguments"], revision="old"))]},
         {"choices": [dict(first, arguments=dict(first["arguments"], factory="other"))]},
         {"choices": [dict(first, link_id=True, arguments=dict(first["arguments"], link_id=True))]})])
+
+    new_row = first_project_choice_row("owned")
+    new_packet = new_row["proof_project_choice"]
+    new_key = "proof-project:factoryA:first-snapshot"
+    expected_first_review = {**expected, "question": new_packet["question"]}
+    def collect_options(options):
+        return collect([dict(new_row, proof_project_choice=dict(new_packet, choices=options))])
+    assert collect([new_row, new_row]) == {new_key: expected_first_review}
+    for option in new_packet["choices"]:
+        assert collect_options([option]) == {new_key: expected_first_review}
+        field = "project_id" if option["tool"] == "link_evalbook_proof_project" else "project_name"
+        args = option["arguments"]
+        assert not collect_options([option, option])
+        for change in ({"tool": "set_workspace_flow"}, {"tool": []}, {"project": ""}, {"effect": " "},
+                       {"arguments": dict(args, revision="older")}, {"arguments": dict(args, factory="other")},
+                       {"arguments": dict(args, link_id=77)}, {"arguments": dict(args, **{field: "different"})}):
+            assert not collect_options([dict(option, **change)])
+        for value in (" ", 1, True, None, []):
+            assert not collect_options([dict(option, **{field: value}, arguments=dict(args, **{field: value}))])
+    assert not collect([dict(new_row, delivery="board_only"), dict(new_row, on_you=False)])
 
 
 def independent_settings_row(kind):
@@ -1091,7 +1124,9 @@ def question_watcher_lifecycle():
                "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
                "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
         reviewer = independent_settings_row("factory_change")
+        first_project = first_project_choice_row()
         cfg = {"questions_only": True, "questions": [row, reviewer, project_choice_row(), project_choice_row(),
+                first_project, first_project,
                 dict(independent_settings_row("manager_setting"), delivery="board_only"), {**row, "on_you": False, "question_id": 8},
                 {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
                 {**row, "story": {"story": "unowned"}, "question_id": 10}]}
@@ -1109,11 +1144,18 @@ def question_watcher_lifecycle():
                 until(lambda: (root / "notices").exists())
                 first = status()
                 assert first["running"] and first["phase"] == "watching" and first["last_read"] > 0
-                assert set(first["settings_questions"]) == {"question:adopted:7", "proof-project:factoryA:snapshot1", "factory_change:" + reviewer["review_args"]["change"]}
+                first_project_key = "proof-project:factoryA:first-snapshot"
+                questions = first["settings_questions"]
+                assert set(questions) == {"question:adopted:7", "proof-project:factoryA:snapshot1", first_project_key,
+                                          "factory_change:" + reviewer["review_args"]["change"]}
+                assert questions[first_project_key] == {
+                    "story": "adopted", "question": first_project["proof_project_choice"]["question"],
+                    "review": {"tool": "list_evalbook_proof_projects", "arguments": {"factory": SCOPE["factory"]}}}
                 assert cli("questions-start", check=False).returncode
                 stop()
                 cli("questions-start")
                 until(lambda: status().get("phase") == "watching")
+                assert status()["settings_questions"] == questions
                 assert (root / "notices").read_text().splitlines() == ["notice"]
                 assert (root / "question_reads").read_text().splitlines() == ["read", "read"]
                 assert all(p.read_bytes() == content for p, content in saved.items())
