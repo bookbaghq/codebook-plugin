@@ -7,12 +7,16 @@ description: "Manage CodeBook factory work in this session: an existing Run here
 
 When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding proof or review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
+In a local Codex manager session, the current supervisor automatically discovers already authorized EvalBook checks placed here, including an approval given in another client. When a local check is waiting, inspect the supervisor’s `local_proofs` status and report the exact host prerequisite. With an older supervisor, the installed `proofs` command can run those saved checks directly. See [Codex local proof execution](../../docs/codex-local-manager.md). Report a signed success only from `proof_result`.
+
 Use the delivery value on the current `story_status.waiting`, `story_status.question` or matching `needs_you` item. `board_only` keeps that optional capability request on the factory board under **Factory settings → Controls → Agent approval requests in chat → Keep these requests on the board**. Continue other eligible work. When the person asks about the board, report its current state. `chat`, absent and unknown values preserve the usual approval flow.
 
 
 When a chat-delivered `needs_you` item has a pending `evalbook_consent` addressed to this person, open `review_evalbook_permission { factory, story }` in the interactive chat. CodeBook presents the linked project and the permission for the person to accept or decline. Stories sharing that question need one answer. Check the returned proof requests before retrying. When a pending `draft_publication` is addressed to this person, open `review_draft_publication` with the factory and the exact `review_args` from `needs_you`. Present each repository, branch, commit and target separately. Report the returned pull request and station run after approval.
 
 For a requested settings change, use the procedure in [operating policy](references/operating-policy.md). CodeBook's confirmation card or host question collects the person's decision in chat. Leave unattended settings questions pending and continue other eligible work.
+
+When a chat-delivered `evalbook_policy` hold addresses the person, open `change_factory_setting` with its exact `review_args` to present the Factory's external runtime setting. If CodeBook asks for manager permission first, present the separate setting question it returns after that approval. Refresh `needs_you` after the decision to see whether the linked EvalBook project also needs permission.
 
 For a chat-delivered station approval or person station, read `story_status`. Match `waiting.run` to the addressed run and show the person `waiting.on_approve.sentence`, including any pull request effect. Use their explicit choice with `approve_station` or `send_back` and the same `expected_run`. Sending back requires their reason. For a budget or governance hold, show the saved reason and ask which permitted action they authorize, including any spend.
 

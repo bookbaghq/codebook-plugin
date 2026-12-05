@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paired_git
 import native_usage
 import milestone_routes
+import local_evalbook
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,70}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
@@ -32,7 +33,7 @@ MAX_ATTEMPTS = 3
 CLAIM_TOOL = "factory_station_claim"
 
 
-class Hold(Exception):
+class Hold(local_evalbook.ConnectorFailure):
     pass
 
 
@@ -626,8 +627,7 @@ def operator_hold_ended(status, held):
     return bool(exact) and all(station_run_ended(run) for run in exact)
 
 
-def notify_manager_question():
-    message = "Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it."
+def notify_manager_question(message="Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it."):
     if sys.platform == "darwin":
         command = ["osascript", "-e", 'display notification "' + message + '" with title "CodeBook"']
     elif sys.platform.startswith("linux"):
@@ -658,6 +658,8 @@ class Manager:
                     self.state["milestone_orders"].setdefault(parts[1], milestone_routes.journal())
         self.state.setdefault("settings_questions", {})
         self.next_settings_read = 0
+        self.next_proof_read = 0
+        self.proof_process = None
         self.holds = run_holds(self.state)
         # Preserve trial receipts and uncertain operations from older installations.
         # They apply to the original worker only. A gross total never gates own-plan dispatch.
@@ -688,6 +690,25 @@ class Manager:
     def refresh_interaction(self):
         self.state["interaction_required"] = bool(self.holds or self.state["settings_questions"] or
                                                   any(o["questions"] for o in self.state["milestone_orders"].values()))
+
+    def observe_local_proofs(self):
+        now = time.monotonic()
+        if now < self.next_proof_read or self.proof_process and self.proof_process.poll() is None:
+            return
+        self.next_proof_read = now + RECONCILE
+        watcher = self.folder / "proof-watcher"
+        if watcher.is_dir() and running(watcher):
+            return
+        scope = {k: self.config[k] for k in ("factory", "workflow")}
+        try:
+            if not local_evalbook.scope_queue(self.host, scope) and not any(
+                    not row.get("finished") for row in read(self.folder / "proofs.json", {}).values()):
+                return
+            self.proof_process = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), "proofs", "--factory", scope["factory"], "--workflow", scope["workflow"]],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/", start_new_session=True)
+        except (OSError, Hold, local_evalbook.Prerequisite):
+            return  # An older connector can still serve the other manager operations.
 
     def observe_settings_questions(self, needs=None):
         """Hand current, chat-delivered questions to the interactive manager without answering them."""
@@ -745,6 +766,18 @@ class Manager:
                     questions[f"command:{command}"] = {"story": story, "command_run_id": command,
                         "question": f"Review command request #{command}?",
                         "review": {"tool": "review_command_request", "arguments": {**scope, "request": command}}}
+                continue
+            blocker = item.get("blocked_on")
+            if kind == "blocked" and isinstance(blocker, dict) and blocker.get("missing") == "evalbook_policy":
+                args, question = item.get("review_args"), item.get("question")
+                if (story_in_scope and item.get("reserved") == "person_approval"
+                        and isinstance(answers, list) and "change_factory_setting" in answers
+                        and isinstance(question, str) and question.strip()
+                        and isinstance(args, dict) and set(args) == {"factory", "setting", "value", "reason"}
+                        and args["factory"] == scope["factory"] and args["setting"] == "allow_external_runtimes"
+                        and args["value"] == "on" and isinstance(args["reason"], str) and args["reason"].strip()):
+                    questions.setdefault(f"evalbook-policy:{scope['factory']}", {"story": story, "question": question,
+                        "review": {"tool": "change_factory_setting", "arguments": args}})
                 continue
             blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
                 item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
@@ -1618,6 +1651,7 @@ def supervise(folder):
                     manager.host.open(config["cwd"])
                     manager.worker = None
                     manager.last_scan = 0
+                manager.observe_local_proofs()
                 manager.tick()
                 manager.approvals()
                 failures = 0
@@ -1717,10 +1751,47 @@ def watch_questions(watcher):
         save(watcher / "status.json", state)
 
 
+def collect_proofs(folder, scope, config, retry=False):
+    with (folder / "proofs.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"running": True}
+        path = folder / "proofs.json"
+        host = Host(config["cwd"])
+        try:
+            host.open(config["cwd"])
+            return local_evalbook.drain(host, scope, config, read(path, {}), lambda value: save(path, value),
+                scoped_story_status, retry, lambda: notify_manager_question(
+                    "A local EvalBook check needs attention. Continue your Codex manager chat for the details."))
+        finally:
+            host.close()
+
+
+def watch_proofs(watcher):
+    folder = watcher.parent
+    scope = {"factory": folder.parent.name, "workflow": folder.name}
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    while not stop.is_set() and read(watcher / "control.json", {}).get("running"):
+        try:
+            collect_proofs(folder, scope, question_config(folder))
+            status = {"phase": "watching"}
+        except (OSError, Hold, local_evalbook.Prerequisite) as error:
+            status = {"phase": "held", "reason": str(error) if isinstance(error, (Hold, local_evalbook.Prerequisite))
+                      else "Check the local Codex connection."}
+        save(watcher / "status.json", {**status, "pid": os.getpid()})
+        for _ in range(RECONCILE):
+            if stop.wait(1) or not read(watcher / "control.json", {}).get("running"):
+                break
+    save(watcher / "status.json", {"phase": "stopped"})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "status", "stop", "follow", "retry", "route", "git-enroll", "git-status",
-                                          "questions-start", "questions-stop"])
+                                          "questions-start", "questions-stop", "proofs", "proofs-start", "proofs-stop"])
     parser.add_argument("--factory", required=True, type=validated)
     parser.add_argument("--workflow", required=True, type=validated)
     parser.add_argument("--cwd", type=Path)
@@ -1730,7 +1801,10 @@ def main():
     parser.add_argument("--config-profile", type=validated)
     parser.add_argument("--manage-ready", action="store_true", help="also manage server-authorized local agent runs and ready drawer items in this workflow")
     parser.add_argument("--story", action="append", type=lambda x: validated(x, STORY), default=[])
+    parser.add_argument("--retry-held", action="store_true", help="retry a previously attempted local proof after fixing its hold")
     args = parser.parse_args()
+    if args.retry_held and args.action != "proofs":
+        parser.error("--retry-held is only valid on proofs")
     if args.action == "route":
         if not (args.repo and args.checkout and args.permissions):
             parser.error("route requires --repo, --checkout and --permissions")
@@ -1752,6 +1826,31 @@ def main():
     folder = state_root / "codebook/codex-manager" / args.factory / args.workflow
     folder.mkdir(parents=True, mode=0o700, exist_ok=True)
     watcher = folder / "questions"
+    proof_watcher = folder / "proof-watcher"
+    if args.action == "proofs":
+        config = read(folder / "control.json", {"cwd": os.getcwd()})
+        try:
+            result = collect_proofs(folder, {"factory": args.factory, "workflow": args.workflow}, config, args.retry_held)
+        except (Hold, local_evalbook.Prerequisite) as error:
+            parser.error(str(error))
+        print(json.dumps(result, indent=2))
+        return
+    if args.action in ("proofs-start", "proofs-stop"):
+        proof_watcher.mkdir(mode=0o700, exist_ok=True)
+        with locked(proof_watcher / "control.lock"):
+            if args.action == "proofs-stop":
+                save(proof_watcher / "control.json", {"running": False})
+                print("Proof watcher stop recorded. Any current signed proof will finish.")
+            elif running(proof_watcher):
+                print("The proof watcher is already running for this workflow.")
+            else:
+                try:
+                    question_config(folder)
+                except Hold as error:
+                    parser.error(str(error))
+                pid = start_observer(proof_watcher, "_proofs", {"running": True})
+                print(f"Started local EvalBook proof watcher {pid}.")
+        return
     if args.action in ("questions-start", "questions-stop"):
         watcher.mkdir(mode=0o700, exist_ok=True)
         with locked(watcher / "control.lock"):
@@ -1775,6 +1874,8 @@ def main():
                           "stories": config.get("stories", []), "development_routes": config.get("development_routes", {}),
                           "git_pairings": config.get("git_pairings", {}),
                           "manage_ready": config.get("manage_ready", False),
+                          "local_proofs": read(folder / "proofs.json", {}),
+                          "proof_watcher": {**read(proof_watcher / "status.json", {}), "running": proof_watcher.is_dir() and running(proof_watcher)},
                           "question_watcher": {**read(watcher / "status.json", {}), "running": watcher.is_dir() and running(watcher)},
                           "questions_in_chat": {"tool": "needs_you", "arguments": {
                               "factory": args.factory, "workflow": args.workflow, "view": "person"}},
@@ -1871,7 +1972,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] in ("_observe", "_questions"):
+    if len(sys.argv) == 4 and sys.argv[1] in ("_observe", "_questions", "_proofs"):
         # Holding this inherited descriptor for the process lifetime is the ownership fence.
         fd = int(sys.argv[3])
         folder = Path(sys.argv[2])
@@ -1880,6 +1981,8 @@ if __name__ == "__main__":
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if sys.argv[1] == "_questions":
             watch_questions(folder)
+        elif sys.argv[1] == "_proofs":
+            watch_proofs(folder)
         else:
             supervise(folder)
     else:

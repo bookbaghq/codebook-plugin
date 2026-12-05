@@ -62,6 +62,9 @@ def fake_server():
                 assert params["threadId"] == "observe"
             if tool == "factory_events":
                 data = {"last_event": cfg["cursor"], "events": cfg.get("events", [])}
+            elif tool == "local_proofs":
+                assert args == SCOPE
+                data = {"proofs": []}
             elif tool == "manager_brief":
                 rows = [{"ready": ready, "workflow": "Software", "story": story,
                          "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}], decided_by: "manager" }}',
@@ -895,6 +898,29 @@ def station_question_handoff():
     assert not receipts
 
 
+def external_runtime_policy_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    args = {"factory": SCOPE["factory"], "setting": "allow_external_runtimes", "value": "on",
+            "reason": "Allow this factory to send its approved checks to the linked EvalBook project."}
+    row = {"kind": "blocked", "factory": {"factory": SCOPE["factory"]}, "workflow": {"workflow": SCOPE["workflow"]},
+           "story": {"story": "owned"}, "run": 4, "reserved": "person_approval", "on_you": True, "delivery": "chat",
+           "blocked_on": {"missing": "evalbook_policy"}, "answer_with": ["change_factory_setting"],
+           "question": "Allow external runtimes for this factory?", "review_args": args}
+    def collect(rows):
+        # A detached manager can form this receipt from a needs_you read alone.
+        return api["Manager"].scoped_questions(None, SCOPE, rows, {"owned", "second"}, False, {})
+    receipts = collect([row, dict(row, story={"story": "second"}, run=5), row])
+    assert list(receipts.values()) == [{"story": "owned", "question": row["question"],
+                                       "review": {"tool": "change_factory_setting", "arguments": args}}]
+    variants = [{"factory": {"factory": "elsewhere"}}, {"workflow": {"workflow": "elsewhere"}},
+                {"story": {"story": "elsewhere"}}, {"delivery": "board_only"}, {"on_you": False},
+                {"reserved": "spending"}, {"question": " "}, {"answer_with": []},
+                {"answer_with": "change_factory_setting"}, {"blocked_on": {"missing": "other"}}]
+    variants += [{"review_args": dict(args, **changes)} for changes in (
+        {"factory": "elsewhere"}, {"setting": "other"}, {"value": "off"}, {"reason": " "}, {"extra": 1})]
+    assert not collect([dict(row, **changes) for changes in variants])
+
+
 def interactive_question_entry():
     api = runpy.run_path(str(SCRIPT))
     for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
@@ -1020,4 +1046,6 @@ if __name__ == "__main__":
         print("ok 14 - question watcher coexists with a legacy supervisor and deduplicates across restarts without dispatch")
         station_question_handoff()
         print("ok 15 - scoped station, check, budget and command questions reach chat through read-only reviews")
-        print("1..15")
+        external_runtime_policy_handoff()
+        print("ok 16 - external runtime policy holds surface the exact scoped settings review once")
+        print("1..16")

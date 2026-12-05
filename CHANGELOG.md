@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.7 (4 December 2026)
+
+- Codex now discovers approved local checks for its signed-in person and runs the pinned EvalBook container client, including when the owner answered in ChatGPT. A proof-only watcher adds this behavior alongside an older supervisor.
+
 ## 0.38.6 (4 December 2026)
 
 - The Codex manager and questions-only watcher now surface station decisions, missing focused checks, budget and governance holds, and pending command reviews addressed to the signed-in person.
