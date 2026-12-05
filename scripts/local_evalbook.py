@@ -1,9 +1,12 @@
 """Execute already authorized, local EvalBook proofs from the signed-in CodeBook connector."""
+import base64
+import hashlib
 import os
 from pathlib import Path
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 from urllib.parse import urlsplit
 
@@ -136,7 +139,7 @@ def selected_vm(binary, clean):
     return None
 
 
-def runtime(group, save, retry):
+def node_program():
     node = shutil.which("node", path=PATH)
     clean = env()
     if node:
@@ -148,6 +151,11 @@ def runtime(group, save, retry):
             node = None
     if not node:
         raise Prerequisite("Install Node.js 20 or newer on the local proof host.")
+    return node
+
+
+def runtime(group, save, retry):
+    clean = env()
     for name in ("podman", "docker"):
         binary = shutil.which(name, path=PATH)
         if binary:
@@ -155,7 +163,7 @@ def runtime(group, save, retry):
                 probe = subprocess.run([binary, "info"], cwd="/", env=clean, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL, timeout=6)
                 if probe.returncode == 0:
-                    return node
+                    return
             except (OSError, subprocess.TimeoutExpired):
                 pass
     podman = shutil.which("podman", path=PATH)
@@ -169,26 +177,78 @@ def runtime(group, save, retry):
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
                 if start.returncode == 0 and subprocess.run([podman, "info"], cwd="/", env=clean, capture_output=True,
                                                            timeout=6).returncode == 0:
-                    return node
+                    return
             except (OSError, subprocess.TimeoutExpired):
                 pass
         raise Prerequisite("Start the selected Podman VM " + machine + " or run proofs --retry-held to retry its startup.")
     raise Prerequisite("Start the configured Docker or Podman engine on the local proof host. The manager checks again automatically.")
 
 
-def execute(node, step, path, on_device):
+def bearer_source():
+    if os.environ.get("EVALBOOK_API_KEY", "").strip():
+        return "EVALBOOK_API_KEY"
+    path = os.environ.get("EVALBOOK_API_KEY_FILE")
+    if path:
+        try:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as stream:
+                if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) and stream.read(65536).strip():
+                    return "EVALBOOK_API_KEY_FILE"
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def invoke(node, step, path, mode):
     key, project, _, origin, digest = step
     clean = env()
-    for name in ("EVALBOOK_API_KEY", "EVALBOOK_API_KEY_FILE"):
-        if name in os.environ:
-            clean[name] = os.environ[name]
-    with subprocess.Popen([node, str(RUNNER), origin, key, project, path, digest], cwd="/", env=clean,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as process:
-        for line in process.stdout:
-            device = re.fullmatch(r"device ([A-Za-z0-9_-]{10})\n", line)
-            if device:
-                on_device(device[1])
-        return process.wait()
+    if mode == "bearer":
+        source = bearer_source()
+        if source:
+            clean[source] = os.environ[source]
+    return subprocess.run([node, str(RUNNER), origin, key, project, path, digest, mode], cwd="/", env=clean,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if mode == "challenge" else subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, text=True, timeout=45 if mode == "challenge" else None)
+
+
+def device_key(node, step, path):
+    try:
+        result = invoke(node, step, path, "challenge")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Prerequisite("Check access to the pinned EvalBook program and its proof-scoped device key.") from error
+    if result.returncode or not re.fullmatch(r"MCowBQYDK2VwAyEA[A-Za-z0-9_-]{43}", result.stdout or ""):
+        raise Prerequisite("Check access to the pinned EvalBook program and its proof-scoped device key.")
+    return result.stdout
+
+
+def device_ready(host, scope, story, proof, step, node, path, group, save):
+    key, project, _, _, _ = step
+    devices = group.setdefault("devices", {})
+    current = devices.get(key)
+    if current and current["status"] in ("declined", "expired", "stale"):
+        return False
+    if current:
+        response = host.tool("review_proof_host", **scope, decision=current["decision"])
+        public_key = current["public_key"]
+    else:
+        public_key = device_key(node, step, path)
+        response = host.tool("propose_proof_host", **scope, story=story, proof=proof, proof_id=key, public_key=public_key)
+    review = response.get("proof_host")
+    if (not isinstance(review, dict) or type(review.get("decision")) is not int or review["decision"] <= 0
+            or current and current["decision"] != review["decision"]
+            or review.get("proof_id") != key or review.get("proof") != proof or str(review.get("project_id")) != project
+            or review.get("key_sha256") != hashlib.sha256(base64.urlsafe_b64decode(public_key + "=")).hexdigest()
+            or review.get("story") != story
+            or review.get("status") not in ("pending", "authorizing", "approved", "declined", "expired", "stale")):
+        raise Prerequisite("Refresh the device decision for this EvalBook proof.")
+    updated = {"decision": review["decision"], "status": review["status"], "public_key": public_key}
+    if updated != current:
+        devices[key] = updated
+        save()
+    if review["status"] != "approved":
+        return False
+    if current and device_key(node, step, path) != public_key:
+        raise Prerequisite("The local proof key changed after its device question. Restore the approved key.")
+    return True
 
 
 def drain(host, scope, config, records, save, scoped_status, retry=False, notify=None):
@@ -218,29 +278,38 @@ def drain(host, scope, config, records, save, scoped_status, retry=False, notify
             for step in steps:
                 key, _, repository, _, _ = step
                 prior = group["attempts"].get(key)
-                if prior and (not retry or prior == "submitted"):
+                # A previous plugin may have recorded a browser enrollment attempt before a claim.
+                browser_hold = prior == "held" and group.get("hold", "").startswith("Confirm device ")
+                if prior and not browser_hold and (not retry or prior == "submitted"):
                     if prior == "started":
                         hold("The previous host stopped before recording submission. Read the proof result, then run proofs --retry-held.")
+                    continue
+                if group.get("devices", {}).get(key, {}).get("status") in ("declined", "expired", "stale"):
                     continue
                 path = checkout(host, config, repository)
                 pins = (RUNNER.parent.parent / "hooks" / "evalbook-program.ts").read_text().splitlines()
                 if step[4] and f"export const programSha256 = '{step[4]}'" not in pins:
                     raise Prerequisite("Update the plugin to match the signed EvalBook runner program.")
-                node = runtime(group, lambda: save(records), retry)
+                node = node_program()
+                mode = "device" if key in group.get("devices", {}) or not bearer_source() else "bearer"
+                if mode == "device":
+                    if browser_hold:
+                        group["attempts"].pop(key)
+                        group.pop("hold", None)
+                    if not device_ready(host, scope, story, proof, step, node, path, group, lambda: save(records)):
+                        continue
+                runtime(group, lambda: save(records), retry)
                 group.pop("hold", None)
                 group["attempts"][key] = "started"
                 save(records)
-                rc = execute(node, step, path, lambda ident: hold("Confirm device " + ident + " in the signed-in EvalBook window."))
+                rc = invoke(node, step, path, mode).returncode
                 if rc == 0:
                     group["attempts"][key] = "submitted"
-                    group.pop("hold", None)
                 else:
                     group["attempts"][key] = "held"
                     detail = {20: "Update the plugin to match the signed EvalBook runner program.",
                               21: "Check access to the pinned EvalBook program and its private local cache."}.get(rc)
-                    if not detail and "hold" not in group:
-                        detail = "Check the local EvalBook device and execution service."
-                    hold((detail or group["hold"]) + " Then run proofs --retry-held.")
+                    hold((detail or "Check the local EvalBook device and execution service.") + " Then run proofs --retry-held.")
                 save(records)
             if steps and any(v == "submitted" for v in group["attempts"].values()):
                 result = host.tool("proof_result", **args)

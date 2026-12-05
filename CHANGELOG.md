@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.8 (5 December 2026)
+
+- The Codex manager asks in chat before enrolling this computer for a specific local EvalBook proof. Approval resumes the same proof and key. A decline leaves the check unclaimed.
+
 ## 0.38.7 (4 December 2026)
 
 - Codex now discovers approved local checks for its signed-in person and runs the pinned EvalBook container client, including when the owner answered in ChatGPT. A proof-only watcher adds this behavior alongside an older supervisor.

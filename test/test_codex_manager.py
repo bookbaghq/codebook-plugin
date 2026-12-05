@@ -767,6 +767,17 @@ def settings_question_handoff():
         target = dict(story="owned", decision=23)
         publication = dict(factory=request["factory"], workflow={"workflow": scope["workflow"]}, story=grouped,
                            on_you=True, delivery="chat", draft_publication=draft, review_args=target)
+        host_decision = dict(decision=15, status="pending", can_answer=True, question="Allow this device for the displayed proof?")
+        host_target = {**scope, "decision": 15}
+        device = dict(factory=request["factory"], workflow=publication["workflow"], story=grouped,
+                      on_you=True, delivery="chat", kind="proof_host", proof_host=host_decision,
+                      review_args=host_target, answer_with=["review_proof_host"])
+        hidden_devices = [dict(device, on_you=False), dict(device, delivery="board_only"), dict(device, story=primary),
+                          dict(device, workflow={"workflow":"elsewhere"}), dict(device, review_args={**host_target, "decision":16}),
+                          dict(device, proof_host={**host_decision, "status":"approved"}), dict(device, answer_with=[])]
+        manager.observe_settings_questions({"view":"person", "items":hidden_devices + [device,device]})
+        assert manager.state["settings_questions"] == {"proof-host:15": {"story":"owned", "question":host_decision["question"],
+            "review":{"tool":"review_proof_host","arguments":host_target}}}
         hidden_drafts = [dict(publication, on_you=False), dict(publication, delivery="board_only"),
                          dict(publication, workflow={"workflow": "otherWorkflow"}), dict(publication, story=primary),
                          dict(publication, review_args=dict(target, decision=24)), dict(publication, review_args={}),

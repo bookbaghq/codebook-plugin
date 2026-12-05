@@ -753,6 +753,17 @@ class Manager:
             story_in_scope = same_workflow and owns_story(first, owned, manage_ready)
             answers = item.get("answer_with") or []
             kind, run = item.get("kind"), item.get("run")
+            host_request = item.get("proof_host")
+            if kind == "proof_host" and isinstance(host_request, dict):
+                decision = host_request.get("decision")
+                target = {**scope, "decision": decision}
+                question = host_request.get("question")
+                if (story_in_scope and type(decision) is int and decision > 0 and host_request.get("status") == "pending"
+                        and host_request.get("can_answer") is True and "review_proof_host" in answers
+                        and item.get("review_args") == target and isinstance(question, str) and question.strip()):
+                    questions[f"proof-host:{decision}"] = {"story": story, "question": question,
+                        "review": {"tool": "review_proof_host", "arguments": target}}
+                continue
             if kind == "focused_check":
                 receipt = focused_question(host, scope, item.get("focused_check"), first, story_in_scope,
                                            owned, manage_ready, statuses)
