@@ -839,6 +839,62 @@ def settings_question_handoff():
         assert not manager.state["interaction_required"]
 
 
+def station_question_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    scope = dict(SCOPE)
+    card = {"story": "owned", "reference": "#375"}
+    base = dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]},
+                story=card, on_you=True, delivery="chat")
+    station = dict(base, kind="approval", run=5, station="QA", answer_with=["approve_station", "send_back"])
+    blocked = dict(base, kind="blocked", run=6, reserved="spending", failure_code="crew_budget",
+                   why="The local limit is reached.", answer_with=["start_card", "move_card"])
+    single = dict(base, kind="focused_check", focused_check={"criterion": 8, "name": "smoke", "evidence": "command"})
+    group = dict(id="focused-" + "a" * 64, repository="o/r", command="npm test", members=[
+        {"story": {"story": "done"}, "approved": {"id": 1}}, {"story": {"story": "continuing"}, "continuation": {"action": "wait"}},
+        {"story": {"story": "elsewhere"}}, {"story": card}])
+    grouped = dict(base, kind="focused_check", workflow=None, story=None, focused_check=group)
+    command = dict(base, kind="command", command_run_id=7, answer_with=[])
+
+    class ReadHost:
+        def __init__(self):
+            self.reads = []
+
+        def tool(self, name, **args):
+            assert name == "story_status" and args == dict(scope, story=args["story"], limit=1)
+            self.reads.append(args["story"])
+            workflow = "different" if args["story"] == "elsewhere" else scope["workflow"]
+            return {"story": {"story": args["story"]}, "factory": base["factory"], "workflow": {"workflow": workflow}}
+
+    def collect(rows, manage_ready=False):
+        host = ReadHost()
+        items = api["personal_items"]({"view": "person", "items": rows})
+        receipts = api["Manager"].scoped_questions(host, scope, items, {"#375"}, manage_ready, {})
+        return receipts, host.reads
+
+    rows = [station, dict(station, kind="person", run=9), single, grouped, command,
+            dict(command, story=None, command_run_id=11), blocked, dict(blocked, failure_code="governance_review", run=10,
+                                                                       reserved="person_approval")]
+    ignored = [dict(command, command_run_id=None), dict(command, workflow=None), dict(command, on_you=False),
+               dict(station, story={"story": "unowned"}), dict(station, delivery="board_only"),
+               dict(blocked, failure_code="timeout"), dict(single, focused_check={"criterion": 8, "name": "x"}),
+               dict(grouped, focused_check=dict(group, members=group["members"][:3]))]
+    receipts, reads = collect(ignored)
+    assert not receipts and not reads
+    receipts, reads = collect(rows + rows)
+    assert set(receipts) == {"station:owned:5", "station:owned:9", "focused:owned:8", group["id"], "command:7",
+                             "blocked:owned:6", "blocked:owned:10"} and reads == ["owned"]
+    assert receipts["station:owned:5"]["run"] == 5 and receipts["station:owned:5"]["review"] == {
+        "tool": "story_status", "arguments": dict(scope, story="owned", limit=1)}
+    assert receipts["focused:owned:8"]["review"]["arguments"] == {"factory": scope["factory"], "story": "owned"}
+    assert receipts[group["id"]]["review"] == {"tool": "proof_checks", "arguments": {
+        "factory": scope["factory"], "repository": "o/r", "story": "owned"}}
+    assert receipts["command:7"]["review"] == {"tool": "review_command_request", "arguments": dict(scope, request=7)}
+    receipts, reads = collect(rows, manage_ready=True)
+    assert "command:11" in receipts and reads == ["elsewhere", "owned"]
+    receipts, _ = collect([dict(command, story=None, workflow=None)], manage_ready=True)
+    assert not receipts
+
+
 def interactive_question_entry():
     api = runpy.run_path(str(SCRIPT))
     for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
@@ -962,4 +1018,6 @@ if __name__ == "__main__":
         print("ok 13 - desktop notifications and stopped manager status point to the connected chat")
         question_watcher_lifecycle()
         print("ok 14 - question watcher coexists with a legacy supervisor and deduplicates across restarts without dispatch")
-        print("1..14")
+        station_question_handoff()
+        print("ok 15 - scoped station, check, budget and command questions reach chat through read-only reviews")
+        print("1..15")

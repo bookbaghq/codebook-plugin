@@ -33,8 +33,8 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     and the proof run that decided it. When a pass is recorded blocked or failed and the card names acceptance criteria
     ("did not produce verified evidence for…", or "The story's acceptance criteria wait on it"), read them out with
     each `why`, and route only the actual gap: a missing named test or failing code needs a fix; missing execution capability needs that capability. Existing passing exact-head evidence is reused, not rerun merely for a new station. A push puts every run-shown criterion back to `none` until a
-    proof runs on the new commit. A `sign_off` criterion waits for the person on the story's card on the website: tell
-    them which, with the story's link; you cannot sign it.
+    proof runs on the new commit. For a person-owned `sign_off`, show the exact criterion with
+    `preview_criterion_signoff` and ask for their attestation. Record their explicit approval with the preview's revision and hash.
   - **The model.** CodeBook picks it: `manager_brief.stations[].model.here` (the same as the run's
     `brief.run_here.model.here`). Pass `here.claude` (`haiku`, `sonnet`, `opus` or `fable`) as `model`; when it is
     null, leave `model` out (the session's own model: a station that writes code, or a crew). When the person names a

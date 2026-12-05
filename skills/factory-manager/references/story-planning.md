@@ -99,7 +99,7 @@ sentence, and `evidence` says what will show it:
 | `command` | a step of the repository's recipe: `test`, `build`, `lint` or `typecheck` | anywhere a proof runs, here included |
 | `browser` | the page's path, such as `/settings` | a browser check on the factory's own runner |
 | `http` | the call and its status, such as `GET /api/health 200` | CodeBook's hosted sandbox only |
-| `sign_off` | what the person checks (optional) | the person, on the story's card on the website |
+| `sign_off` | what the person checks (optional) | the person, in the manager chat or on the story card |
 
 - These stories run here, so prefer a named test or a recipe step: that is what `request_proof` can show on this
   computer. Use `http` or `browser` only when the factory can run them, and `sign_off` only where nothing can be run.
