@@ -972,6 +972,46 @@ def story_run_limit_handoff():
                                                 "review": other["blocked_on"]["propose_with"]}]
 
 
+def project_choice_row(story="adopted"):
+    factory = SCOPE["factory"]
+    choices = [{"project": name, "effect": effect, "tool": tool, "link_id": link,
+                "arguments": {"factory": factory, "link_id": link, "revision": "snapshot1"}}
+               for name, effect, tool, link in (("Bookbag", "Use this project", "select_evalbook_proof_project", 3),
+                    ("Archive", "Reconnect first", "reconnect_evalbook_proof_project", 4))]
+    return {"factory": {"factory": factory}, "workflow": {"workflow": SCOPE["workflow"]}, "story": {"story": story},
+            "kind": "blocked", "on_you": True, "delivery": "chat", "answer_with": ["list_evalbook_proof_projects"],
+            "proof_project_choice": {"factory": factory, "revision": "snapshot1", "question": "Choose a proof project.", "choices": choices}}
+
+
+def project_selection_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    status_calls = []
+    class Reader:
+        def tool(self, tool, **args):
+            status_calls.append((tool, args))
+            return {field: {field: args[field]} for field in ("factory", "workflow", "story")}
+    def collect(rows):
+        return api["Manager"].scoped_questions(Reader(), SCOPE, rows, {"owned"}, False, {})
+    row = project_choice_row("owned")
+    packet = row["proof_project_choice"]
+    first = packet["choices"][0]
+    key = "proof-project:factoryA:snapshot1"
+    expected = {"story": "owned", "question": packet["question"], "review": {
+        "tool": "list_evalbook_proof_projects", "arguments": {"factory": SCOPE["factory"]}}}
+    assert collect([row, row]) == {key: expected} and not status_calls
+    grouped = dict(project_choice_row("outside"), workflow={"workflow": "other"},
+                   affected_stories=[{"story": "outside"}, {"story": "owned"}])
+    assert collect([grouped, grouped]) == {key: expected}
+    assert status_calls == [("story_status", {**SCOPE, "story": "owned", "limit": 1})]
+    assert not collect([dict(row, **change) for change in ({"on_you": False}, {"delivery": "board_only"},
+        {"answer_with": []}, {"factory": {"factory": "other"}}, {"workflow": {"workflow": "other"}})])
+    assert not collect([dict(row, proof_project_choice=dict(packet, **change)) for change in (
+        {"factory": "other"}, {"choices": []}, {"choices": [first, first]}, {"choices": [dict(first, tool="set_workspace_flow")]},
+        {"choices": [dict(first, arguments=dict(first["arguments"], revision="old"))]},
+        {"choices": [dict(first, arguments=dict(first["arguments"], factory="other"))]},
+        {"choices": [dict(first, link_id=True, arguments=dict(first["arguments"], link_id=True))]})])
+
+
 def independent_settings_row(kind):
     reviewer = kind == "factory_change"
     decision = ("fe844cab-aaec-495a-9502-34f7f15b1c53" if reviewer else "194652f2-f713-4bfa-8fa7-d586abb933f7")
@@ -1051,7 +1091,7 @@ def question_watcher_lifecycle():
                "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
                "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
         reviewer = independent_settings_row("factory_change")
-        cfg = {"questions_only": True, "questions": [row, reviewer,
+        cfg = {"questions_only": True, "questions": [row, reviewer, project_choice_row(), project_choice_row(),
                 dict(independent_settings_row("manager_setting"), delivery="board_only"), {**row, "on_you": False, "question_id": 8},
                 {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
                 {**row, "story": {"story": "unowned"}, "question_id": 10}]}
@@ -1069,7 +1109,7 @@ def question_watcher_lifecycle():
                 until(lambda: (root / "notices").exists())
                 first = status()
                 assert first["running"] and first["phase"] == "watching" and first["last_read"] > 0
-                assert set(first["settings_questions"]) == {"question:adopted:7", "factory_change:" + reviewer["review_args"]["change"]}
+                assert set(first["settings_questions"]) == {"question:adopted:7", "proof-project:factoryA:snapshot1", "factory_change:" + reviewer["review_args"]["change"]}
                 assert cli("questions-start", check=False).returncode
                 stop()
                 cli("questions-start")
@@ -1138,4 +1178,6 @@ if __name__ == "__main__":
         print("ok 17 - a factory setting proposal surfaces its exact target once for its authorized owner")
         independent_settings_handoff()
         print("ok 18 - independent reviewer and requester receive the exact personal factory setting reviews")
-        print("1..18")
+        project_selection_handoff()
+        print("ok 19 - proof project choices are scoped and deduplicated for the connected person")
+        print("1..19")

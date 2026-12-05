@@ -260,6 +260,39 @@ def owns_story(card, owned, manage_ready):
         manage_ready or story in owned or card.get("reference") in owned)
 
 
+def affected_story(host, scope, item, first, same_workflow, owned, manage_ready, statuses):
+    for member in item.get("affected_stories") or [first]:
+        if not owns_story(member, owned, manage_ready):
+            continue
+        story = member["story"]
+        in_workflow = same_workflow if story == first.get("story") else scoped_story_status(host, scope, story, statuses)
+        if in_workflow:
+            return story
+    return None
+
+
+def proof_project_question(packet, factory):
+    if not isinstance(packet, dict) or packet.get("factory") != factory:
+        return None
+    revision, question, options = (packet.get(field) for field in ("revision", "question", "choices"))
+    if (not isinstance(revision, str) or not revision.strip() or not isinstance(question, str) or not question.strip()
+            or not isinstance(options, list) or not options):
+        return None
+    seen = set()
+    for option in options:
+        if not isinstance(option, dict):
+            return None
+        link, args = option.get("link_id"), option.get("arguments")
+        if (type(link) is not int or link <= 0 or link in seen
+                or option.get("tool") not in ("select_evalbook_proof_project", "reconnect_evalbook_proof_project")
+                or not isinstance(args, dict) or type(args.get("link_id")) is not int
+                or args != {"factory": factory, "revision": revision, "link_id": link}
+                or any(not isinstance(option.get(k), str) or not option[k].strip() for k in ("project", "effect"))):
+            return None
+        seen.add(link)
+    return question
+
+
 def setting_question(factory, story, item, blocker):
     """Record the exact settings review the interactive host may present to the owner."""
     args, question = item.get("review_args"), item.get("question")
@@ -785,6 +818,16 @@ class Manager:
             story_in_scope = same_workflow and owns_story(first, owned, manage_ready)
             answers = item.get("answer_with") or []
             kind, run = item.get("kind"), item.get("run")
+            if kind == "blocked" and "proof_project_choice" in item:
+                packet = item["proof_project_choice"]
+                question = proof_project_question(packet, scope["factory"])
+                if question and isinstance(answers, list) and "list_evalbook_proof_projects" in answers:
+                    story = affected_story(host, scope, item, first, same_workflow, owned, manage_ready, statuses)
+                    if story:
+                        key = f"proof-project:{scope['factory']}:{packet['revision']}"
+                        questions.setdefault(key, {"story": story, "question": question, "review": {
+                            "tool": "list_evalbook_proof_projects", "arguments": {"factory": scope["factory"]}}})
+                continue
             if kind in ("factory_change", "manager_setting"):
                 if (workflow is not None or item.get("story") is not None or item.get("status") != "pending"
                         or item.get("can_answer") is not True or item.get("reserved") != "person_approval"):
@@ -897,20 +940,10 @@ class Manager:
                     or not isinstance(consent.get("question_id"), str) or not consent["question_id"]
                     or not isinstance(consent.get("question"), str) or not consent["question"]):
                 continue
-            for member in item.get("affected_stories") or [first]:
-                story = member.get("story") if isinstance(member, dict) else None
-                if not isinstance(story, str) or not STORY.fullmatch(story):
-                    continue
-                followed = story in owned or member.get("reference") in owned
-                primary = story == first.get("story")
-                if not followed and not manage_ready:
-                    continue
-                in_workflow = same_workflow if primary else scoped_story_status(host, scope, story, statuses)
-                if not in_workflow:
-                    continue
+            story = affected_story(host, scope, item, first, same_workflow, owned, manage_ready, statuses)
+            if story:
                 questions[consent["question_id"]] = {"story": story, "question": consent["question"],
                     "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": story}}}
-                break
         return questions
 
     def record(self, reason):
