@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.4 (4 December 2026)
+
+- Codex notifies the owner about milestone retries and individual criteria waiting for their sign-off. Opening a notification uses the workflow’s connector review.
+
 ## 0.38.3 (4 December 2026)
 
 - Desktop notifications tell you how to review a waiting decision in Codex or ChatGPT. Manager status includes the CodeBook connector call for your workflow, including when the supervisor is stopped.

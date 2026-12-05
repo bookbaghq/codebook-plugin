@@ -672,12 +672,41 @@ class Manager:
             same_workflow = isinstance(workflow, dict) and workflow.get("workflow") == scope["workflow"]
             if not isinstance(first, dict):
                 continue
+            story = first.get("story")
+            story_in_scope = (same_workflow and isinstance(story, str) and STORY.fullmatch(story)
+                              and (self.config["manage_ready"] or story in owned or first.get("reference") in owned))
+            answers = item.get("answer_with") or []
+            if item.get("kind") == "milestone_check":
+                retry, route = item.get("milestone_retry"), item.get("route")
+                if not same_workflow or not isinstance(retry, dict) or not isinstance(route, dict):
+                    continue
+                order, check = route.get("order"), route.get("check")
+                target = {**scope, "order": order, "check": check}
+                if (route.get("factory") == scope["factory"] and route.get("owner") == "person" and route.get("action") == "review"
+                        and isinstance(order, str) and re.fullmatch(r"wo[1-9][0-9]*", order) and type(check) is int and check > 0
+                        and (self.config["manage_ready"] or order in self.state["milestone_orders"])
+                        and "review_milestone_retry" in answers and item.get("review_args") == target
+                        and isinstance(retry.get("question"), str) and retry["question"].strip()):
+                    questions[f"retry:{order}:{check}"] = {"order": order, "question": retry["question"],
+                        "review": {"tool": "review_milestone_retry", "arguments": target}}
+                continue
+            if item.get("kind") == "sign_off":
+                if not story_in_scope or "preview_criterion_signoff" not in answers or not isinstance(item.get("sign_off"), list):
+                    continue
+                for criterion in item["sign_off"]:
+                    if not isinstance(criterion, dict):
+                        continue
+                    identifier, title = criterion.get("criterion"), criterion.get("text")
+                    if type(identifier) is int and identifier > 0 and isinstance(title, str) and title.strip():
+                        questions[f"signoff:{story}:{identifier}"] = {"story": story, "question": title,
+                            "review": {"tool": "preview_criterion_signoff", "arguments": {
+                                "factory": scope["factory"], "story": story, "criterion": identifier}}}
+                continue
             draft = item.get("draft_publication")
             if isinstance(draft, dict):
                 decision, story = draft.get("id"), first.get("story")
-                if (same_workflow and draft.get("status") == "pending" and draft.get("can_answer") is True
-                        and type(decision) is int and decision > 0 and isinstance(story, str) and STORY.fullmatch(story)
-                        and (self.config["manage_ready"] or story in owned or first.get("reference") in owned)
+                if (story_in_scope and draft.get("status") == "pending" and draft.get("can_answer") is True
+                        and type(decision) is int and decision > 0
                         and item.get("review_args") == {"story": story, "decision": decision}
                         and isinstance(draft.get("question"), str) and draft["question"]):
                     questions[f"draft:{decision}"] = {"story": story, "question": draft["question"],
@@ -688,10 +717,8 @@ class Manager:
             if consent is None and item.get("kind") == "question":
                 story, decision, question = first.get("story"), item.get("question_id"), item.get("question")
                 answers = item.get("answer_with")
-                if (same_workflow and item.get("reserved") and isinstance(answers, list) and "answer_question" in answers
-                        and type(decision) is int and decision > 0 and isinstance(question, str) and question.strip()
-                        and isinstance(story, str) and STORY.fullmatch(story)
-                        and (self.config["manage_ready"] or story in owned or first.get("reference") in owned)):
+                if (story_in_scope and item.get("reserved") and isinstance(answers, list) and "answer_question" in answers
+                        and type(decision) is int and decision > 0 and isinstance(question, str) and question.strip()):
                     questions[f"question:{story}:{decision}"] = {"story": story, "question_id": decision, "question": question,
                         "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}
                 continue

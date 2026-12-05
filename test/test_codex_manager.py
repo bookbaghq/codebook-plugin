@@ -793,6 +793,33 @@ def settings_question_handoff():
         assert not manager.state["interaction_required"]
 
 
+        criterion = dict(criterion=81, text="Confirm the agreed purchase was completed.")
+        signoff = dict(ordinary, kind="sign_off", answer_with=["preview_criterion_signoff"], sign_off=[criterion])
+        route = dict(factory=scope["factory"], order="wo73", check=97, owner="person", action="review")
+        target = dict(scope, order="wo73", check=97)
+        retry = dict(publication, story=None, kind="milestone_check", route=route, review_args=target,
+                     answer_with=["review_milestone_retry"], milestone_retry={"question": "Start attempt six?"})
+        retry.pop("draft_publication")
+        invalid = [dict(signoff, on_you=False), dict(signoff, delivery="board_only"), dict(signoff, story=primary),
+                   dict(signoff, sign_off=[dict(criterion, criterion=0)]), dict(retry, review_args=dict(target, check=98)),
+                   dict(retry, workflow={"workflow": "otherWorkflow"}), dict(retry, delivery="board_only")]
+        manager.observe_settings_questions({"for_person": invalid + [retry]})
+        assert not manager.state["interaction_required"]
+        manager.config = dict(config, manage_ready=True)
+        before = len(alerts)
+        manager.observe_settings_questions({"for_person": [retry, signoff, retry, signoff]})
+        manager.observe_settings_questions({"for_person": [retry, signoff]})
+        assert len(alerts) == before + 1
+        assert manager.state["settings_questions"] == {
+            "retry:wo73:97": {"order": "wo73", "question": "Start attempt six?", "review": {
+                "tool": "review_milestone_retry", "arguments": target}},
+            "signoff:owned:81": {"story": "owned", "question": criterion["text"], "review": {
+                "tool": "preview_criterion_signoff", "arguments": {
+                    "factory": scope["factory"], "story": "owned", "criterion": 81}}}}
+        manager.observe_settings_questions({"for_person": []})
+        assert not manager.state["interaction_required"]
+
+
 def interactive_question_entry():
     api = runpy.run_path(str(SCRIPT))
     for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
