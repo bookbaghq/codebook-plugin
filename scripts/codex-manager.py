@@ -767,6 +767,18 @@ class Manager:
                         "question": f"Review command request #{command}?",
                         "review": {"tool": "review_command_request", "arguments": {**scope, "request": command}}}
                 continue
+            blocker = item.get("blocked_on")
+            if kind == "blocked" and isinstance(blocker, dict) and blocker.get("missing") == "evalbook_policy":
+                args, question = item.get("review_args"), item.get("question")
+                if (story_in_scope and item.get("reserved") == "person_approval"
+                        and isinstance(answers, list) and "change_factory_setting" in answers
+                        and isinstance(question, str) and question.strip()
+                        and isinstance(args, dict) and set(args) == {"factory", "setting", "value", "reason"}
+                        and args["factory"] == scope["factory"] and args["setting"] == "allow_external_runtimes"
+                        and args["value"] == "on" and isinstance(args["reason"], str) and args["reason"].strip()):
+                    questions.setdefault(f"evalbook-policy:{scope['factory']}", {"story": story, "question": question,
+                        "review": {"tool": "change_factory_setting", "arguments": args}})
+                continue
             blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
                 item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
             if kind in ("approval", "person") or blocked:
