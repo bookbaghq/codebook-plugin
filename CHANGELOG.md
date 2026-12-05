@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.5 (4 December 2026)
+
+- An existing Codex manager can now receive desktop notifications for its workflow’s pending decisions through a separate questions-only watcher. The watcher uses the signed-in CodeBook connection without starting workers or model turns.
+
 ## 0.38.4 (4 December 2026)
 
 - Codex notifies the owner about milestone retries and individual criteria waiting for their sign-off. Opening a notification uses the workflow’s connector review.

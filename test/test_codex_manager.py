@@ -35,6 +35,15 @@ def fake_server():
         method, params = msg["method"], msg["params"]
         cfg = json.loads((root/"factory.json").read_text())
         turns = json.loads((root/"turns.json").read_text())
+        if cfg.get("questions_only"):
+            assert method in ("initialize", "account/read", "thread/start", "mcpServer/tool/call")
+            if method == "thread/start":
+                assert params["ephemeral"] is True and params["sandbox"] == "read-only"
+            if method == "mcpServer/tool/call":
+                assert params["server"] == "codebook" and params["tool"] == "needs_you"
+                assert params["arguments"] == {**SCOPE, "view": "person"}
+                with (root/"question_reads").open("a") as log:
+                    log.write("read\n")
         value = {}
         if method == "account/read":
             value = {"account": {"type": "chatgpt"}}
@@ -85,7 +94,13 @@ def fake_server():
             elif tool == "work_orders":
                 data = {"order": args["order"], "work_order": {"status": "open"}, "milestones": []}
             elif tool == "needs_you":
-                data = {"for_person": [], "for_manager": []}
+                rows = cfg.get("questions", [])
+                counts = {"for_person": len(rows), "for_manager": 0, "by_kind": {}}
+                data = {"view": args.get("view", "manager"), "items": rows, "total": len(rows),
+                        "on_you": sum(row.get("on_you") is True for row in rows), "counts": counts,
+                        "digest": {}, "next": ""}
+                if args.get("view") != "person":
+                    data.update(for_person=rows, for_manager=[])
             elif tool == "factory_operations":
                 data = {"snapshot": {"control": {"paused": cfg["paused"]}, "tiles": cfg.get("tiles", {}), "status": cfg.get("status", {}), "holds": []}}
             elif tool == "list_my_work":
@@ -732,8 +747,12 @@ def settings_question_handoff():
         assert manager.state["settings_questions"] == {"q42": {"story": "owned", "question": receipt["question"],
             "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": "owned"}}}}
         assert manager.state["interaction_required"] is True
+        manager.observe_settings_questions({"view": "person", "items": [request]})
+        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
+        manager.observe_settings_questions({"view": "manager", "items": []})
+        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
         manager.observe_settings_questions()
-        assert calls == ["needs_you", "story_status"]
+        assert calls == ["needs_you", "story_status", "story_status"]
         manager.record("pending")
         manager = api["Manager"](folder, config, host)
         host.attention = None
@@ -828,7 +847,7 @@ def interactive_question_entry():
             notify.assert_called_once()
             command = notify.call_args.args[0]
             assert command[0] == executable
-            assert "In your Codex or ChatGPT chat, ask CodeBook: What Factory decisions need my answer?" in command[-1]
+            assert "Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it." in command[-1]
     with tempfile.TemporaryDirectory() as folder:
         result = subprocess.run([sys.executable, str(SCRIPT), "status", "--factory", SCOPE["factory"],
                                  "--workflow", SCOPE["workflow"]], capture_output=True, text=True, check=True,
@@ -836,6 +855,65 @@ def interactive_question_entry():
         status = json.loads(result.stdout)
         assert not status["running"] and not status["enabled"]
         assert status["questions_in_chat"] == {"tool": "needs_you", "arguments": {**SCOPE, "view": "person"}}
+
+
+def question_watcher_lifecycle():
+    import fcntl
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        folder = root / "state/codebook/codex-manager/factoryA/wf9"
+        folder.mkdir(parents=True)
+        codex = root / "codex"
+        codex.write_text("#!" + sys.executable + "\nimport runpy, sys\nsys.argv=['fixture','--host-fixture']\nrunpy.run_path("
+                         + repr(str(Path(__file__).resolve())) + ", run_name='__main__')\n")
+        codex.chmod(0o700)
+        for binary in ("osascript", "notify-send"):
+            executable = root / binary
+            executable.write_text("#!/bin/sh\necho notice >> \"$CODEBOOK_TEST_FIXTURE/notices\"\n")
+            executable.chmod(0o700)
+        env = {**os.environ, "PATH": str(root), "CODEBOOK_TEST_FIXTURE": scratch, "XDG_STATE_HOME": str(root / "state")}
+        def cli(action, check=True):
+            return subprocess.run([sys.executable, str(SCRIPT), action, "--factory", SCOPE["factory"],
+                                   "--workflow", SCOPE["workflow"]], capture_output=True, text=True,
+                                  check=check, timeout=8, env=env)
+        def status():
+            return json.loads(cli("status").stdout)["question_watcher"]
+        def stop():
+            cli("questions-stop")
+            until(lambda: not status()["running"])
+        row = {"kind": "question", "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"},
+               "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
+               "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
+        cfg = {"questions_only": True, "questions": [row, {**row, "on_you": False, "question_id": 8},
+                {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
+                {**row, "story": {"story": "unowned"}, "question_id": 10}]}
+        write(root / "factory.json", cfg)
+        write(root / "turns.json", [])
+        # An already running legacy manager holds its own lock. Its controls and journal stay byte-for-byte intact.
+        with (folder / "owner.lock").open("a+") as station:
+            fcntl.flock(station, fcntl.LOCK_EX)
+            assert cli("questions-start", check=False).returncode
+            write(folder / "control.json", {**SCOPE, "running": True, "cwd": scratch, "stories": ["assigned"]})
+            write(folder / "status.json", {"adopted": ["adopted"], "cursor": 35})
+            saved = {p: p.read_bytes() for p in (folder / "control.json", folder / "status.json")}
+            try:
+                cli("questions-start")
+                until(lambda: (root / "notices").exists())
+                first = status()
+                assert first["running"] and first["phase"] == "watching" and first["last_read"] > 0
+                assert set(first["settings_questions"]) == {"question:adopted:7"}
+                assert cli("questions-start", check=False).returncode
+                stop()
+                cli("questions-start")
+                until(lambda: status().get("phase") == "watching")
+                assert (root / "notices").read_text().splitlines() == ["notice"]
+                assert (root / "question_reads").read_text().splitlines() == ["read", "read"]
+                assert all(p.read_bytes() == content for p, content in saved.items())
+                assert json.loads((root / "turns.json").read_text()) == []
+            finally:
+                stop()
+            assert status()["phase"] == "stopped"
+            assert json.loads(cli("status").stdout)["running"]
 
 
 def runner_proof_prompt():
@@ -882,4 +960,6 @@ if __name__ == "__main__":
         print("ok 12 - detached manager hands scoped settings questions to chat using read-only receipts")
         interactive_question_entry()
         print("ok 13 - desktop notifications and stopped manager status point to the connected chat")
-        print("1..13")
+        question_watcher_lifecycle()
+        print("ok 14 - question watcher coexists with a legacy supervisor and deduplicates across restarts without dispatch")
+        print("1..14")
