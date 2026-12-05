@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.10 (5 December 2026)
+
+- When a factory requires independent review of a settings change, its manager can bring the proposal to an eligible reviewer in chat.
+
 ## 0.38.9 (5 December 2026)
 
 - When a story reaches its run limit, the Codex manager can show the owner CodeBook's proposed factory-wide limit in chat. Stories waiting on the same change share one question.

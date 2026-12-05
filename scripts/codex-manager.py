@@ -27,6 +27,7 @@ import local_evalbook
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,70}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 STORY = re.compile(r"(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_-]{1,70})")
+DECISION_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 INTERVAL = 30
 RECONCILE = 180
 MAX_ATTEMPTS = 3
@@ -784,6 +785,25 @@ class Manager:
             story_in_scope = same_workflow and owns_story(first, owned, manage_ready)
             answers = item.get("answer_with") or []
             kind, run = item.get("kind"), item.get("run")
+            if kind in ("factory_change", "manager_setting"):
+                if (workflow is not None or item.get("story") is not None or item.get("status") != "pending"
+                        or item.get("can_answer") is not True or item.get("reserved") != "person_approval"):
+                    continue
+                tool = "review_" + kind
+                target = item.get("review_args")
+                field = "change" if kind == "factory_change" else "decision"
+                decision = target.get(field) if isinstance(target, dict) else None
+                question = item.get("question")
+                if (not isinstance(answers, list) or tool not in answers or not isinstance(decision, str)
+                        or not DECISION_UUID.fullmatch(decision) or target != {"factory": scope["factory"], field: decision}
+                        or not isinstance(question, str) or not question.strip()):
+                    continue
+                if kind == "factory_change" and (type(item.get("change_id")) is not int or item["change_id"] <= 0):
+                    continue
+                if item.get("decision") != decision:
+                    continue
+                questions[f"{kind}:{decision}"] = {"question": question, "review": {"tool": tool, "arguments": target}}
+                continue
             host_request = item.get("proof_host")
             if kind == "proof_host" and isinstance(host_request, dict):
                 decision = host_request.get("decision")
