@@ -932,6 +932,46 @@ def external_runtime_policy_handoff():
     assert not collect([dict(row, **changes) for changes in variants])
 
 
+def story_run_limit_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    factory = SCOPE["factory"]
+    args = {"factory": factory, "setting": "max_runs_per_card", "value": "2", "reason":
+            "The story has used 1 runs. Raise the per-story limit to 2 so eligible waiting work can resume."}
+    question = ("Raise the limit from 1 to 2 runs per story in Bookbag? This applies to every story in the factory. "
+                "Eligible waiting runs will resume.")
+    def row(arguments):
+        return {"kind": "blocked", "reserved": "spending", "factory": {"factory": factory},
+                "workflow": {"workflow": SCOPE["workflow"]}, "story": {"story": "owned"}, "run": 4,
+                "label": "Story run limit", "on_you": True, "delivery": "chat", "question": question,
+                "answer_with": ["change_factory_setting"], "review_args": arguments,
+                "blocked_on": {"kind": "policy", "missing": "max_runs_per_card",
+                               "detail": "This story has used 1 runs. The factory allows 1 per story.",
+                               "propose_with": {"tool": "change_factory_setting", "arguments": arguments}}}
+    def collect(rows):
+        return api["Manager"].scoped_questions(None, SCOPE, rows, {"owned", "second"}, False, {})
+    first = row(args)
+    later = row(dict(args, value="10000"))
+    later["question"] = "Raise the limit to 10000 runs per story in Bookbag?"
+    receipts = collect([first, dict(first, story={"story": "second"}), later, first])
+    assert list(receipts.values()) == [{"story": "owned", "question": item["question"],
+                                        "review": item["blocked_on"]["propose_with"]} for item in (first, later)]
+    assert list(receipts) == [f"factory-setting:{factory}:max_runs_per_card:{n}" for n in (2, 10000)]
+    variants = [{"workflow": None}, {"factory": {"factory": "elsewhere"}}, {"story": {"story": "elsewhere"}},
+                {"delivery": "board_only"}, {"on_you": False}, {"answer_with": []}, {"reserved": "person_approval"},
+                {"review_args": dict(args, value="3")}, {"blocked_on": {"missing": "max_runs_per_card"}},
+                {"blocked_on": dict(first["blocked_on"], propose_with={"tool": "start_card", "arguments": args})},
+                {"blocked_on": dict(first["blocked_on"], missing="milestone_attempts")}]
+    assert not collect([dict(first, **changes) for changes in variants])
+    assert not collect([row(dict(args, **changes)) for changes in (
+        {"setting": "max_spend"}, {"factory": "elsewhere"}, {"extra": "unscoped"}, {"reason": ""},
+        {"value": 2}, {"value": "0"}, {"value": "-1"}, {"value": "1.5"}, {"value": "10001"})])
+    other = row(dict(args, setting="manager_recovery", value="on", reason="Enable manager recovery."))
+    other["blocked_on"]["missing"] = "manager_recovery"
+    other.update(reserved="person_approval", question="Enable manager recovery for Bookbag?")
+    assert list(collect([other]).values()) == [{"story": "owned", "question": other["question"],
+                                                "review": other["blocked_on"]["propose_with"]}]
+
+
 def interactive_question_entry():
     api = runpy.run_path(str(SCRIPT))
     for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
@@ -1059,4 +1099,6 @@ if __name__ == "__main__":
         print("ok 15 - scoped station, check, budget and command questions reach chat through read-only reviews")
         external_runtime_policy_handoff()
         print("ok 16 - external runtime policy holds surface the exact scoped settings review once")
-        print("1..16")
+        story_run_limit_handoff()
+        print("ok 17 - a factory setting proposal surfaces its exact target once for its authorized owner")
+        print("1..17")
