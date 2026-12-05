@@ -123,3 +123,5 @@ python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 The supervisor reads the final native counters for its assigned turn and sends one fenced receipt through CodeBook. It exports counts only to EvalBook projects whose trace sharing was on when the run finished. An unmeasured run stays unknown. Delivery retries and idle observation run in the supervisor process. The private supervisor status shows outstanding receipts under `usage_pending`. Interactive chats outside an assigned station have separate usage.
 
 Each new station starts a fresh thread with a 64,000-token automatic compaction threshold. This applies only to supervisor-created threads. Store the task checkpoint, repository revision and evidence on the story so the next station can retrieve what it needs.
+
+A personal question carries the affected story and an exact question ID. The supervisor delivers it to the owning chat even when its blocker has no matching action. The interactive manager records the person’s words and follows their guidance there. A refusal or deferral keeps the story on hold.

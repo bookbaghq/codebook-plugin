@@ -21,7 +21,9 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 - **Retry.** Retry a failed run with guidance that names what failed (`start_card { story, guidance }`). After two
   retries for the same cause, stop retrying and say in one line what blocks it. Then take the next story.
 
-**What each of the six things covers:**
+**Decisions requiring explicit approval**
+
+Ask about any other blocker when progress requires the person’s decision or information. A predefined action or category is optional.
 
 1. **Spending money.** Anything that is billed: a story or station run in CodeBook's cloud (`run_location: "cloud"`,
    `set_station_cloud`, an overnight work order), the planner (`plan_work_order`), a sub-manager or a message that

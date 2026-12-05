@@ -23,18 +23,11 @@ Read the relevant case for a person review, waiting question, failed run or fina
   nobody here answers it. Say so, and follow the story until it moves.
 - **A question from a run**: an agent's `request_person` (`waiting.question`), the manager's `ask_person` or an
   escalation (`story_status.question`), or a `needs_you` item. The plugin wakes this session with "CodeBook: #57 has a
-  question for you …: "<text>"". Read it first: is it one of the six things?
-  - **One of the six** (money, production data, a delete, a secret or key, a real outside account, a person's
-    merge): ask it in the chat with its text and likely answers, then `answer_question { story, answer, question }`
-    with the person's words: the run goes back to its runner (`waiting.on: "runner"`) and its next brief carries the
-    answers. For an outside account, say first what the local route already covered, and offer to skip that check.
-  - **A question about delivery** (a split, an order, where a fix belongs, an agent or model, a retry): decide it.
-    Do not put it to the person, and do not write your decision as the person's answer (`answer_question` carries
-    the person's own words). Give the run your decision instead: `stop_card { story, reason }`, then `start_card {
-    story, guidance: "Manager's decision: …" }`, so the next run reads it. Say the decision in one line in the chat.
-  - **A question about what is wanted** (the requirement has two readings, and neither the story, the code nor the
-    board says which): ask the person in the chat, with the likely answers, and pass their words to
-    `answer_question`. Do not hold the other stories for it.
+  question for you …". Refresh `needs_you` and match its person, scope, delivery and question ID.
+  Ask the saved question even for a new kind of blocker. Pass the person's words and the exact returned `answer_args` to
+  `answer_question`. For a manager blocker use `disposition: "hold"` when the person declines or defers.
+  Use saved guidance to continue the same story in this manager session. A separate permission, settings change or
+  station approval still needs its own current proposal and consent. Continue independent stories while waiting.
   Never `approve_station` in place of an answer.
 - **A story waiting for another story** (`waiting.on: "story"`): nothing for you or the worker to do. Say which story it waits
   for (`waiting.waits_for`); a fresh run starts by itself when that one is through. Only the person lifts the wait, on the card.
@@ -43,12 +36,12 @@ Read the relevant case for a person review, waiting question, failed run or fina
   failed (`start_card { story, guidance }`), or send the story to the station that can fix it (`send_card`). After two
   retries for the same cause, stop retrying and say in one line what blocks it (`stop_card` when a run is still
   going); then take the next story. Say each retry in one line: "Build failed on #58 (type error in `export.ts`):
-  retrying with that as guidance, try 1 of 2." Never ask whether to retry.
+  retrying with that as guidance, try 1 of 2." Retry within saved limits. Ask when further progress needs the person’s decision.
 
 To steer a Run here story use `assign_work`, `start_card`, `send_card`, `stop_card`. On any card of the factory:
 `move_card { factory, card, to }` (a station, or `"backlog"` to park it), `update_card { factory, card, title?,
 description?, priority?, labels?, story_points? }`, `delete_card { factory, card, confirm_title }` (rule 1). To ask the
-person something about a card (one of the six things, or what is wanted), `ask_person { factory, card, question,
+person for a decision or information only they can provide about a card, `ask_person { factory, card, question,
 choices? }` (it goes on the card and in their `needs_you`), and ask it in the chat too: one sentence that says what
 only they can give. Never a question about delivery. To ask an agent a question use
 `ask_agent`: its `answer_here` names the agent, the call that fetches its skill (`manager_brief { factory, agent }`)

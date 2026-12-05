@@ -826,6 +826,22 @@ def settings_question_handoff():
         assert not manager.state["interaction_required"]
 
 
+        binding = {"kind": "escalation", "story": "owned", "question": 51}
+        unfamiliar = dict(ordinary, kind="new_blocker", reserved=None, answer_with=None, answer_args=binding,
+                          situation="manager_blocker", question="Which launch window?", **{"for": "person"})
+        for invalid in [dict(unfamiliar, on_you=False), dict(unfamiliar, delivery="board_only"),
+                        dict(unfamiliar, question_id=52), dict(unfamiliar, story=primary),
+                        dict(unfamiliar, run=51), dict(unfamiliar, **{"for": "manager"})]:
+            manager.observe_settings_questions({"for_person": [invalid]})
+            assert not manager.state["interaction_required"]
+        before = len(alerts)
+        manager.observe_settings_questions({"for_person": [unfamiliar, unfamiliar]})
+        manager.observe_settings_questions({"for_person": [unfamiliar]})
+        assert len(alerts) == before + 1
+        assert manager.state["settings_questions"]["question:owned:escalation:51"]["answer_args"] == binding
+        manager.observe_settings_questions({"for_person": []})
+        assert not manager.state["interaction_required"]
+
         criterion = dict(criterion=81, text="Confirm the agreed purchase was completed.")
         signoff = dict(ordinary, kind="sign_off", answer_with=["preview_criterion_signoff"], sign_off=[criterion])
         route = dict(factory=scope["factory"], order="wo73", check=97, owner="person", action="review")

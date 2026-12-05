@@ -260,12 +260,11 @@ for direct Git publication. See the [local Codex manager guide](docs/codex-local
 
 The manager decides how the work gets delivered. It says what it decided in one line, and never asks you about it:
 whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a
-station, and whether to retry a failed run (two retries for the same cause, then it says what blocks the story and
+station within its saved settings, and whether to retry a failed run within its saved limits (two retries for the same cause, then it says what blocks the story and
 takes the next one).
 
-It asks you only for these: spending money, touching production data, deleting things, secrets and keys, a real
-outside account that no stand-in can replace, and a merge where the factory keeps a person's station. Everything else
-about delivering the work it decides itself. What you want built is still yours to say: the story writer may ask
+When the manager needs information or a decision from you, it asks in chat and uses your answer to continue, even when the blocker has no matching action. It needs your explicit approval for spending money, touching production data, deleting things, secrets and keys, a real
+outside account that no stand-in can replace, and a merge where the factory keeps a person's station. What you want built is still yours to say: the story writer may ask
 about the scope and what "done" looks like, and writes down what it assumed.
 
 A change to the factory itself (an agent, a station, a limit) is offered in one sentence and made on your yes; the
@@ -323,7 +322,7 @@ Passing a check by hand is the last resort.
 4. **"Proceed?"** where the factory's setting for new stories says to ask, then the stations, as above.
 
 On the board, Claude can also move and edit any card (`move_card`, `update_card`), ask you something on a card
-(`ask_person`: one of the six things, or what you want, never how to deliver it), and set a station's model
+(`ask_person`: a decision or information the manager needs from you), and set a station's model
 (`set_station_model`, after your yes). It deletes a card (`delete_card`)
 only after "proceed?", and CodeBook refuses unless the card's exact title is given.
 
@@ -528,7 +527,7 @@ The plugin runs a confirmed Python static-site recipe or, on macOS with Seatbelt
 | --- | --- |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
 | `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (the checkouts `/factory status` shows), and `art.ts` (the illustrations, small WebP). |
-| `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, "proceed?", stations, what it decides and the six things it asks a person, taking the next story, narration. |
+| `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, "proceed?", stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
 | `skills/factory-manager/references/knowledge-contract.md` | The knowledge contract both clients follow: who owns what, bounded reads, gap reports and absent tools. It holds no project knowledge. |
 | `skills/factory-manager/scripts/knowledge-contract.mjs`, `read-knowledge-guidance.mjs` | The contract's selector: it reads the advertised tools and CodeBook's answers on standard input and names the next step, and prints the contract as a skill file. No connector or model call. |
 | `agents/factory-worker.md` | The sub-agent that works one station run here as that station's agent, testing on a local copy of the app it builds itself. |
