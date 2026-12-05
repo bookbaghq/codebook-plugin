@@ -271,6 +271,14 @@ def affected_story(host, scope, item, first, same_workflow, owned, manage_ready,
     return None
 
 
+PROOF_PROJECT_SELECTORS = {
+    "select_evalbook_proof_project": "link_id",
+    "reconnect_evalbook_proof_project": "link_id",
+    "link_evalbook_proof_project": "project_id",
+    "create_evalbook_proof_project": "project_name",
+}
+
+
 def proof_project_question(packet, factory):
     if not isinstance(packet, dict) or packet.get("factory") != factory:
         return None
@@ -280,16 +288,23 @@ def proof_project_question(packet, factory):
         return None
     seen = set()
     for option in options:
-        if not isinstance(option, dict):
+        if not isinstance(option, dict) or not isinstance(option.get("tool"), str):
             return None
-        link, args = option.get("link_id"), option.get("arguments")
-        if (type(link) is not int or link <= 0 or link in seen
-                or option.get("tool") not in ("select_evalbook_proof_project", "reconnect_evalbook_proof_project")
-                or not isinstance(args, dict) or type(args.get("link_id")) is not int
-                or args != {"factory": factory, "revision": revision, "link_id": link}
+        selector = PROOF_PROJECT_SELECTORS.get(option["tool"])
+        if selector is None:
+            return None
+        value, args = option.get(selector), option.get("arguments")
+        if selector == "link_id":
+            if type(value) is not int or value <= 0:
+                return None
+        elif not isinstance(value, str) or not value.strip():
+            return None
+        identity = (selector, value)
+        if (identity in seen or not isinstance(args, dict) or type(args.get(selector)) is not type(value)
+                or args != {"factory": factory, "revision": revision, selector: value}
                 or any(not isinstance(option.get(k), str) or not option[k].strip() for k in ("project", "effect"))):
             return None
-        seen.add(link)
+        seen.add(identity)
     return question
 
 
