@@ -259,6 +259,37 @@ def owns_story(card, owned, manage_ready):
         manage_ready or story in owned or card.get("reference") in owned)
 
 
+def setting_question(factory, story, item, blocker):
+    """Record the exact settings review the interactive host may present to the owner."""
+    args, question = item.get("review_args"), item.get("question")
+    answers = item.get("answer_with")
+    if (not isinstance(answers, list) or "change_factory_setting" not in answers
+            or not isinstance(question, str) or not question.strip()
+            or not isinstance(args, dict) or set(args) != {"factory", "setting", "value", "reason"}
+            or args["factory"] != factory
+            or any(not isinstance(value, str) or not value.strip() for value in args.values())):
+        return None
+    review = {"tool": "change_factory_setting", "arguments": args}
+    setting, value = args["setting"], args["value"]
+    if blocker.get("missing") == "evalbook_policy":
+        # Older servers supplied review_args alone for this single known action.
+        if (item.get("reserved") != "person_approval" or (setting, value) != ("allow_external_runtimes", "on")
+                or ("propose_with" in blocker and blocker["propose_with"] != review)):
+            return None
+        key = f"evalbook-policy:{factory}"
+    else:
+        if (blocker.get("kind") != "policy" or blocker.get("propose_with") != review
+                or item.get("reserved") not in ("person_approval", "spending")
+                or not re.fullmatch(r"[a-z][a-z0-9_]*", setting)):
+            return None
+        if blocker.get("missing") == "max_runs_per_card" or setting == "max_runs_per_card":
+            if (blocker.get("missing") != setting or item.get("reserved") != "spending"
+                    or not re.fullmatch(r"[1-9][0-9]{0,3}|10000", value)):
+                return None
+        key = f"factory-setting:{factory}:{setting}:{value}"
+    return key, {"story": story, "question": question, "review": review}
+
+
 def focused_question(host, scope, check, first, story_in_scope, owned, manage_ready, statuses):
     if not isinstance(check, dict):
         return None
@@ -779,16 +810,11 @@ class Manager:
                         "review": {"tool": "review_command_request", "arguments": {**scope, "request": command}}}
                 continue
             blocker = item.get("blocked_on")
-            if kind == "blocked" and isinstance(blocker, dict) and blocker.get("missing") == "evalbook_policy":
-                args, question = item.get("review_args"), item.get("question")
-                if (story_in_scope and item.get("reserved") == "person_approval"
-                        and isinstance(answers, list) and "change_factory_setting" in answers
-                        and isinstance(question, str) and question.strip()
-                        and isinstance(args, dict) and set(args) == {"factory", "setting", "value", "reason"}
-                        and args["factory"] == scope["factory"] and args["setting"] == "allow_external_runtimes"
-                        and args["value"] == "on" and isinstance(args["reason"], str) and args["reason"].strip()):
-                    questions.setdefault(f"evalbook-policy:{scope['factory']}", {"story": story, "question": question,
-                        "review": {"tool": "change_factory_setting", "arguments": args}})
+            if kind == "blocked" and isinstance(blocker, dict) and (
+                    "propose_with" in blocker or blocker.get("missing") in ("evalbook_policy", "max_runs_per_card")):
+                receipt = setting_question(scope["factory"], story, item, blocker) if story_in_scope else None
+                if receipt:
+                    questions.setdefault(*receipt)
                 continue
             blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
                 item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
