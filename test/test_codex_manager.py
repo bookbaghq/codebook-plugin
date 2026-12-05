@@ -972,6 +972,38 @@ def story_run_limit_handoff():
                                                 "review": other["blocked_on"]["propose_with"]}]
 
 
+def independent_settings_row(kind):
+    reviewer = kind == "factory_change"
+    decision = ("fe844cab-aaec-495a-9502-34f7f15b1c53" if reviewer else "194652f2-f713-4bfa-8fa7-d586abb933f7")
+    return {"factory": {"factory": SCOPE["factory"], "name": "Bookbag"}, "workflow": None, "story": None,
+            "kind": kind, "status": "pending", "can_answer": True, "on_you": True, "delivery": "chat",
+            "reserved": "person_approval", "answer_with": ["review_" + kind],
+            "question": "Approve the proposed change?" if reviewer else "Apply the reviewed change?",
+            "review_args": {"factory": SCOPE["factory"], "change" if reviewer else "decision": decision},
+            **({"change_id": 19} if reviewer else {"decision": decision})}
+
+
+def independent_settings_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    def collect(rows):
+        # An authenticated person can have a factory-level review with no assigned stories.
+        return api["Manager"].scoped_questions(None, SCOPE, rows, set(), False, {})
+    for kind, field in (("factory_change", "change"), ("manager_setting", "decision")):
+        row = independent_settings_row(kind)
+        args = row["review_args"]
+        expected = {"question": row["question"], "review": {"tool": "review_" + kind, "arguments": args}}
+        assert collect([row, row]) == {f"{kind}:{args[field]}": expected}
+        variants = [{"on_you": False}, {"can_answer": False}, {"delivery": "board_only"}, {"status": "approved"},
+                    {"reserved": "spending"}, {"factory": {"factory": "wrong"}}, {"story": {"story": "owned"}},
+                    {"workflow": {"workflow": SCOPE["workflow"]}}, {"question": " "}, {"answer_with": ["answer_" + kind]},
+                    {"answer_with": "review_" + kind}, {"review_args": dict(args, factory="wrong")},
+                    {"review_args": dict(args, revision=4)}, {"review_args": dict(args, **{field: 19})},
+                    {"review_args": {"factory": SCOPE["factory"]}}, {"review_args": None}]
+        variants += ([{"change_id": False}, {"change_id": -1}] if field == "change" else
+                     [{"decision": independent_settings_row("factory_change")["review_args"]["change"]}])
+        assert not collect([dict(row, **variant) for variant in variants])
+
+
 def interactive_question_entry():
     api = runpy.run_path(str(SCRIPT))
     for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
@@ -1017,7 +1049,9 @@ def question_watcher_lifecycle():
         row = {"kind": "question", "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"},
                "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
                "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
-        cfg = {"questions_only": True, "questions": [row, {**row, "on_you": False, "question_id": 8},
+        reviewer = independent_settings_row("factory_change")
+        cfg = {"questions_only": True, "questions": [row, reviewer,
+                dict(independent_settings_row("manager_setting"), delivery="board_only"), {**row, "on_you": False, "question_id": 8},
                 {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
                 {**row, "story": {"story": "unowned"}, "question_id": 10}]}
         write(root / "factory.json", cfg)
@@ -1034,7 +1068,7 @@ def question_watcher_lifecycle():
                 until(lambda: (root / "notices").exists())
                 first = status()
                 assert first["running"] and first["phase"] == "watching" and first["last_read"] > 0
-                assert set(first["settings_questions"]) == {"question:adopted:7"}
+                assert set(first["settings_questions"]) == {"question:adopted:7", "factory_change:" + reviewer["review_args"]["change"]}
                 assert cli("questions-start", check=False).returncode
                 stop()
                 cli("questions-start")
@@ -1101,4 +1135,6 @@ if __name__ == "__main__":
         print("ok 16 - external runtime policy holds surface the exact scoped settings review once")
         story_run_limit_handoff()
         print("ok 17 - a factory setting proposal surfaces its exact target once for its authorized owner")
-        print("1..17")
+        independent_settings_handoff()
+        print("ok 18 - independent reviewer and requester receive the exact personal factory setting reviews")
+        print("1..18")
