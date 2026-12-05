@@ -331,8 +331,7 @@ only after "proceed?", and CodeBook refuses unless the card's exact title is giv
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
 edit), test runs, operations (pause and resume,
 alerts), a story's outcome (report a production problem) and the dashboard. The order of a work order's items is the
-manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the kill switch and
-autonomy stay on the website.
+manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager presents supported autonomy changes for approval in chat. The owner controls the kill switch on the website.
 
 **Models.** Each station's agent runs on the Claude model CodeBook picks for it: the station's own when it is a Claude
 model, otherwise Sonnet (or this session's model for a station that writes code). A station that asks for another
