@@ -30,6 +30,17 @@ To manage the whole local workflow, add `--manage-ready` when starting the super
 
 The supervisor lists pending EvalBook permission, draft publication, milestone retry, criterion sign-off and personal story questions for followed stories or the managed workflow under `settings_questions` in `status`. It refreshes these from CodeBook, even while a station is waiting for an execution connection. On a macOS or Linux desktop with notifications enabled, a new question triggers a local notification. In a Codex or ChatGPT chat connected to CodeBook, ask “What Factory decisions need my answer?” The chat reads the current questions directly from CodeBook. The `questions_in_chat` field in `status` gives the exact connector call for this workflow and works with the supervisor stopped. The desktop notification itself starts no chat turn.
 
+To receive notifications alongside an older supervisor, run these commands from the updated plugin package. The watcher uses the saved manager checkout and follows its current story and workflow ownership. It reads the signed-in person’s questions every three minutes. Starting and stopping the watcher leaves station controls and workers alone.
+
+```sh
+python3 scripts/codex-manager.py questions-start --factory FACTORY_ID --workflow wf22
+python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
+python3 scripts/codex-manager.py questions-stop --factory FACTORY_ID --workflow wf22
+```
+
+The `question_watcher` status shows its process, last successful read and pending questions. On a headless desktop, use status or ask the connected chat to show the decisions.
+
+
 In chat, the manager reads the current question. For EvalBook permission, it opens `review_evalbook_permission`. One answer covers the stories sharing that permission. For each draft it opens `review_draft_publication` with the decision and story from CodeBook. Approval applies to the displayed repository and commit. For a retry, it opens the exact work order and attempt with `review_milestone_retry`. For a sign-off, it shows the exact criterion with `preview_criterion_signoff` and asks for your attestation. For other personal questions it matches the story and question ID and uses the action CodeBook supplied for that question. If you request a factory settings change while manager permission is off, CodeBook asks for that permission first, then asks about your original change separately once permission is active.
 
 For an order this supervisor confirmed, `status` lists current operator questions under `milestone_orders`. It asks once per check when CodeBook routes the decision to you. Pending proof, held checks and existing repairs let independent work continue. An authorized manager retry is journaled before dispatch. After a disconnect, the supervisor reconciles the original attempt against its recorded history. It never waives a check on your behalf.
