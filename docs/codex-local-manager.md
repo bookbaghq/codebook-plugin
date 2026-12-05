@@ -14,6 +14,17 @@ python3 scripts/codex-manager.py start --factory FACTORY_ID --workflow wf22 --cw
 python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 ```
 
+The active supervisor reads `local_proofs` for its signed-in person and workflow. It rechecks the local receipt, repository and container engine, then runs EvalBook’s pinned program with its device authorization. Signing and the final result belong to EvalBook. An approval in ChatGPT, Codex or the native board reaches this same queue. The host uses an available Podman or Docker engine. An approved local check can start the existing Podman VM selected by a loopback connection. If startup fails, the manager records one hold for that proof and offers a retry. If EvalBook asks for device confirmation, approve the fingerprint shown for the intended check in its signed-in window.
+
+An older running supervisor can keep supervising while the installed plugin watches for approved proofs. Run `proofs-start` once for that workflow. This companion uses the signed-in connector and EvalBook, starts zero model turns, and takes no station assignments. `proofs-stop` stops polling after the current proof. The questions-only watcher continues to read questions only.
+
+```sh
+python3 scripts/codex-manager.py proofs-start --factory FACTORY_ID --workflow wf22
+python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
+```
+
+For a one-time discovery and execution from the connected Codex manager chat, run `proofs --factory FACTORY_ID --workflow wf22`. Read `local_proofs` in the status for host prerequisites. Once a failed device or program issue is resolved, run `proofs --retry-held --factory FACTORY_ID --workflow wf22` to retry the existing authorized receipt. New signed work is created through CodeBook only.
+
 Run here workers use the signed-in local subscription. CodeBook records actual native usage as receipts arrive. The `local_tokens_used` status field counts acknowledged gross tokens. Pending measurements can arrive while other workers are running. The provider's subscription limits, access permissions, factory pause and configured concurrency still apply.
 
 To upgrade a supervisor that has a saved token ceiling, use its existing script to stop it and wait until `status` shows `running: false`. Install the updated plugin, then run its `start` command with the same factory, workflow and checkout. Remove `--local-token-budget` from any old launch command. The supervisor retires the old ceiling and preserves the event cursor, assigned work, fences, usage receipts and pending operator decisions. A previous trial checkpoint is retained under `previous_token_trial`.

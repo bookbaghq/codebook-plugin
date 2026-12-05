@@ -62,6 +62,9 @@ def fake_server():
                 assert params["threadId"] == "observe"
             if tool == "factory_events":
                 data = {"last_event": cfg["cursor"], "events": cfg.get("events", [])}
+            elif tool == "local_proofs":
+                assert args == SCOPE
+                data = {"proofs": []}
             elif tool == "manager_brief":
                 rows = [{"ready": ready, "workflow": "Software", "story": story,
                          "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}], decided_by: "manager" }}',
