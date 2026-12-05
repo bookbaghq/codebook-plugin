@@ -976,11 +976,11 @@ def independent_settings_row(kind):
     reviewer = kind == "factory_change"
     decision = ("fe844cab-aaec-495a-9502-34f7f15b1c53" if reviewer else "194652f2-f713-4bfa-8fa7-d586abb933f7")
     return {"factory": {"factory": SCOPE["factory"], "name": "Bookbag"}, "workflow": None, "story": None,
-            "kind": kind, "status": "pending", "can_answer": True, "on_you": True, "delivery": "chat",
+            "kind": kind, "decision": decision, "status": "pending", "can_answer": True, "on_you": True, "delivery": "chat",
             "reserved": "person_approval", "answer_with": ["review_" + kind],
             "question": "Approve the proposed change?" if reviewer else "Apply the reviewed change?",
             "review_args": {"factory": SCOPE["factory"], "change" if reviewer else "decision": decision},
-            **({"change_id": 19} if reviewer else {"decision": decision})}
+            **({"change_id": 19, "revision": 3, "digest": "e" * 64} if reviewer else {})}
 
 
 def independent_settings_handoff():
@@ -998,9 +998,10 @@ def independent_settings_handoff():
                     {"workflow": {"workflow": SCOPE["workflow"]}}, {"question": " "}, {"answer_with": ["answer_" + kind]},
                     {"answer_with": "review_" + kind}, {"review_args": dict(args, factory="wrong")},
                     {"review_args": dict(args, revision=4)}, {"review_args": dict(args, **{field: 19})},
-                    {"review_args": {"factory": SCOPE["factory"]}}, {"review_args": None}]
-        variants += ([{"change_id": False}, {"change_id": -1}] if field == "change" else
-                     [{"decision": independent_settings_row("factory_change")["review_args"]["change"]}])
+                    {"review_args": {"factory": SCOPE["factory"]}}, {"review_args": None},
+                    {"decision": None}, {"decision": "df7c9db2-3af8-4113-bd66-91f4274db300"}]
+        if field == "change":
+            variants += [{"change_id": False}, {"change_id": -1}]
         assert not collect([dict(row, **variant) for variant in variants])
 
 

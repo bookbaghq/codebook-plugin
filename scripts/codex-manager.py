@@ -800,7 +800,7 @@ class Manager:
                     continue
                 if kind == "factory_change" and (type(item.get("change_id")) is not int or item["change_id"] <= 0):
                     continue
-                if kind == "manager_setting" and item.get("decision") != decision:
+                if item.get("decision") != decision:
                     continue
                 questions[f"{kind}:{decision}"] = {"question": question, "review": {"tool": tool, "arguments": target}}
                 continue
