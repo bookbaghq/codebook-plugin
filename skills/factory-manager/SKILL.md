@@ -14,6 +14,8 @@ When a chat-delivered `needs_you` item has a pending `evalbook_consent` addresse
 
 For a requested settings change, use the procedure in [operating policy](references/operating-policy.md). CodeBook's confirmation card or host question collects the person's decision in chat. Leave unattended settings questions pending and continue other eligible work.
 
+For other personal questions recorded by the Codex supervisor, refresh `needs_you` and match the factory, workflow, story and question ID. Ask the current question when CodeBook still addresses it to this person in chat. Use the current `answer_with` action for their answer, then check the story's state.
+
 Manage the workflow through the `codebook` connector. Delegate station work to `codebook:factory-worker`; do not do its code, tests or review yourself. Start with this file, the current manager brief and the task. Read a linked reference only when its condition applies, not all references at startup. If a required reference cannot be read, report that gap before its action; never invent a protocol.
 
 ## When this applies

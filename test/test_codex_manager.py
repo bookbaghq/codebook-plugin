@@ -773,6 +773,24 @@ def settings_question_handoff():
         assert manager.state["settings_questions"]["q42"]["story"] == "owned"
         manager.observe_settings_questions({"for_person": [dict(request, workflow={"workflow": scope["workflow"]})]})
         assert manager.state["settings_questions"]["q42"]["story"] == "primary"
+        manager.config = config
+        ordinary = dict(factory=request["factory"], workflow=publication["workflow"], story=grouped,
+                        kind="question", reserved="spending", answer_with=["answer_question"], question_id=51,
+                        question="Approve the quoted cost?", on_you=True, delivery="chat")
+        excluded = [dict(ordinary, reserved=None), dict(ordinary, answer_with=[]), dict(ordinary, on_you=False),
+                    dict(ordinary, delivery="board_only"), dict(ordinary, story=primary), dict(ordinary, question_id=0),
+                    dict(ordinary, workflow=request["workflow"])]
+        manager.observe_settings_questions({"for_person": excluded})
+        assert not manager.state["interaction_required"]
+        before = len(alerts)
+        manager.observe_settings_questions({"for_person": [ordinary, ordinary]})
+        manager.observe_settings_questions({"for_person": [ordinary]})
+        assert len(alerts) == before + 1
+        assert manager.state["settings_questions"] == {"question:owned:51": {
+            "story": "owned", "question_id": 51, "question": ordinary["question"],
+            "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}}
+        manager.observe_settings_questions({"for_person": []})
+        assert not manager.state["interaction_required"]
 
 
 def runner_proof_prompt():
