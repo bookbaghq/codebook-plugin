@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.11 (5 December 2026)
+
+- The Codex manager brings available EvalBook proof projects to the person when a signed check needs a project selection or reconnection.
+
 ## 0.38.10 (5 December 2026)
 
 - When a factory requires independent review of a settings change, its manager can bring the proposal to an eligible reviewer in chat.
