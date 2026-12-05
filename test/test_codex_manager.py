@@ -94,7 +94,13 @@ def fake_server():
             elif tool == "work_orders":
                 data = {"order": args["order"], "work_order": {"status": "open"}, "milestones": []}
             elif tool == "needs_you":
-                data = {"for_person": cfg.get("questions", []), "for_manager": []}
+                rows = cfg.get("questions", [])
+                counts = {"for_person": len(rows), "for_manager": 0, "by_kind": {}}
+                data = {"view": args.get("view", "manager"), "items": rows, "total": len(rows),
+                        "on_you": sum(row.get("on_you") is True for row in rows), "counts": counts,
+                        "digest": {}, "next": ""}
+                if args.get("view") != "person":
+                    data.update(for_person=rows, for_manager=[])
             elif tool == "factory_operations":
                 data = {"snapshot": {"control": {"paused": cfg["paused"]}, "tiles": cfg.get("tiles", {}), "status": cfg.get("status", {}), "holds": []}}
             elif tool == "list_my_work":
@@ -741,8 +747,12 @@ def settings_question_handoff():
         assert manager.state["settings_questions"] == {"q42": {"story": "owned", "question": receipt["question"],
             "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": "owned"}}}}
         assert manager.state["interaction_required"] is True
+        manager.observe_settings_questions({"view": "person", "items": [request]})
+        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
+        manager.observe_settings_questions({"view": "manager", "items": []})
+        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
         manager.observe_settings_questions()
-        assert calls == ["needs_you", "story_status"]
+        assert calls == ["needs_you", "story_status", "story_status"]
         manager.record("pending")
         manager = api["Manager"](folder, config, host)
         host.attention = None

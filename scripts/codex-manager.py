@@ -245,6 +245,13 @@ def scoped_story_status(host, scope, story, statuses):
     return statuses[story]
 
 
+def personal_items(needs):
+    if not isinstance(needs, dict):
+        return None
+    rows = needs.get("items") if needs.get("view") == "person" else needs.get("for_person")
+    return rows if isinstance(rows, list) else None
+
+
 def development_route(config, brief, status, story):
     """A host assignment never authorizes a new story or an unrelated checkout."""
     routes = config.get("development_routes", {})
@@ -658,9 +665,10 @@ class Manager:
                 needs = self.host.tool("needs_you", factory=scope["factory"])
             except (Hold, OSError):
                 return
-        if not isinstance(needs, dict) or not isinstance(needs.get("for_person"), list):
+        rows = personal_items(needs)
+        if rows is None:
             return
-        questions = self.scoped_questions(self.host, scope, needs, set(self.config["stories"]) | set(self.state["adopted"]),
+        questions = self.scoped_questions(self.host, scope, rows, set(self.config["stories"]) | set(self.state["adopted"]),
                                           self.config["manage_ready"], self.state["milestone_orders"])
         new_question = bool(questions.keys() - self.state["settings_questions"].keys())
         self.state["settings_questions"] = questions
@@ -672,9 +680,9 @@ class Manager:
                 self.notify_question()
 
     @staticmethod
-    def scoped_questions(host, scope, needs, owned, manage_ready, milestone_orders):
+    def scoped_questions(host, scope, rows, owned, manage_ready, milestone_orders):
         questions, statuses = {}, {}
-        for item in needs["for_person"]:
+        for item in rows:
             if (not isinstance(item, dict) or not isinstance(item.get("factory"), dict)
                     or item["factory"].get("factory") != scope["factory"] or item.get("on_you") is not True
                     or item.get("delivery") != "chat"):
@@ -1619,11 +1627,12 @@ def watch_questions(watcher):
                     host = Host(config["cwd"])
                     host.open(config["cwd"])
                 needs = host.tool("needs_you", **scope, view="person")
-                if not isinstance(needs.get("for_person"), list):
+                rows = personal_items(needs)
+                if rows is None:
                     raise Hold("CodeBook returned an unsupported personal questions list.")
                 station = read(folder / "status.json", {})
                 owned = set(config.get("stories", [])) | set(station.get("adopted", []))
-                questions = Manager.scoped_questions(host, scope, needs, owned, config.get("manage_ready", False),
+                questions = Manager.scoped_questions(host, scope, rows, owned, config.get("manage_ready", False),
                                                      station.get("milestone_orders", {}))
                 new_questions = questions.keys() - state.get("settings_questions", {}).keys()
                 state.update(phase="watching", settings_questions=questions, last_read=int(time.time()))
