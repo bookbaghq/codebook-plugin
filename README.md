@@ -252,8 +252,8 @@ wrong; it never falls back to the session's folder. Code stations work in a work
 **Your computer** setting, the session's folder is the checkout, as before.
 
 Claude chat and ChatGPT on the web use the connected CodeBook manager to review work and answer Factory questions.
-Stations that need a checkout run on a configured local host or in CodeBook's cloud. A local Codex supervisor
-can work a station on your computer. Claude Code supplies its own Factory pane, `/factory` commands and shell hook
+Stations that need a checkout run on a configured local host or in CodeBook's cloud. Codex can work a station in a checkout too,
+through its local supervisor. Claude Code supplies its own Factory pane, `/factory` commands and shell hook
 for direct Git publication. See the [local Codex manager guide](docs/codex-local-manager.md).
 
 ### What the manager decides, and what it asks you
