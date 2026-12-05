@@ -252,6 +252,42 @@ def personal_items(needs):
     return rows if isinstance(rows, list) else None
 
 
+def owns_story(card, owned, manage_ready):
+    story = card.get("story") if isinstance(card, dict) else None
+    return isinstance(story, str) and STORY.fullmatch(story) and (
+        manage_ready or story in owned or card.get("reference") in owned)
+
+
+def focused_question(host, scope, check, first, story_in_scope, owned, manage_ready, statuses):
+    if not isinstance(check, dict):
+        return None
+    if "members" not in check:
+        criterion, name = check.get("criterion"), check.get("name")
+        if (not story_in_scope or type(criterion) is not int or criterion <= 0 or check.get("evidence") != "command"
+                or not isinstance(name, str) or not name.strip()):
+            return None
+        story = first["story"]
+        return f"focused:{story}:{criterion}", {"story": story, "criterion": criterion,
+            "question": f"Which focused check should verify criterion #{criterion}, {name}?",
+            "review": {"tool": "proof_checks", "arguments": {"factory": scope["factory"], "story": story}}}
+    group, command, repo = check.get("id"), check.get("command"), check.get("repository")
+    if (not isinstance(group, str) or not re.fullmatch(r"focused-[a-f0-9]{64}", group)
+            or not isinstance(command, str) or not command.strip()
+            or not isinstance(repo, str) or not REPOSITORY.fullmatch(repo)
+            or not isinstance(check["members"], list)):
+        return None
+    for member in check["members"]:
+        if not isinstance(member, dict) or member.get("approved") or member.get("continuation"):
+            continue
+        card = member.get("story")
+        if owns_story(card, owned, manage_ready) and scoped_story_status(host, scope, card["story"], statuses):
+            story = card["story"]
+            return group, {"story": story, "group": group,
+                "question": f"Review the focused check for {repo} that runs {command}?",
+                "review": {"tool": "proof_checks", "arguments": {"factory": scope["factory"], "story": story, "repository": repo}}}
+    return None
+
+
 def development_route(config, brief, status, story):
     """A host assignment never authorizes a new story or an unrelated checkout."""
     routes = config.get("development_routes", {})
@@ -693,9 +729,34 @@ class Manager:
             if not isinstance(first, dict):
                 continue
             story = first.get("story")
-            story_in_scope = (same_workflow and isinstance(story, str) and STORY.fullmatch(story)
-                              and (manage_ready or story in owned or first.get("reference") in owned))
+            story_in_scope = same_workflow and owns_story(first, owned, manage_ready)
             answers = item.get("answer_with") or []
+            kind, run = item.get("kind"), item.get("run")
+            if kind == "focused_check":
+                receipt = focused_question(host, scope, item.get("focused_check"), first, story_in_scope,
+                                           owned, manage_ready, statuses)
+                if receipt:
+                    questions[receipt[0]] = receipt[1]
+                continue
+            if kind == "command":
+                command = item.get("command_run_id")
+                if ((story_in_scope or (not first and same_workflow and manage_ready))
+                        and type(command) is int and command > 0):
+                    questions[f"command:{command}"] = {"story": story, "command_run_id": command,
+                        "question": f"Review command request #{command}?",
+                        "review": {"tool": "review_command_request", "arguments": {**scope, "request": command}}}
+                continue
+            blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
+                item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
+            if kind in ("approval", "person") or blocked:
+                actions = ("start_card", "move_card") if blocked else ("approve_station", "send_back")
+                if story_in_scope and type(run) is int and run > 0 and any(action in answers for action in actions):
+                    question = (item.get("why") or "Which next action do you authorize?") if blocked else (
+                        f"How should {first.get('reference') or story} proceed at {item.get('station') or 'this station'}?")
+                    key = "blocked" if blocked else "station"
+                    questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, "question": question,
+                        "review": {"tool": "story_status", "arguments": {**scope, "story": story, "limit": 1}}}
+                continue
             if item.get("kind") == "milestone_check":
                 retry, route = item.get("milestone_retry"), item.get("route")
                 if not same_workflow or not isinstance(retry, dict) or not isinstance(route, dict):

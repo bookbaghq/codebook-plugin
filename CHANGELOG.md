@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.6 (4 December 2026)
+
+- The Codex manager and questions-only watcher now surface station decisions, missing focused checks, budget and governance holds, and pending command reviews addressed to the signed-in person.
+
 ## 0.38.5 (4 December 2026)
 
 - An existing Codex manager can now receive desktop notifications for its workflow’s pending decisions through a separate questions-only watcher. The watcher uses the signed-in CodeBook connection without starting workers or model turns.
