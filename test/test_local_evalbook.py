@@ -1,4 +1,6 @@
 """Exercise approval discovery through the signed proof transport without starting any live work."""
+import base64
+import hashlib
 import copy
 import fcntl
 import os
@@ -17,6 +19,8 @@ SCOPE = {'factory': 'bookbag', 'workflow': 'wf1'}
 STORY = 'saved-story'
 PROOF = 4
 KEY = 'fp_' + 'a' * 32
+PUBLIC_KEY = 'MCowBQYDK2VwAyEA' + 'A' * 43
+HASH = hashlib.sha256(base64.urlsafe_b64decode(PUBLIC_KEY + '=')).hexdigest()
 REPO = 'bookbaghq/fixture'
 ACTION = {'kind': 'evalbook_local_command', 'proof_id': KEY, 'project_id': 12,
           'repository': REPO, 'url': bridge.ORIGIN}
@@ -33,6 +37,8 @@ class Host:
         self.pending = True
         self.result = copy.deepcopy(QUEUED)
         self.workflow = SCOPE['workflow']
+        self.device = {'decision': 18, 'proof': PROOF, 'story': STORY, 'proof_id': KEY,
+                       'project_id': 12, 'key_sha256': HASH, 'status': 'pending'}
 
     def tool(self, name, **args):
         self.calls.append((name, args))
@@ -42,6 +48,10 @@ class Host:
             return {k: {k: v} for k, v in {**SCOPE, 'workflow': self.workflow, 'story': STORY}.items()}
         if name == 'proof_result' and args == {'story': STORY, 'proof': PROOF, 'factory': 'bookbag', 'wait_ms': 0}:
             return self.result
+        if name == 'propose_proof_host' and args == {**SCOPE, 'story': STORY, 'proof': PROOF, 'proof_id': KEY, 'public_key': PUBLIC_KEY}:
+            return {'proof_host': dict(self.device)}
+        if name == 'review_proof_host' and args == {**SCOPE, 'decision': 18}:
+            return {'proof_host': dict(self.device)}
         if name == 'setup_guide':
             if args == {'checkout_offset': 0}:
                 return {'saved_checkouts': [], 'next_checkout_offset': 1}
@@ -60,19 +70,23 @@ class LocalProof(unittest.TestCase):
         self.host = Host(self.path)
         self.records, self.saved = {}, []
         self.notices = MagicMock()
+        self.addCleanup(patch.stopall)
+        patch.object(bridge, 'node_program', return_value='/node').start()
+        self.environment = patch.dict(os.environ, {'EVALBOOK_API_KEY': '', 'EVALBOOK_API_KEY_FILE': ''}).start()
 
     def drain(self, retry=False):
         return bridge.drain(self.host, SCOPE, {'cwd': '/'}, self.records, lambda x: self.saved.append(copy.deepcopy(x)),
                             manager['scoped_story_status'], retry=retry, notify=self.notices)
 
+    @patch.dict(os.environ, {'EVALBOOK_API_KEY': 'fixture'})
     def test_external_approval_discovered_once_signed_by_evalbook(self):
-        def execute(node, step, path, on_device):
+        def execute(node, step, path, mode):
             self.assertEqual((node, step, path), ('/node', (KEY, '12', REPO, bridge.ORIGIN, ''), os.path.realpath(self.path)))
             self.assertEqual(self.saved[-1]['4']['attempts'][KEY], 'started')
-            on_device('abc1234567')
+            self.assertEqual(mode, 'bearer')
             self.host.result = copy.deepcopy(DONE)
-            return 0
-        with patch.object(bridge, 'runtime', return_value='/node'), patch.object(bridge, 'execute', side_effect=execute) as called:
+            return subprocess.CompletedProcess([], 0)
+        with patch.object(bridge, 'runtime'), patch.object(bridge, 'invoke', side_effect=execute) as called:
             self.drain()
             self.assertEqual(self.records['4']['commands'], [{'status': 'passed', 'verified': True, 'exit_code': 0}])
             self.assertNotIn('hold', self.records['4'])
@@ -80,18 +94,21 @@ class LocalProof(unittest.TestCase):
             self.host.pending = False
             self.drain(retry=True)
             self.assertEqual(called.call_count, 1)
-            self.assertEqual(self.notices.call_count, 1)
+            self.notices.assert_not_called()
             self.assertTrue(self.records['4']['finished'])
         self.assertEqual([name for name, _ in self.host.calls], ['local_proofs','story_status','proof_result',
                          'setup_guide','setup_guide','proof_result','local_proofs'])
 
     def test_hold_recovers_without_duplicate_notice_or_submission(self):
-        with patch.object(bridge, 'runtime', side_effect=bridge.Prerequisite('Start Docker.')), patch.object(bridge, 'execute') as exe:
+        credentials = Path(self.path) / 'evalbook-credential'
+        credentials.write_text('fixture')
+        os.environ['EVALBOOK_API_KEY_FILE'] = str(credentials)
+        with patch.object(bridge, 'runtime', side_effect=bridge.Prerequisite('Start Docker.')), patch.object(bridge, 'invoke') as exe:
             self.drain()
             self.drain()
             self.notices.assert_called_once_with()
             exe.assert_not_called()
-        with patch.object(bridge, 'runtime', return_value='/node'), patch.object(bridge, 'execute', return_value=0) as exe:
+        with patch.object(bridge, 'runtime'), patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([], 0)) as exe:
             self.drain()
             self.drain(retry=True)
             self.assertEqual(self.records['4']['attempts'][KEY], 'submitted')
@@ -110,7 +127,7 @@ class LocalProof(unittest.TestCase):
             {'local_actions':[{**ACTION, 'kind':'shell_command'}]},
             {'local_actions':[{**ACTION, 'program': {'url':bridge.ORIGIN + '/api/v1/runner/program','sha256':'a'*64}}]},
         ]
-        with patch.object(bridge, 'runtime') as rt, patch.object(bridge, 'execute') as exe:
+        with patch.object(bridge, 'runtime') as rt, patch.object(bridge, 'invoke') as exe:
             for change in cases:
                 self.records = {}
                 self.host.result = {**QUEUED, **change}
@@ -124,24 +141,99 @@ class LocalProof(unittest.TestCase):
             rt.assert_not_called()
             exe.assert_not_called()
 
-    def test_launcher_scrubs_process_driver_and_node_preloads(self):
-        proc = MagicMock()
-        proc.__enter__.return_value = proc
-        proc.stdout = ['private runner output\n', 'device 0123456789\n', 'device 0123456789 extra\n']
-        proc.wait.return_value = 0
-        notify = MagicMock()
-        with patch.dict(os.environ, {'NODE_OPTIONS':'--require bad','EVALBOOK_RUNNER_ALLOW_PROCESS_DRIVER':'1'}), \
-                patch.object(bridge.subprocess,'Popen',return_value=proc) as launch:
-            rc = bridge.execute('/node',(KEY,'12',REPO,bridge.ORIGIN,''), self.path, notify)
-        self.assertEqual(rc, 0)
-        notify.assert_called_once_with('0123456789')
-        args, context = launch.call_args
-        self.assertEqual(args[0], ['/node', str(bridge.RUNNER), bridge.ORIGIN,KEY,'12',self.path,''])
-        self.assertEqual(context['cwd'], '/')
-        self.assertNotIn('NODE_OPTIONS',context['env'])
-        self.assertNotIn('EVALBOOK_RUNNER_ALLOW_PROCESS_DRIVER',context['env'])
-        mismatched = subprocess.run(['node',str(bridge.RUNNER),bridge.ORIGIN,KEY,'12',self.path,'0'*64])
-        self.assertEqual(mismatched.returncode,20)
+    def test_launcher_scrubs_secrets_and_process_driver(self):
+        variables = {'NODE_OPTIONS': '--require bad', 'EVALBOOK_RUNNER_ALLOW_PROCESS_DRIVER': '1',
+                     'EVALBOOK_API_KEY': 'fixture', 'EVALBOOK_API_KEY_FILE': 'fixture-file'}
+        for mode in ('challenge', 'device', 'bearer'):
+            with self.subTest(mode=mode), patch.dict(os.environ, variables), patch.object(bridge.subprocess, 'run') as launch:
+                bridge.invoke('/node', (KEY, '12', REPO, bridge.ORIGIN, ''), self.path, mode)
+                args, context = launch.call_args
+                self.assertEqual(args[0], ['/node', str(bridge.RUNNER), bridge.ORIGIN, KEY, '12', self.path, '', mode])
+                self.assertEqual(context['cwd'], '/')
+                self.assertNotIn('NODE_OPTIONS', context['env'])
+                self.assertNotIn('EVALBOOK_RUNNER_ALLOW_PROCESS_DRIVER', context['env'])
+                self.assertEqual(context['env'].get('EVALBOOK_API_KEY'), 'fixture' if mode == 'bearer' else None)
+                self.assertNotIn('EVALBOOK_API_KEY_FILE', context['env'])
+        for digest, mode, expected in [('0'*64, 'device', 20), ('', 'arbitrary', 22)]:
+            result = subprocess.run(['node', str(bridge.RUNNER), bridge.ORIGIN, KEY, '12', self.path, digest, mode])
+            self.assertEqual(result.returncode, expected)
+
+    def test_chat_approval_resumes_same_key_and_returns_only_signed_receipt(self):
+        modes = []
+        def runner(node, step, path, mode):
+            self.assertEqual((node, step, path), ('/node', (KEY, '12', REPO, bridge.ORIGIN, ''), os.path.realpath(self.path)))
+            modes.append(mode)
+            if mode == 'challenge':
+                return subprocess.CompletedProcess([], 0, stdout=PUBLIC_KEY)
+            self.assertEqual(mode, 'device')
+            self.assertEqual(self.saved[-1]['4']['attempts'][KEY], 'started')
+            self.host.result = copy.deepcopy(DONE)
+            return subprocess.CompletedProcess([], 0)
+        with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', side_effect=runner):
+            self.drain()
+            self.host.device['status'] = 'authorizing'
+            self.drain()
+            self.assertEqual(modes, ['challenge'])
+            engine.assert_not_called()
+            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'authorizing')
+            self.host.device['status'] = 'approved'
+            # A new process reloads the decision after the person answered from another client.
+            self.records = copy.deepcopy(self.saved[-1])
+            with patch.dict(os.environ, {'EVALBOOK_API_KEY': 'subsequently-configured'}):
+                self.drain()
+            self.host.pending = False
+            self.drain(retry=True)
+            self.assertEqual(modes, ['challenge','challenge','device'])
+            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'approved')
+            self.assertTrue(self.records['4']['finished'])
+            self.assertTrue(self.records['4']['commands'][0]['verified'])
+            self.assertEqual([n for n, _ in self.host.calls].count('propose_proof_host'), 1)
+            engine.assert_called_once()
+
+    def test_missing_or_empty_credential_falls_back_to_chat(self):
+        path = Path(self.path) / 'credential'
+        with patch.dict(os.environ, {'EVALBOOK_API_KEY': '  ', 'EVALBOOK_API_KEY_FILE': str(path)}):
+            self.assertIsNone(bridge.bearer_source())
+            path.write_text(' \n')
+            with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY)) as run:
+                self.drain()
+                self.assertEqual(run.call_args.args[-1], 'challenge')
+                self.assertEqual(self.records['4']['devices'][KEY]['status'], 'pending')
+                engine.assert_not_called()
+            path.write_text('fixture')
+            self.assertEqual(bridge.bearer_source(), 'EVALBOOK_API_KEY_FILE')
+
+    def test_decline_survives_restart_changed_credentials_and_explicit_retry(self):
+        # Upgrade an old client which tried browser enrollment but never got a claim.
+        self.records['4'] = {'story': STORY, 'attempts': {KEY:'held'}, 'hold':'Confirm device abc in EvalBook.'}
+        with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY)) as runner:
+            self.drain()
+            self.host.device['status'] = 'declined'
+            self.drain()
+            self.records = copy.deepcopy(self.saved[-1])
+            with patch.dict(os.environ, {'EVALBOOK_API_KEY': 'later'}):
+                self.drain(retry=True)
+                self.drain()
+            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'declined')
+            self.assertEqual(self.records['4']['attempts'], {})
+            self.assertEqual([n for n, _ in self.host.calls].count('propose_proof_host'), 1)
+            self.assertEqual([n for n, _ in self.host.calls].count('review_proof_host'), 1)
+            engine.assert_not_called()
+            runner.assert_called_once()
+
+    def test_mismatched_decision_or_changed_local_key_never_executes(self):
+        with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY)) as runner:
+            self.drain()
+            for mismatch in [{'decision': 19}, {'proof_id':'fp_'+'b'*32}, {'key_sha256':'0'*64}, {'proof':2}, {'project_id':22}, {'story':'foreign'}]:
+                with patch.dict(self.host.device, {'status':'approved', **mismatch}):
+                    self.drain()
+                    self.assertIn('decision', self.records['4']['hold'])
+            self.host.device['status'] = 'approved'
+            runner.return_value = subprocess.CompletedProcess([],0,stdout='MCowBQYDK2VwAyEA'+'B'*43)
+            self.drain()
+            self.assertIn('changed', self.records['4']['hold'])
+            self.assertEqual(runner.call_count, 2)
+            engine.assert_not_called()
 
     def test_shared_collector_lock_prevents_competing_managers(self):
         with (Path(self.path)/'proofs.lock').open('a+') as lock:
