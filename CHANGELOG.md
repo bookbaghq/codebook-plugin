@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.13 (5 December 2026)
+
+- The manager can ask for your decision in chat when it encounters an unfamiliar blocker, then continue with your answer or keep the story on hold.
+
 ## 0.38.12 (5 December 2026)
 
 - When a factory first needs a proof project, the Codex manager can ask you to link an available EvalBook project or create one in chat.

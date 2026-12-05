@@ -6,7 +6,7 @@
 //   node --test test/rule-texts.mjs
 //
 // RULES below are the sentences CodeBook's server says to every assistant (bookbaghq/codebook-app,
-// components/kanban/app/service/managerGuide.js: DECIDES, ASK_ONLY, GOES_ALONE, LOCAL_TESTING, FINISH_WITHOUT,
+// components/kanban/app/service/managerGuide.js: DECIDES, ASK_WHEN_BLOCKED, GOES_ALONE, LOCAL_TESTING, FINISH_WITHOUT,
 // MANAGER_LOCAL_TESTING, MANAGER_FINISH_WITHOUT, NO_RECIPE, SETTINGS_TOGGLE, SETTINGS_ON, SETTINGS_OFF, SETTINGS_RULE,
 // BACKLOG_LOOK, PROOF_REUSE, SELF_FIX_PARK).
 // (SELF_FIX there is SELF_FIX_MANAGER here.) Change one here only together with that file.
@@ -24,8 +24,8 @@ const test = (name, run) => cases.push({ name, run })
 registerKnowledgeContractTests(test)
 
 export const RULES = {
-  DECIDES: 'You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station, and whether to retry a failed run.',
-  ASK_ONLY: 'Ask a person only for these: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person\'s station. Everything else about delivering the work you decide yourself.',
+  DECIDES: "You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits. To change a saved station assignment or setting, propose the exact change and wait for the person’s answer.",
+  ASK_WHEN_BLOCKED: "When work needs a decision or information only the person can provide, ask the question in this conversation even if the blocker has no matching action. Use their reply to continue that work. Get explicit approval for decisions involving spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station.",
   NEW_STORIES: 'New stories follow the factory\'s own setting for how far you go alone. Where it says to ask, show the person each new story and ask "proceed?" before it starts. Where it lets you, confirm the stories you wrote yourself, say so in one line, and start the next ready story when one finishes.',
   GOES_ALONE: {
     suggest: { name: 'Ask before every new story', rule: 'Before a new story starts, show it to the person with its acceptance criteria and ask "proceed?". Start it only after their yes.', next: 'When a story finishes, say which story is ready next and ask "proceed?".' },
@@ -57,7 +57,7 @@ export const RULES = {
   ],
   MEMORY_READ: 'Read manager_brief.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
   MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it with save_manager_memory { standing: true } without being asked, and say so in one line.',
-  STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.", "Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names.", "MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win."],
+  STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.","Bring the manager any blocker the station cannot resolve. The person decides on spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names.","Follow factory_rules for policies, approvals and evidence. Read the instructions from connected services to learn where to send work and how to read its results."],
   CHECK_CANNOT_RUN: {
     ask: 'Use the current check route for person review.',
     hold: 'Hold the unavailable check and continue independent work.',
@@ -70,7 +70,7 @@ export const RULES = {
   BACKLOG_LOOK: 'After each finished story, look at the Backlog too. Start the stories that are ready, as the factory\'s setting for new stories allows, and tell the person which ones are parked and on what.',
   NO_RECIPE: 'When a check or a proof cannot run because the repository has no recipe, do not stop there. Read the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by hand is the last resort.',
 }
-/** The fixed list, as ASK_ONLY names its six things. */
+/** The fixed list, as ASK_WHEN_BLOCKED names its six things. */
 const SIX = ['spending money', 'touching production data', 'deleting things', 'secrets and keys', 'a real outside account that no stand-in can replace', 'a merge where the factory keeps a person\'s station']
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -99,11 +99,11 @@ const carries = (text, name, sentences) => {
   for (const sentence of [sentences].flat()) assert.ok(text.includes(sentence), `${name} does not carry: ${sentence}`)
 }
 
-test('the list in these checks is the six things of ASK_ONLY, in its order', () => {
+test('the list in these checks is the protected decisions of ASK_WHEN_BLOCKED, in its order', () => {
   let from = 0
   for (const thing of SIX) {
-    const at = RULES.ASK_ONLY.indexOf(thing, from)
-    assert.ok(at >= from, `ASK_ONLY does not name "${thing}" in order`)
+    const at = RULES.ASK_WHEN_BLOCKED.indexOf(thing, from)
+    assert.ok(at >= from, `ASK_WHEN_BLOCKED does not name "${thing}" in order`)
     from = at + thing.length
   }
 })
@@ -151,11 +151,11 @@ test('the manager skill: nothing tells it to ask a person about a split, an orde
   assert.ok(seen >= 3, 'the check found no sentence about asking: it is reading the skill wrongly')
 })
 
-test('the fixed list of what goes to a person is the same six things everywhere (Q3)', () => {
-  carries(skill, 'The manager skill', RULES.ASK_ONLY)
+test('protected decisions still require approval on every surface (Q3)', () => {
+  carries(skill, 'The manager skill', RULES.ASK_WHEN_BLOCKED)
   for (const [name, text] of [['The factory-worker agent', worker], ['The README', readme]]) {
     const list = SIX.slice(0, 5).join(', ')
-    assert.ok(text.includes(list), `${name} does not name the six things in ASK_ONLY's words and order: ${list}`)
+    assert.ok(text.includes(list), `${name} does not name the six things in ASK_WHEN_BLOCKED's words and order: ${list}`)
     assert.ok(text.includes(SIX[5]), `${name} does not name: ${SIX[5]}`)
   }
   // The skill explains each of the six under its own name.
@@ -247,7 +247,7 @@ test('after each finished story the manager looks at the Backlog and says what i
 })
 
 test('the README tells the owner the same rules', () => {
-  for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station, and whether to retry a failed run', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
+  for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
     assert.ok(readme.includes(said), `The README does not say: ${said}`)
   }
 })

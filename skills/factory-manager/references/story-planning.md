@@ -162,7 +162,7 @@ the same selector reads the tool’s JSON payload on standard input: run `node s
 propose_stories` from this skill’s directory (use `confirm_stories` for a refusal). It makes no connector calls.
 A story the story writer wrote for you counts as one you wrote.
 
-Whatever the level, a proposal that needs one of the six things (it spends money, touches production data, deletes
+Whatever the level, a proposal that needs explicit approval (it spends money, touches production data, deletes
 something) asks for that thing first. And "proceed?" covers only the IDs assigned to the person. Never ask about a delivery split,
 an order or an agent beside it.
 

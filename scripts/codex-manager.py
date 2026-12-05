@@ -833,6 +833,21 @@ class Manager:
             story_in_scope = same_workflow and owns_story(first, owned, manage_ready)
             answers = item.get("answer_with") or []
             kind, run = item.get("kind"), item.get("run")
+            binding = item.get("answer_args")
+            if isinstance(binding, dict) and binding.get("kind") in ("run", "escalation"):
+                question_id, question = item.get("question_id"), item.get("question")
+                question_kind = binding["kind"]
+                if (story_in_scope and item.get("for") == "person" and isinstance(story, str) and story
+                        and type(question_id) is int and question_id > 0 and type(binding.get("question")) is int
+                        and binding == {"kind": question_kind, "story": story, "question": question_id}
+                        and (type(run) is int and run == question_id if question_kind == "run" else run is None)
+                        and isinstance(question, str) and question.strip()):
+                    key = f"question:{story}:{question_kind}:{question_id}"
+                    questions[key] = {"story": story, "question_id": question_id, "question": question,
+                        "answer_args": binding, "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}
+                    if item.get("situation") == "manager_blocker":
+                        questions[key]["situation"] = "manager_blocker"
+                continue
             if kind == "blocked" and "proof_project_choice" in item:
                 packet = item["proof_project_choice"]
                 question = proof_project_question(packet, scope["factory"])
@@ -946,7 +961,8 @@ class Manager:
             if consent is None and item.get("kind") == "question":
                 story, decision, question = first.get("story"), item.get("question_id"), item.get("question")
                 answers = item.get("answer_with")
-                if (story_in_scope and item.get("reserved") and isinstance(answers, list) and "answer_question" in answers
+                if (story_in_scope and (item.get("for") == "person" or (item.get("for") is None and item.get("reserved")))
+                        and isinstance(answers, list) and "answer_question" in answers
                         and type(decision) is int and decision > 0 and isinstance(question, str) and question.strip()):
                     questions[f"question:{story}:{decision}"] = {"story": story, "question_id": decision, "question": question,
                         "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}

@@ -351,7 +351,7 @@ async function confirmedStatus($: EngineInterface, s: Status): Promise<Status | 
   const run = w?.on === 'person' && w.on_you && typeof w.question === 'string' && Array.isArray(w.tools) ? w : null
   if (!decision && !run) return s
   const needsOwner = run?.tools?.includes('answer_question') || decision?.tools?.includes('answer_question')
-  type Item = { delivery?: string; kind?: string; for?: string; on_you?: boolean; story?: {story?: string}; question_id?: number; run?: number | null; question?: string }
+  type Item = { delivery?: string; kind?: string; answer_args?: { story?: string; kind?: string; question?: number }; for?: string; on_you?: boolean; story?: {story?: string}; question_id?: number; run?: number | null; question?: string }
   const result = needsOwner ? await call<{items?: Item[]}>($, 'needs_you', {factory: s.factory.factory, view: 'person'}) : null
   if (needsOwner && !result?.ok) {
     if (pendingAsks.has(s.story.story)) pendingAsks.set(s.story.story, null)
@@ -359,8 +359,10 @@ async function confirmedStatus($: EngineInterface, s: Status): Promise<Status | 
   }
   const items = result?.ok ? result.data.items ?? [] : []
   const mine = (id: string | number | undefined, runId: number | null, text: string | undefined) =>
-    items.find(i => i.kind === 'question' && i.for === 'person' && i.on_you === true && i.story?.story === s.story.story &&
-      i.question_id === id && (i.run ?? null) === runId && i.question === text)
+    items.find(i => i.for === 'person' && i.on_you === true && i.story?.story === s.story.story &&
+      i.question_id === id && (i.run ?? null) === runId && i.question === text &&
+      (i.answer_args ? i.answer_args.story === s.story.story && i.answer_args.question === id &&
+        i.answer_args.kind === (runId === null ? 'escalation' : 'run') : i.kind === 'question'))
   const latestDelivery = (item?: Item | null) => item?.delivery === 'chat' || item?.delivery === 'board_only' ? {delivery:item.delivery} : {}
   const runItem = run && mine(run.run, run.run, run.question as string)
   const decisionItem = decision && mine(decision.question, null, decision.asked)
