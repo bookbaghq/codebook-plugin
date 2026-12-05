@@ -793,6 +793,24 @@ def settings_question_handoff():
         assert not manager.state["interaction_required"]
 
 
+def interactive_question_entry():
+    api = runpy.run_path(str(SCRIPT))
+    for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
+        with patch.object(sys, "platform", platform), patch.object(subprocess, "run") as notify:
+            api["notify_manager_question"]()
+            notify.assert_called_once()
+            command = notify.call_args.args[0]
+            assert command[0] == executable
+            assert "In your Codex or ChatGPT chat, ask CodeBook: What Factory decisions need my answer?" in command[-1]
+    with tempfile.TemporaryDirectory() as folder:
+        result = subprocess.run([sys.executable, str(SCRIPT), "status", "--factory", SCOPE["factory"],
+                                 "--workflow", SCOPE["workflow"]], capture_output=True, text=True, check=True,
+                                env={**os.environ, "XDG_STATE_HOME": folder, "PATH": ""})
+        status = json.loads(result.stdout)
+        assert not status["running"] and not status["enabled"]
+        assert status["questions_in_chat"] == {"tool": "needs_you", "arguments": {**SCOPE, "view": "person"}}
+
+
 def runner_proof_prompt():
     api = runpy.run_path(str(SCRIPT))
     item = dict(key="story:1", story="story", run=1, station="Development", agent="Alex")
@@ -835,4 +853,6 @@ if __name__ == "__main__":
         print("ok 11 - codex run requests runner proof for a delegated check")
         settings_question_handoff()
         print("ok 12 - detached manager hands scoped settings questions to chat using read-only receipts")
-        print("1..12")
+        interactive_question_entry()
+        print("ok 13 - desktop notifications and stopped manager status point to the connected chat")
+        print("1..13")

@@ -584,7 +584,7 @@ def operator_hold_ended(status, held):
 
 
 def notify_manager_question():
-    message = "Your Factory manager has a question. Open the manager chat to review it."
+    message = "In your Codex or ChatGPT chat, ask CodeBook: What Factory decisions need my answer?"
     if sys.platform == "darwin":
         command = ["osascript", "-e", 'display notification "' + message + '" with title "CodeBook"']
     elif sys.platform.startswith("linux"):
@@ -1588,6 +1588,8 @@ def main():
                           "stories": config.get("stories", []), "development_routes": config.get("development_routes", {}),
                           "git_pairings": config.get("git_pairings", {}),
                           "manage_ready": config.get("manage_ready", False),
+                          "questions_in_chat": {"tool": "needs_you", "arguments": {
+                              "factory": args.factory, "workflow": args.workflow, "view": "person"}},
                           "state_directory": str(folder)}, indent=2))
         return
     with locked(folder/"control.lock"):
