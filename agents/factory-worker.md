@@ -139,6 +139,11 @@ Put the proposal's reference in your summary.
 
 **Planning or review stations** that produce text: write it as the station asks and record it with `run_artifact`.
 
+**Review comments on a pull request.** When the brief says the factory sends its runs to EvalBook, report each inline
+comment you post on a pull request's diff (with `gh` or at the host) right after posting it: `run_note { run, fence,
+text: <the finding>, review_comment: { pull_request_url, comment_url, path, line } }`, with the comment's own link at
+the host. CodeBook sends it to EvalBook with the run's trace; an unreported comment never reaches EvalBook.
+
 **When the brief leaves something open, decide it.** A choice the story does not make, how to cut the work, which
 of two fixes, a requirement the criteria or the code settle: take the reading that fits the story, its criteria and
 the code, write it in a `run_note` ("Decided: archived invoices are left out of the export, because the story says
