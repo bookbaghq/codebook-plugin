@@ -1,5 +1,9 @@
-// Updated when EvalBook publishes a new standalone runner. The service always owns the program bytes.
-export const programSha256 = 'd5086f1004026687f79931190e5021500ba5f07cadf8e4befb00c33cc9d6137f'
+// A proof action that declares its program (URL and SHA-256) runs exactly that program: the bytes are downloaded from
+// EvalBook and checked against the declared SHA-256 before they run, so a new EvalBook runner needs no plugin release.
+// This fallback is only for an older action that declares no program: EvalBook runner 1.4.0.
+export const programSha256 = 'd9be8f5832aa3c4f590c62d77df6c393a8f4a3d90d13916922a76415ca065e77'
+
+export const programDigest = /^[0-9a-f]{64}$/
 
 // This code runs in the host's Node process. The native plugin itself has no filesystem or Node module access.
 const programCache = String.raw`
@@ -33,9 +37,11 @@ async function resolveProgram(endpoint, digest, checkout, home) {
       if (stat.size > 0 && stat.size <= limit && hash(await existing.readFile()) === digest) return file;
     } finally { await existing.close() }
   }
-  const response = await fetch(new URL('/api/v1/runner/program', endpoint), {
-    redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(8000)
+  const address = new URL('/api/v1/runner/program', endpoint);
+  const response = await fetch(address, {
+    redirect: 'manual', credentials: 'omit', signal: AbortSignal.timeout(8000)
   });
+  if ((response.status >= 300 && response.status < 400) || response.redirected || (response.url && response.url !== address.href)) throw Error('Unexpected runner download location');
   if (response.status !== 200 || !response.body || Number(response.headers.get('content-length')) > limit) throw Error('Runner unavailable');
   const chunks = [];
   let size = 0;
@@ -58,4 +64,8 @@ async function resolveProgram(endpoint, digest, checkout, home) {
 
 export const acquireProgram = programCache + `
 resolveProgram(...process.argv.slice(1), require('node:os').userInfo().homedir)
-  .then(file => process.stdout.write(file)).catch(() => { process.exitCode = 1 });`
+  .then(file => process.stdout.write(file)).catch(error => {
+    process.stderr.write(['Runner digest mismatch', 'Unexpected runner download location'].includes(error.message)
+      ? error.message : 'Runner unavailable');
+    process.exitCode = 1;
+  });`
