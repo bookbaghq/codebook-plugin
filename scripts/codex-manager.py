@@ -646,6 +646,8 @@ def prompt(scope, item):
             "guidance with report_knowledge_gap when this session advertises it. When a knowledge tool is absent, name it, "
             "record the gap with run_note and continue. MadeBook supplies only configured policy and approvals, EvalBook "
             "measures, and private manager memory is not worker guidance. "
+            "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
+            "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
             "Do not run another station or manager, self-QA, merge or change settings.")
 
 
