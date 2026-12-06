@@ -16,7 +16,7 @@ class Host:
     def __init__(self, order, route):
         self.order, self.route = order, route
         self.calls, self.effects, self.turns = [], [], []
-        self.pending_work = self.lost = False
+        self.pending_work = self.lost = self.owner = False
         self.attention = route
         self.history, self.legacy = [], []
         self.policy = "ask"
@@ -66,6 +66,10 @@ class Host:
                         "check": r["check"], "expected_policy": self.policy}
         assert json.loads((self.folder/"status.json").read_text())["milestone_orders"][self.order]["retries"]
         self.effects.append(args)
+        if self.owner:
+            # Guarded: CodeBook wrote owner question 61 for this exact retry; the owner's yes runs it as them.
+            raise API["OwnerQuestion"]("decide_milestone_check waits for the owner's answer in chat.", 61,
+                                       {"tool": name, "args": args})
         if self.lost:
             raise API["Hold"]("Lost reply")
         return {**args, "requested_check": r["check"], "check": {"id": 99}, "started": {"check_id": 99}}
@@ -150,6 +154,33 @@ def exercise():
                 host.pending_work = True
                 manager.tick()
                 assert len(host.turns) == 1 and "decide_milestone_check" not in host.calls
+
+
+def declined_retry_not_repeated():
+    """A manager retry that needs the owner's yes is handed to the owner once; after their no it is never re-issued."""
+    case = next(c for c in CASES if c["id"] == "F6")
+    route = case["route"]
+    order = route["order"]
+    host = Host(order, route)
+    host.owner = True
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = host.folder = Path(scratch)
+        config = {"running": True, "cwd": scratch, "factory": FACTORY, "workflow": WORKFLOW, "manage_ready": True, "stories": []}
+        API["save"](folder/"control.json", config)
+        API["save"](folder/"status.json", {"cursor": 0, "notices": {"mine:"+order+":1": {"confirmation": "confirmed"}}})
+        manager = API["Manager"](folder, config, host)
+        manager.tick()
+        record = next(iter(manager.state["milestone_orders"][order]["retries"].values()))
+        assert record["state"] == "owner" and record["question"] == 61 and len(host.effects) == 1
+        # The owner says no: CodeBook changes nothing and the route still asks for a retry. Ticks and a restart
+        # never call decide_milestone_check again.
+        manager.tick()
+        manager = API["Manager"](folder, config, host)
+        manager.tick()
+        manager.tick()
+        assert len(host.effects) == 1 and host.calls.count("decide_milestone_check") == 1
+        record = next(iter(manager.state["milestone_orders"][order]["retries"].values()))
+        assert record["state"] == "owner"
 
 
 if __name__ == "__main__":

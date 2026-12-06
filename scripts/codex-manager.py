@@ -38,6 +38,10 @@ class Hold(local_evalbook.ConnectorFailure):
     pass
 
 
+class OwnerQuestion(Hold, local_evalbook.OwnerApproval):
+    """A guarded call is the owner's to approve: CodeBook wrote the question; the supervisor never repeats the call."""
+
+
 class ProposalPaused(Hold):
     """CodeBook explicitly refused the confirmation before creating any stories."""
 
@@ -199,6 +203,10 @@ class Host:
                 route = error.get("goes_alone")
                 if isinstance(route, dict) and route.get("next_action") == "wait_for_resume":
                     raise ProposalPaused("CodeBook paused this proposal. Waiting for resume and current readiness.")
+            if isinstance(error, dict) and error.get("code") == "OWNER_APPROVAL_REQUIRED":
+                asked = error.get("ask_person") if isinstance(error.get("ask_person"), dict) else {}
+                raise OwnerQuestion(f"{name} waits for the owner's answer in chat.", error.get("question"),
+                                    asked.get("proposed_action"))
             raise Hold(f"CodeBook refused {name}; check OAuth access and the selected scope.")
         if not isinstance(data, dict):
             raise Hold(f"CodeBook returned an unsupported response for {name}.")
@@ -308,35 +316,19 @@ def proof_project_question(packet, factory):
     return question
 
 
-def setting_question(factory, story, item, blocker):
-    """Record the exact settings review the interactive host may present to the owner."""
-    args, question = item.get("review_args"), item.get("question")
-    answers = item.get("answer_with")
-    if (not isinstance(answers, list) or "change_factory_setting" not in answers
-            or not isinstance(question, str) or not question.strip()
-            or not isinstance(args, dict) or set(args) != {"factory", "setting", "value", "reason"}
-            or args["factory"] != factory
-            or any(not isinstance(value, str) or not value.strip() for value in args.values())):
-        return None
-    review = {"tool": "change_factory_setting", "arguments": args}
-    setting, value = args["setting"], args["value"]
-    if blocker.get("missing") == "evalbook_policy":
-        # Older servers supplied review_args alone for this single known action.
-        if (item.get("reserved") != "person_approval" or (setting, value) != ("allow_external_runtimes", "on")
-                or ("propose_with" in blocker and blocker["propose_with"] != review)):
-            return None
-        key = f"evalbook-policy:{factory}"
-    else:
-        if (blocker.get("kind") != "policy" or blocker.get("propose_with") != review
-                or item.get("reserved") not in ("person_approval", "spending")
-                or not re.fullmatch(r"[a-z][a-z0-9_]*", setting)):
-            return None
-        if blocker.get("missing") == "max_runs_per_card" or setting == "max_runs_per_card":
-            if (blocker.get("missing") != setting or item.get("reserved") != "spending"
-                    or not re.fullmatch(r"[1-9][0-9]{0,3}|10000", value)):
-                return None
-        key = f"factory-setting:{factory}:{setting}:{value}"
-    return key, {"story": story, "question": question, "review": review}
+def declined(item):
+    """An owner question already answered no (or deferred) is never surfaced or retried again."""
+    return (item.get("approved") is False or item.get("approve") is False
+            or item.get("status") in ("declined", "deferred", "answered", "resolved"))
+
+
+def owner_question(item, question, arguments, **fields):
+    """The one record for an owner question: what to ask, and the answer_question call that carries their words."""
+    record = {**fields, "question": question, "answer": {"tool": "answer_question", "arguments": arguments}}
+    action = item.get("proposed_action")
+    if isinstance(action, dict) and isinstance(action.get("tool"), str) and isinstance(action.get("args"), dict):
+        record["proposed_action"] = {"tool": action["tool"], "args": action["args"]}
+    return record
 
 
 def focused_question(host, scope, check, first, story_in_scope, owned, manage_ready, statuses):
@@ -641,8 +633,9 @@ def prompt(scope, item):
             "return complete_work with outcome blocked and that blocker with the full pushed head_sha. "
             'Keep an exact wait with delivery: "board_only" on the factory board. Continue independent work. '
             'For delivery: "chat" or an absent/unknown delivery, preserve the confirmed personal approval or question. '
-            "If request_proof returns pending evalbook_consent, report the story and exact question for the interactive "
-            "manager. Leave settings confirmations to the person in chat. "
+            "If a call answers OWNER_APPROVAL_REQUIRED, CodeBook has written the owner's question: report the story, "
+            "its question id and proposed_action for the interactive manager, who asks the owner with ask_person and passes "
+            "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
             "Respect the approved scope, proof and human gates. "
             "For a delegated check, use request_proof once your work is committed and published: "
             "with story, repository, commands, run and fence. Use the saved EvalBook placement, or executor \"runner\" for a native runner. Then read proof_result. A request or a pending "
@@ -841,10 +834,10 @@ class Manager:
                         and type(question_id) is int and question_id > 0 and type(binding.get("question")) is int
                         and binding == {"kind": question_kind, "story": story, "question": question_id}
                         and (type(run) is int and run == question_id if question_kind == "run" else run is None)
-                        and isinstance(question, str) and question.strip()):
+                        and isinstance(question, str) and question.strip() and not declined(item)):
                     key = f"question:{story}:{question_kind}:{question_id}"
-                    questions[key] = {"story": story, "question_id": question_id, "question": question,
-                        "answer_args": binding, "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}
+                    questions[key] = owner_question(item, question, binding, story=story, question_id=question_id,
+                                                    answer_args=binding)
                     if item.get("situation") == "manager_blocker":
                         questions[key]["situation"] = "manager_blocker"
                 continue
@@ -858,56 +851,11 @@ class Manager:
                         questions.setdefault(key, {"story": story, "question": question, "review": {
                             "tool": "list_evalbook_proof_projects", "arguments": {"factory": scope["factory"]}}})
                 continue
-            if kind in ("factory_change", "manager_setting"):
-                if (workflow is not None or item.get("story") is not None or item.get("status") != "pending"
-                        or item.get("can_answer") is not True or item.get("reserved") != "person_approval"):
-                    continue
-                tool = "review_" + kind
-                target = item.get("review_args")
-                field = "change" if kind == "factory_change" else "decision"
-                decision = target.get(field) if isinstance(target, dict) else None
-                question = item.get("question")
-                if (not isinstance(answers, list) or tool not in answers or not isinstance(decision, str)
-                        or not DECISION_UUID.fullmatch(decision) or target != {"factory": scope["factory"], field: decision}
-                        or not isinstance(question, str) or not question.strip()):
-                    continue
-                if kind == "factory_change" and (type(item.get("change_id")) is not int or item["change_id"] <= 0):
-                    continue
-                if item.get("decision") != decision:
-                    continue
-                questions[f"{kind}:{decision}"] = {"question": question, "review": {"tool": tool, "arguments": target}}
-                continue
-            host_request = item.get("proof_host")
-            if kind == "proof_host" and isinstance(host_request, dict):
-                decision = host_request.get("decision")
-                target = {**scope, "decision": decision}
-                question = host_request.get("question")
-                if (story_in_scope and type(decision) is int and decision > 0 and host_request.get("status") == "pending"
-                        and host_request.get("can_answer") is True and "review_proof_host" in answers
-                        and item.get("review_args") == target and isinstance(question, str) and question.strip()):
-                    questions[f"proof-host:{decision}"] = {"story": story, "question": question,
-                        "review": {"tool": "review_proof_host", "arguments": target}}
-                continue
             if kind == "focused_check":
                 receipt = focused_question(host, scope, item.get("focused_check"), first, story_in_scope,
                                            owned, manage_ready, statuses)
                 if receipt:
                     questions[receipt[0]] = receipt[1]
-                continue
-            if kind == "command":
-                command = item.get("command_run_id")
-                if ((story_in_scope or (not first and same_workflow and manage_ready))
-                        and type(command) is int and command > 0):
-                    questions[f"command:{command}"] = {"story": story, "command_run_id": command,
-                        "question": f"Review command request #{command}?",
-                        "review": {"tool": "review_command_request", "arguments": {**scope, "request": command}}}
-                continue
-            blocker = item.get("blocked_on")
-            if kind == "blocked" and isinstance(blocker, dict) and (
-                    "propose_with" in blocker or blocker.get("missing") in ("evalbook_policy", "max_runs_per_card")):
-                receipt = setting_question(scope["factory"], story, item, blocker) if story_in_scope else None
-                if receipt:
-                    questions.setdefault(*receipt)
                 continue
             blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
                 item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
@@ -919,20 +867,6 @@ class Manager:
                     key = "blocked" if blocked else "station"
                     questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, "question": question,
                         "review": {"tool": "story_status", "arguments": {**scope, "story": story, "limit": 1}}}
-                continue
-            if item.get("kind") == "milestone_check":
-                retry, route = item.get("milestone_retry"), item.get("route")
-                if not same_workflow or not isinstance(retry, dict) or not isinstance(route, dict):
-                    continue
-                order, check = route.get("order"), route.get("check")
-                target = {**scope, "order": order, "check": check}
-                if (route.get("factory") == scope["factory"] and route.get("owner") == "person" and route.get("action") == "review"
-                        and isinstance(order, str) and re.fullmatch(r"wo[1-9][0-9]*", order) and type(check) is int and check > 0
-                        and (manage_ready or order in milestone_orders)
-                        and "review_milestone_retry" in answers and item.get("review_args") == target
-                        and isinstance(retry.get("question"), str) and retry["question"].strip()):
-                    questions[f"retry:{order}:{check}"] = {"order": order, "question": retry["question"],
-                        "review": {"tool": "review_milestone_retry", "arguments": target}}
                 continue
             if item.get("kind") == "sign_off":
                 if not story_in_scope or "preview_criterion_signoff" not in answers or not isinstance(item.get("sign_off"), list):
@@ -946,35 +880,25 @@ class Manager:
                             "review": {"tool": "preview_criterion_signoff", "arguments": {
                                 "factory": scope["factory"], "story": story, "criterion": identifier}}}
                 continue
-            draft = item.get("draft_publication")
-            if isinstance(draft, dict):
-                decision, story = draft.get("id"), first.get("story")
-                if (story_in_scope and draft.get("status") == "pending" and draft.get("can_answer") is True
-                        and type(decision) is int and decision > 0
-                        and item.get("review_args") == {"story": story, "decision": decision}
-                        and isinstance(draft.get("question"), str) and draft["question"]):
-                    questions[f"draft:{decision}"] = {"story": story, "question": draft["question"],
-                        "review": {"tool": "review_draft_publication", "arguments": {
-                            "factory": scope["factory"], "story": story, "decision": decision}}}
+            if kind != "question":
                 continue
-            consent = item.get("evalbook_consent")
-            if consent is None and item.get("kind") == "question":
-                story, decision, question = first.get("story"), item.get("question_id"), item.get("question")
-                answers = item.get("answer_with")
-                if (story_in_scope and (item.get("for") == "person" or (item.get("for") is None and item.get("reserved")))
-                        and isinstance(answers, list) and "answer_question" in answers
-                        and type(decision) is int and decision > 0 and isinstance(question, str) and question.strip()):
-                    questions[f"question:{story}:{decision}"] = {"story": story, "question_id": decision, "question": question,
-                        "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}
+            # One path for every owner question (CodeBook's ask_person): the interactive manager asks it in chat and
+            # passes the owner's exact words to answer_question; a yes runs its proposed_action as the owner.
+            question_id, question = item.get("question_id"), item.get("question")
+            if (not isinstance(answers, list) or "answer_question" not in answers or type(question_id) is not int
+                    or question_id <= 0 or not isinstance(question, str) or not question.strip() or declined(item)):
                 continue
-            if (not isinstance(consent, dict) or consent.get("status") != "pending" or consent.get("can_answer") is not True
-                    or not isinstance(consent.get("question_id"), str) or not consent["question_id"]
-                    or not isinstance(consent.get("question"), str) or not consent["question"]):
-                continue
-            story = affected_story(host, scope, item, first, same_workflow, owned, manage_ready, statuses)
-            if story:
-                questions[consent["question_id"]] = {"story": story, "question": consent["question"],
-                    "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": story}}}
+            if first:
+                if story_in_scope and isinstance(story, str) and story and (
+                        item.get("for") == "person" or (item.get("for") is None and item.get("reserved"))):
+                    questions[f"question:{story}:{question_id}"] = owner_question(
+                        item, question, {"story": story, "kind": "escalation", "question": question_id},
+                        story=story, question_id=question_id)
+            elif workflow is None or same_workflow:
+                # A factory-wide question (a setting, the factory's own limit) is the owner's whoever's stories these are.
+                questions[f"question:{scope['factory']}:escalation:{question_id}"] = owner_question(
+                    item, question, {"factory": scope["factory"], "kind": "escalation", "question": question_id},
+                    question_id=question_id)
         return questions
 
     def record(self, reason):
@@ -1384,8 +1308,14 @@ class Manager:
                     else:
                         record = ledger["retries"][key] = dict(requested=check, state="pending", reason=route["reason"])
                         self.record("Awaiting the server receipt for " + key + ".")
-                        reply = self.host.tool("decide_milestone_check", factory=factory, order=order, check=check,
-                                               authority="manager", decision="retry", **({"expected_policy": policy} if policy else {}))
+                        try:
+                            reply = self.host.tool("decide_milestone_check", factory=factory, order=order, check=check,
+                                                   authority="manager", decision="retry", **({"expected_policy": policy} if policy else {}))
+                        except OwnerQuestion as asked:
+                            # The owner's yes runs this exact retry as them; a no ends it. The ledger keeps it from repeating.
+                            record.update(state="owner", question=asked.question)
+                            self.record("The owner's answer decides " + key + ".")
+                            continue
                         if milestone_routes.confirmed(reply, route):
                             record.update(state="confirmed", actor="manager", check=reply["check"]["id"])
         except (Hold, OSError):
@@ -1582,7 +1512,7 @@ class Manager:
         if brief is not None:
             settings = brief.get("settings") or {}
             self.supports_approval_questions = bool(
-                "review_draft_publication" in (brief.get("tools") or {}).get("people", []) or
+                "answer_question" in (brief.get("tools") or {}).get("people", []) or
                 settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
             if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
                 self.observe_settings_questions()

@@ -37,8 +37,8 @@ class Host:
         self.pending = True
         self.result = copy.deepcopy(QUEUED)
         self.workflow = SCOPE['workflow']
-        self.device = {'decision': 18, 'proof': PROOF, 'story': STORY, 'proof_id': KEY,
-                       'project_id': 12, 'key_sha256': HASH, 'status': 'pending'}
+        # None: authorize_proof_host is guarded, so CodeBook writes owner question 18 and answers OWNER_APPROVAL_REQUIRED.
+        self.direct = None
 
     def tool(self, name, **args):
         self.calls.append((name, args))
@@ -48,10 +48,10 @@ class Host:
             return {k: {k: v} for k, v in {**SCOPE, 'workflow': self.workflow, 'story': STORY}.items()}
         if name == 'proof_result' and args == {'story': STORY, 'proof': PROOF, 'factory': 'bookbag', 'wait_ms': 0}:
             return self.result
-        if name == 'propose_proof_host' and args == {**SCOPE, 'story': STORY, 'proof': PROOF, 'proof_id': KEY, 'public_key': PUBLIC_KEY}:
-            return {'proof_host': dict(self.device)}
-        if name == 'review_proof_host' and args == {**SCOPE, 'decision': 18}:
-            return {'proof_host': dict(self.device)}
+        if name == 'authorize_proof_host' and args == {'factory': SCOPE['factory'], 'devices': [{'proof_id': KEY, 'public_key': PUBLIC_KEY}]}:
+            if self.direct is None:
+                raise bridge.OwnerApproval('authorize_proof_host waits for the owner.', 18, {'tool': name, 'args': args})
+            return copy.deepcopy(self.direct)
         if name == 'setup_guide':
             if args == {'checkout_offset': 0}:
                 return {'saved_checkouts': [], 'next_checkout_offset': 1}
@@ -174,7 +174,10 @@ class LocalProof(unittest.TestCase):
             result = subprocess.run(['node', str(bridge.RUNNER), bridge.ORIGIN, KEY, '12', self.path, digest, mode])
             self.assertEqual(result.returncode, expected)
 
-    def test_chat_approval_resumes_same_key_and_returns_only_signed_receipt(self):
+    def authorize_calls(self):
+        return [n for n, _ in self.host.calls].count('authorize_proof_host')
+
+    def test_owner_question_resumes_same_key_and_returns_only_signed_receipt(self):
         modes = []
         def runner(node, step, path, mode):
             self.assertEqual((node, step, path), ('/node', (KEY, '12', REPO, bridge.ORIGIN, ''), os.path.realpath(self.path)))
@@ -187,23 +190,22 @@ class LocalProof(unittest.TestCase):
             return subprocess.CompletedProcess([], 0)
         with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', side_effect=runner):
             self.drain()
-            self.host.device['status'] = 'authorizing'
+            self.assertEqual(self.records['4']['devices'][KEY], {'status': 'asked', 'question': 18, 'public_key': PUBLIC_KEY})
+            self.assertIn('CodeBook question 18', self.records['4']['hold'])
             self.drain()
             self.assertEqual(modes, ['challenge'])
             engine.assert_not_called()
-            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'authorizing')
-            self.host.device['status'] = 'approved'
-            # A new process reloads the decision after the person answered from another client.
+            self.notices.assert_called_once_with()
+            # The owner's yes ran authorize_proof_host as them; a new process reloads the recorded question.
             self.records = copy.deepcopy(self.saved[-1])
             with patch.dict(os.environ, {'EVALBOOK_API_KEY': 'subsequently-configured'}):
                 self.drain()
-            self.host.pending = False
+            self.assertEqual(modes, ['challenge'])
             self.drain(retry=True)
             self.assertEqual(modes, ['challenge','challenge','device'])
-            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'approved')
             self.assertTrue(self.records['4']['finished'])
             self.assertTrue(self.records['4']['commands'][0]['verified'])
-            self.assertEqual([n for n, _ in self.host.calls].count('propose_proof_host'), 1)
+            self.assertEqual(self.authorize_calls(), 1)
             engine.assert_called_once()
 
     def test_missing_or_empty_credential_falls_back_to_chat(self):
@@ -214,42 +216,55 @@ class LocalProof(unittest.TestCase):
             with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY)) as run:
                 self.drain()
                 self.assertEqual(run.call_args.args[-1], 'challenge')
-                self.assertEqual(self.records['4']['devices'][KEY]['status'], 'pending')
+                self.assertEqual(self.records['4']['devices'][KEY]['status'], 'asked')
                 engine.assert_not_called()
             path.write_text('fixture')
             self.assertEqual(bridge.bearer_source(), 'EVALBOOK_API_KEY_FILE')
 
-    def test_decline_survives_restart_changed_credentials_and_explicit_retry(self):
+    def test_declined_device_is_never_asked_again_across_restart_and_changed_credentials(self):
         # Upgrade an old client which tried browser enrollment but never got a claim.
         self.records['4'] = {'story': STORY, 'attempts': {KEY:'held'}, 'hold':'Confirm device abc in EvalBook.'}
         with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY)) as runner:
             self.drain()
-            self.host.device['status'] = 'declined'
+            # The owner answers no: nothing changes in CodeBook, and this host never calls authorize_proof_host again.
             self.drain()
             self.records = copy.deepcopy(self.saved[-1])
             with patch.dict(os.environ, {'EVALBOOK_API_KEY': 'later'}):
-                self.drain(retry=True)
                 self.drain()
-            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'declined')
+            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'asked')
             self.assertEqual(self.records['4']['attempts'], {})
-            self.assertEqual([n for n, _ in self.host.calls].count('propose_proof_host'), 1)
-            self.assertEqual([n for n, _ in self.host.calls].count('review_proof_host'), 1)
+            self.assertEqual(self.authorize_calls(), 1)
             engine.assert_not_called()
             runner.assert_called_once()
+        # An explicit operator retry runs the same key; EvalBook refuses a device the owner never allowed.
+        with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', side_effect=[
+                subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY), subprocess.CompletedProcess([],22)]):
+            self.drain(retry=True)
+            self.assertEqual(self.records['4']['attempts'][KEY], 'held')
+            self.assertEqual(self.authorize_calls(), 1)
 
-    def test_mismatched_decision_or_changed_local_key_never_executes(self):
+    def test_mismatched_answer_or_changed_local_key_never_executes(self):
         with patch.object(bridge, 'runtime') as engine, patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([],0,stdout=PUBLIC_KEY)) as runner:
+            for mismatch in [{'devices': []}, {'devices': [{'proof_id': 'fp_'+'b'*32, 'authorized': True}]},
+                             {'devices': [{'proof_id': KEY, 'authorized': True}, {'proof_id': KEY, 'authorized': True}]}, {}]:
+                self.records = {}
+                self.host.direct = mismatch
+                self.drain()
+                self.assertIn('decision', self.records['4']['hold'])
+            self.records = {}
+            self.host.direct = {'devices': [{'proof_id': KEY, 'authorized': False, 'reason': 'not waiting'}]}
             self.drain()
-            for mismatch in [{'decision': 19}, {'proof_id':'fp_'+'b'*32}, {'key_sha256':'0'*64}, {'proof':2}, {'project_id':22}, {'story':'foreign'}]:
-                with patch.dict(self.host.device, {'status':'approved', **mismatch}):
-                    self.drain()
-                    self.assertIn('decision', self.records['4']['hold'])
-            self.host.device['status'] = 'approved'
+            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'stale')
+            self.drain(retry=True)
+            self.records = {}
+            self.host.direct = {'devices': [{'proof_id': KEY, 'authorized': True}]}
+            self.drain()
+            self.assertEqual(self.records['4']['devices'][KEY]['status'], 'approved')
+            self.records['4']['attempts'] = {}
             runner.return_value = subprocess.CompletedProcess([],0,stdout='MCowBQYDK2VwAyEA'+'B'*43)
-            self.drain()
+            self.drain(retry=True)
             self.assertIn('changed', self.records['4']['hold'])
-            self.assertEqual(runner.call_count, 2)
-            engine.assert_not_called()
+            engine.assert_called_once()
 
     def test_shared_collector_lock_prevents_competing_managers(self):
         with (Path(self.path)/'proofs.lock').open('a+') as lock:

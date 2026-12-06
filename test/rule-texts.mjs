@@ -11,7 +11,7 @@
 // BACKLOG_LOOK, PROOF_REUSE, SELF_FIX_PARK).
 // (SELF_FIX there is SELF_FIX_MANAGER here.) Change one here only together with that file.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -63,10 +63,10 @@ export const RULES = {
     hold: 'Hold the unavailable check and continue independent work.',
     pass_on_story_tests: 'Use the recorded story-test rule and its decision owner.',
   },
-  SETTINGS_TOGGLE: 'Let the manager change this factory\'s settings. It still asks you before each change.',
-  SETTINGS_ON: 'This factory lets you change its settings, and you still ask first. Say in the chat which setting you would change and what that does, and change it only after the person\'s yes.',
-  SETTINGS_OFF: 'Manager settings proposals are off for this factory. When a change is needed, call its settings tool to ask the person in this chat whether to enable proposals. Ask separately before applying the requested change.',
-  SETTINGS_RULE: 'A factory\'s settings are changed only where the factory lets you, by its own switch, and after the person\'s yes, or under the exact saved routine-proof authority returned by the preview. When proposals are off, use the settings tool to ask for permission in chat. Once enabled, ask separately before applying the requested change.',
+  SETTINGS_TOGGLE: 'Let the manager save routine proof definitions you delegated without asking each time. Every other setting it changes only after your yes.',
+  SETTINGS_ON: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
+  SETTINGS_OFF: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
+  SETTINGS_RULE: 'A factory\'s settings change only after the owner\'s yes to the exact call (ask_person with proposed_action, then answer_question approve: true), or under the exact saved routine-proof authority returned by the preview.',
   BACKLOG_LOOK: 'After each finished story, look at the Backlog too. Start the stories that are ready, as the factory\'s setting for new stories allows, and tell the person which ones are parked and on what.',
   NO_RECIPE: 'When a check or a proof cannot run because the repository has no recipe, do not stop there. Read the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by hand is the last resort.',
 }
@@ -189,6 +189,45 @@ test('a missing recipe is proposed from the repository (Q5)', () => {
   assert.ok(worker.includes('`run_recipe_change { run, fence, step, value, reason }`'))
 })
 
+// One owner question path (#391): CodeBook (#615) has no review_* tools, approval cards or decision modes any more.
+const OLD_QUESTION_PATH = [/\breview_[a-z_]+/, /\bapproval cards?\b/i, /\bconfirmation cards?\b/i, /\bevalbook_consent\b/,
+  /settings\.decision_mode|decision_mode=/, // approve_proof_definition's own `decision_mode: "delegated"` argument stays
+  /In `(?:off|ask|delegated)` mode/]
+const oldPathIn = (text) => OLD_QUESTION_PATH.filter((pattern) => pattern.test(text)).map(String)
+
+test('factory-manager skill describes one question path and mentions no review_ tools', () => {
+  const entry = plain(readFileSync(join(root, 'skills/factory-manager/SKILL.md'), 'utf8'))
+  for (const step of ['One owner question path.', 'ask_person { question, proposed_action }', 'OWNER_APPROVAL_REQUIRED',
+    'answer_question { approve }', '`approve: true` for a yes, `approve: false` for a no', 'Never answer for the owner.',
+    'On a yes CodeBook runs the proposed action as the owner', 'do not retry that action']) {
+    assert.ok(entry.includes(step), `the manager skill does not say: ${step}`)
+  }
+  assert.deepEqual(oldPathIn(entry), [], 'the manager skill still names the old question path')
+  // The person's own decisions stay theirs.
+  for (const kept of ['`approve_station` or `send_back`', 'preview_proof_definition']) assert.ok(entry.includes(kept), kept)
+})
+
+test('factory-manager references mention no review_evalbook_permission, review_factory_change or review_command_request', () => {
+  const folder = join(root, 'skills/factory-manager/references')
+  const files = readdirSync(folder).filter((name) => name.endsWith('.md')).map((name) => join(folder, name))
+  files.push(join(root, 'docs/codex-local-manager.md'))
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8')
+    for (const tool of ['review_evalbook_permission', 'review_factory_change', 'review_command_request']) {
+      assert.ok(!text.includes(tool), `${relative(root, file)} still names ${tool}`)
+    }
+    assert.deepEqual(oldPathIn(text), [], `${relative(root, file)} still names the old question path`)
+  }
+  const policy = plain(readFileSync(join(folder, 'operating-policy.md'), 'utf8'))
+  for (const step of ['ask_person with its proposed_action', 'answer_question { approve }', 'that action is not retried']) {
+    assert.ok(policy.includes(step), `the operating policy does not say: ${step}`)
+  }
+  const codex = plain(readFileSync(join(root, 'docs/codex-local-manager.md'), 'utf8'))
+  for (const step of ['ask_person { question, proposed_action }', 'answer_question { approve }', 'without retrying that action']) {
+    assert.ok(codex.includes(step), `the Codex manager guide does not say: ${step}`)
+  }
+})
+
 test('a story is finished with a stand-in, and the card says what was not checked (Q6)', () => {
   carries(skill, 'The manager skill', RULES.MANAGER_FINISH_WITHOUT)
   carries(worker, 'The factory-worker agent', RULES.FINISH_WITHOUT)
@@ -203,8 +242,8 @@ test('the factory\'s settings change only where its switch lets the manager, aft
   }
   // The server's principle no longer forbids changing a setting outright: neither does the skill.
   for (const old of ['change a setting', 'Controls; you never do']) assert.ok(!skill.includes(old), `The manager skill still says: ${old}`)
-  for (const current of ['review_evalbook_permission { factory, story }', 'separate `settings_approval`',
-    'Present that question in the same chat and wait for its own answer.']) assert.ok(skill.includes(current), current)
+  for (const current of ['ask_person { question, proposed_action }', 'answer_question { approve }',
+    'that action is not retried']) assert.ok(skill.includes(current), current)
   assert.ok(!skill.includes('In `off` mode the owner changes settings on the website.'))
   carries(readme, 'The README', RULES.SETTINGS_TOGGLE)
   assert.ok(readme.includes('`change_factory_setting`'))

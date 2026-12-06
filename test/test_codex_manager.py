@@ -1,6 +1,7 @@
 """One disposable local host lifecycle. No network, account, model or actual factory."""
 import json
 import os
+import re
 import runpy
 import shutil
 import threading
@@ -709,164 +710,136 @@ def signed_out_hold():
         assert "thread/start" not in calls and "turn/start" not in calls
 
 
-def settings_question_handoff():
+def owner_question_handoff():
+    """codex manager uses ask_person and answer_question for every owner question"""
     api = runpy.run_path(str(SCRIPT))
     scope = dict(SCOPE)
     config = dict(scope, stories=["#372"], manage_ready=False)
-    receipt = dict(status="pending", can_answer=True, question_id="q42", question="Allow this project to run signed checks?")
-    primary = dict(story="primary", reference="#371")
     grouped = dict(story="owned", reference="#372")
-    request = dict(factory={"factory": scope["factory"]}, workflow={"workflow": "otherWorkflow"}, story=primary,
-                   affected_stories=[primary, grouped], on_you=True, delivery="chat", evalbook_consent=receipt)
+    primary = dict(story="primary", reference="#371")
+    setting = {"tool": "change_factory_setting", "args": {"factory": scope["factory"], "setting": "max_runs_per_card",
+                                                          "value": "2", "reason": "Raise the per-story limit to 2."}}
     calls = []
 
     class ReadHost:
-        attention = []
-
         def tool(self, name, **args):
             calls.append(name)
-            if name == "needs_you":
-                assert args == {"factory": scope["factory"]}
-                if self.attention is None:
-                    raise api["Hold"]("temporarily unavailable")
-                return {"for_person": self.attention}
-            if name == "story_status":
-                assert args == dict(scope, story="owned", limit=1)
-                return {**{k: {k: v} for k, v in scope.items()}, "story": {"story": "owned"}}
             raise AssertionError(f"unexpected unattended action {name}")
 
+    def question(**changes):
+        return {**dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]}, story=grouped,
+                       kind="question", reserved="spending", answer_with=["answer_question"], question_id=51,
+                       question="Raise the limit from 1 to 2 runs per story?", on_you=True, delivery="chat",
+                       proposed_action=setting, yes_no=True), **changes}
+
     with tempfile.TemporaryDirectory() as scratch:
-        folder = Path(scratch)
-        host = ReadHost()
-        manager = api["Manager"](folder, config, host)
-        hidden = [dict(request, on_you=False), dict(request, factory={"factory": "otherFactory"}),
-                          dict(request, delivery="board_only"), dict(request, evalbook_consent=dict(receipt, status="declined")),
-                          dict(request, evalbook_consent=dict(receipt, can_answer=False)), dict(request, affected_stories=[primary])]
-        for index, item in enumerate(hidden):
-            item["evalbook_consent"] = dict(item["evalbook_consent"], question_id=f"hidden{index}")
-        host.attention = hidden + [request, request]
-        manager.observe_settings_questions()
-        assert calls == ["needs_you", "story_status"]
-        assert manager.state["settings_questions"] == {"q42": {"story": "owned", "question": receipt["question"],
-            "review": {"tool": "review_evalbook_permission", "arguments": {"factory": scope["factory"], "story": "owned"}}}}
-        assert manager.state["interaction_required"] is True
-        manager.observe_settings_questions({"view": "person", "items": [request]})
-        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
-        manager.observe_settings_questions({"view": "manager", "items": []})
-        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
-        manager.observe_settings_questions()
-        assert calls == ["needs_you", "story_status", "story_status"]
-        manager.record("pending")
-        manager = api["Manager"](folder, config, host)
-        host.attention = None
-        manager.observe_settings_questions()
-        assert manager.state["interaction_required"] is True and "q42" in manager.state["settings_questions"]
-        manager.observe_settings_questions({"for_person": []})
-        assert manager.state["settings_questions"] == {} and manager.state["interaction_required"] is False
-        draft = dict(id=23, status="pending", can_answer=True, question="Publish the draft for this commit?")
-        target = dict(story="owned", decision=23)
-        publication = dict(factory=request["factory"], workflow={"workflow": scope["workflow"]}, story=grouped,
-                           on_you=True, delivery="chat", draft_publication=draft, review_args=target)
-        host_decision = dict(decision=15, status="pending", can_answer=True, question="Allow this device for the displayed proof?")
-        host_target = {**scope, "decision": 15}
-        device = dict(factory=request["factory"], workflow=publication["workflow"], story=grouped,
-                      on_you=True, delivery="chat", kind="proof_host", proof_host=host_decision,
-                      review_args=host_target, answer_with=["review_proof_host"])
-        hidden_devices = [dict(device, on_you=False), dict(device, delivery="board_only"), dict(device, story=primary),
-                          dict(device, workflow={"workflow":"elsewhere"}), dict(device, review_args={**host_target, "decision":16}),
-                          dict(device, proof_host={**host_decision, "status":"approved"}), dict(device, answer_with=[])]
-        manager.observe_settings_questions({"view":"person", "items":hidden_devices + [device,device]})
-        assert manager.state["settings_questions"] == {"proof-host:15": {"story":"owned", "question":host_decision["question"],
-            "review":{"tool":"review_proof_host","arguments":host_target}}}
-        hidden_drafts = [dict(publication, on_you=False), dict(publication, delivery="board_only"),
-                         dict(publication, workflow={"workflow": "otherWorkflow"}), dict(publication, story=primary),
-                         dict(publication, review_args=dict(target, decision=24)), dict(publication, review_args={}),
-                         dict(publication, draft_publication=dict(draft, status="declined")),
-                         dict(publication, draft_publication=dict(draft, can_answer=False))]
+        manager = api["Manager"](Path(scratch), config, ReadHost())
         alerts = []
         manager.notify_question = lambda: alerts.append(True)
-        manager.observe_settings_questions({"for_person": hidden_drafts})
-        assert not manager.state["interaction_required"]
-        assert not alerts
-        manager.observe_settings_questions({"for_person": [request, publication, publication]})
-        assert alerts == [True]
-        manager = api["Manager"](folder, config, host, notify_question=lambda: alerts.append(True))
-        manager.observe_settings_questions({"for_person": [request, publication]})
-        assert alerts == [True]
-        questions = manager.state["settings_questions"]
-        assert set(questions) == {"q42", "draft:23"} and manager.state["interaction_required"]
-        assert questions["draft:23"] == {"story": "owned", "question": draft["question"], "review": {
-            "tool": "review_draft_publication", "arguments": {"factory": scope["factory"], **target}}}
-        manager.observe_settings_questions({"for_person": [request]})
-        assert set(manager.state["settings_questions"]) == {"q42"}
-        manager.config = dict(scope, stories=[], manage_ready=True)
-        manager.observe_settings_questions({"for_person": [dict(request, affected_stories=[primary])]})
-        assert not manager.state["settings_questions"]
-        manager.observe_settings_questions({"for_person": [request]})
-        assert manager.state["settings_questions"]["q42"]["story"] == "owned"
-        manager.observe_settings_questions({"for_person": [dict(request, workflow={"workflow": scope["workflow"]})]})
-        assert manager.state["settings_questions"]["q42"]["story"] == "primary"
-        manager.config = config
-        ordinary = dict(factory=request["factory"], workflow=publication["workflow"], story=grouped,
-                        kind="question", reserved="spending", answer_with=["answer_question"], question_id=51,
-                        question="Approve the quoted cost?", on_you=True, delivery="chat")
-        excluded = [dict(ordinary, reserved=None), dict(ordinary, answer_with=[]), dict(ordinary, on_you=False),
-                    dict(ordinary, delivery="board_only"), dict(ordinary, story=primary), dict(ordinary, question_id=0),
-                    dict(ordinary, workflow=request["workflow"])]
-        manager.observe_settings_questions({"for_person": excluded})
-        assert not manager.state["interaction_required"]
-        before = len(alerts)
-        manager.observe_settings_questions({"for_person": [ordinary, ordinary]})
-        manager.observe_settings_questions({"for_person": [ordinary]})
-        assert len(alerts) == before + 1
+        story_question = question()
+        manager.observe_settings_questions({"for_person": [story_question, story_question]})
+        manager.observe_settings_questions({"for_person": [story_question]})
+        assert alerts == [True] and manager.state["interaction_required"] is True
         assert manager.state["settings_questions"] == {"question:owned:51": {
-            "story": "owned", "question_id": 51, "question": ordinary["question"],
-            "review": {"tool": "needs_you", "arguments": {"factory": scope["factory"]}}}}
-        manager.observe_settings_questions({"for_person": []})
-        assert not manager.state["interaction_required"]
+            "story": "owned", "question_id": 51, "question": story_question["question"],
+            "answer": {"tool": "answer_question", "arguments": {"story": "owned", "kind": "escalation", "question": 51}},
+            "proposed_action": setting}}
 
+        # A factory-wide question (a setting asked on the factory) reaches its owner whatever stories are assigned.
+        manager.config = dict(scope, stories=[], manage_ready=False)
+        factory_question = question(story=None, workflow=None, question_id=60, reserved="settings",
+                                    question="Turn on manager recovery for this factory?")
+        manager.observe_settings_questions({"for_person": [factory_question]})
+        assert manager.state["settings_questions"] == {f"question:{scope['factory']}:escalation:60": {
+            "question_id": 60, "question": factory_question["question"],
+            "answer": {"tool": "answer_question", "arguments": {"factory": scope["factory"], "kind": "escalation", "question": 60}},
+            "proposed_action": setting}}
+        manager.config = config
 
-        binding = {"kind": "escalation", "story": "owned", "question": 51}
-        unfamiliar = dict(ordinary, kind="new_blocker", reserved=None, answer_with=None, answer_args=binding,
-                          situation="manager_blocker", question="Which launch window?", **{"for": "person"})
-        for invalid in [dict(unfamiliar, on_you=False), dict(unfamiliar, delivery="board_only"),
-                        dict(unfamiliar, question_id=52), dict(unfamiliar, story=primary),
-                        dict(unfamiliar, run=51), dict(unfamiliar, **{"for": "manager"})]:
-            manager.observe_settings_questions({"for_person": [invalid]})
-            assert not manager.state["interaction_required"]
-        before = len(alerts)
-        manager.observe_settings_questions({"for_person": [unfamiliar, unfamiliar]})
+        # The run and escalation bindings CodeBook returns are what answer_question receives, unchanged.
+        binding = {"kind": "escalation", "story": "owned", "question": 52}
+        unfamiliar = question(kind="new_blocker", reserved=None, answer_with=None, answer_args=binding, question_id=52,
+                              situation="manager_blocker", question="Which launch window?", proposed_action=None,
+                              **{"for": "person"})
         manager.observe_settings_questions({"for_person": [unfamiliar]})
-        assert len(alerts) == before + 1
-        assert manager.state["settings_questions"]["question:owned:escalation:51"]["answer_args"] == binding
-        manager.observe_settings_questions({"for_person": []})
-        assert not manager.state["interaction_required"]
+        record = manager.state["settings_questions"]["question:owned:escalation:52"]
+        assert record["answer"] == {"tool": "answer_question", "arguments": binding} and record["answer_args"] == binding
+        assert record["situation"] == "manager_blocker" and "proposed_action" not in record
 
-        criterion = dict(criterion=81, text="Confirm the agreed purchase was completed.")
-        signoff = dict(ordinary, kind="sign_off", answer_with=["preview_criterion_signoff"], sign_off=[criterion])
-        route = dict(factory=scope["factory"], order="wo73", check=97, owner="person", action="review")
-        target = dict(scope, order="wo73", check=97)
-        retry = dict(publication, story=None, kind="milestone_check", route=route, review_args=target,
-                     answer_with=["review_milestone_retry"], milestone_retry={"question": "Start attempt six?"})
-        retry.pop("draft_publication")
-        invalid = [dict(signoff, on_you=False), dict(signoff, delivery="board_only"), dict(signoff, story=primary),
-                   dict(signoff, sign_off=[dict(criterion, criterion=0)]), dict(retry, review_args=dict(target, check=98)),
-                   dict(retry, workflow={"workflow": "otherWorkflow"}), dict(retry, delivery="board_only")]
-        manager.observe_settings_questions({"for_person": invalid + [retry]})
-        assert not manager.state["interaction_required"]
+        # Out of scope, or already answered no: nothing to ask.
+        excluded = [question(on_you=False), question(delivery="board_only"), question(factory={"factory": "other"}),
+                    question(story=primary), question(workflow={"workflow": "otherWorkflow"}), question(question_id=0),
+                    question(answer_with=[]), question(reserved=None), question(question=" "),
+                    question(status="declined"), question(approved=False),
+                    question(story=None, workflow={"workflow": "otherWorkflow"}, question_id=61)]
+        manager.observe_settings_questions({"for_person": excluded})
+        assert manager.state["settings_questions"] == {} and not manager.state["interaction_required"]
+
+        # The old per-kind review packets are not questions any more: CodeBook asks each of them with ask_person.
+        base = dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]}, story=grouped,
+                    on_you=True, delivery="chat")
+        retired = [
+            dict(base, evalbook_consent=dict(status="pending", can_answer=True, question_id="q42", question="Allow?")),
+            dict(base, draft_publication=dict(id=23, status="pending", can_answer=True, question="Publish?"),
+                 review_args={"story": "owned", "decision": 23}),
+            dict(base, kind="proof_host", proof_host=dict(decision=15, status="pending", can_answer=True, question="Allow?"),
+                 review_args={**scope, "decision": 15}, answer_with=["review_proof_host"]),
+            dict(base, story=None, workflow=None, kind="factory_change", decision="fe844cab-aaec-495a-9502-34f7f15b1c53",
+                 status="pending", can_answer=True, reserved="person_approval", answer_with=["review_factory_change"],
+                 question="Approve?", review_args={"factory": scope["factory"], "change": "fe844cab-aaec-495a-9502-34f7f15b1c53"}),
+            dict(base, kind="command", command_run_id=7, answer_with=[]),
+            dict(base, story=None, kind="milestone_check", answer_with=["review_milestone_retry"],
+                 route=dict(factory=scope["factory"], order="wo73", check=97, owner="person", action="review"),
+                 review_args=dict(scope, order="wo73", check=97), milestone_retry={"question": "Start attempt six?"}),
+            dict(base, kind="blocked", run=4, reserved="person_approval", answer_with=["change_factory_setting"],
+                 blocked_on={"missing": "evalbook_policy"}, question="Allow external runtimes?",
+                 review_args={"factory": scope["factory"], "setting": "allow_external_runtimes", "value": "on", "reason": "r"}),
+        ]
         manager.config = dict(config, manage_ready=True)
-        before = len(alerts)
-        manager.observe_settings_questions({"for_person": [retry, signoff, retry, signoff]})
-        manager.observe_settings_questions({"for_person": [retry, signoff]})
-        assert len(alerts) == before + 1
-        assert manager.state["settings_questions"] == {
-            "retry:wo73:97": {"order": "wo73", "question": "Start attempt six?", "review": {
-                "tool": "review_milestone_retry", "arguments": target}},
-            "signoff:owned:81": {"story": "owned", "question": criterion["text"], "review": {
-                "tool": "preview_criterion_signoff", "arguments": {
-                    "factory": scope["factory"], "story": "owned", "criterion": 81}}}}
-        manager.observe_settings_questions({"for_person": []})
-        assert not manager.state["interaction_required"]
+        manager.observe_settings_questions({"for_person": retired})
+        assert manager.state["settings_questions"] == {} and not calls
+
+        # A reserved sign-off stays the person's own attestation.
+        criterion = dict(criterion=81, text="Confirm the agreed purchase was completed.")
+        signoff = question(kind="sign_off", answer_with=["preview_criterion_signoff"], sign_off=[criterion])
+        manager.observe_settings_questions({"for_person": [signoff]})
+        assert manager.state["settings_questions"] == {"signoff:owned:81": {"story": "owned", "question": criterion["text"],
+            "review": {"tool": "preview_criterion_signoff", "arguments": {
+                "factory": scope["factory"], "story": "owned", "criterion": 81}}}}
+        assert not calls
+
+    source = SCRIPT.read_text()
+    assert not re.search(r"\breview_[a-z_]+", source) and "evalbook_consent" not in source
+    text = api["prompt"](dict(SCOPE), dict(key="story:1", story="story", run=1, station="Development", agent="Alex"))
+    assert "OWNER_APPROVAL_REQUIRED" in text and "ask_person" in text and "answer_question" in text
+    assert "Never answer for the owner" in text and "never repeat a declined call" in text
+
+
+def owner_declined_not_retried():
+    """codex manager does not retry an action the owner declined"""
+    api = runpy.run_path(str(SCRIPT))
+    # A guarded refusal becomes the owner's question, carrying CodeBook's question id and the exact call.
+    action = {"tool": "decide_milestone_check", "args": {"factory": SCOPE["factory"], "order": "wo7", "check": 84}}
+    host = object.__new__(api["Host"])
+    host.call = lambda method, params: {"isError": True, "structuredContent": {"error": {
+        "code": "OWNER_APPROVAL_REQUIRED", "message": "Asked the owner.", "question": 61, "asked": True,
+        "ask_person": {"proposed_action": action}}}}
+    try:
+        host.tool_in("thread", "decide_milestone_check", **action["args"])
+        raise AssertionError("an OWNER_APPROVAL_REQUIRED answer must stop the call")
+    except api["OwnerQuestion"] as asked:
+        assert asked.question == 61 and asked.proposed_action == action
+        assert isinstance(asked, api["Hold"]) and isinstance(asked, api["local_evalbook"].OwnerApproval)
+    # The milestone retry it guarded is handed over once and never re-issued, across ticks and a restart.
+    sys.dont_write_bytecode = True
+    from milestone_manager import declined_retry_not_repeated
+    declined_retry_not_repeated()
+    # A question already answered no is not surfaced for another answer.
+    rows = [{"factory": {"factory": SCOPE["factory"]}, "workflow": {"workflow": SCOPE["workflow"]},
+             "story": {"story": "owned"}, "kind": "question", "reserved": "spending", "answer_with": ["answer_question"],
+             "question_id": 9, "question": "Approve the quoted cost?", "on_you": True, "delivery": "chat", **changes}
+            for changes in ({"status": "declined"}, {"approved": False}, {"status": "deferred"})]
+    assert api["Manager"].scoped_questions(None, SCOPE, rows, {"owned"}, False, {}) == {}
 
 
 def station_question_handoff():
@@ -883,7 +856,6 @@ def station_question_handoff():
         {"story": {"story": "done"}, "approved": {"id": 1}}, {"story": {"story": "continuing"}, "continuation": {"action": "wait"}},
         {"story": {"story": "elsewhere"}}, {"story": card}])
     grouped = dict(base, kind="focused_check", workflow=None, story=None, focused_check=group)
-    command = dict(base, kind="command", command_run_id=7, answer_with=[])
 
     class ReadHost:
         def __init__(self):
@@ -901,91 +873,23 @@ def station_question_handoff():
         receipts = api["Manager"].scoped_questions(host, scope, items, {"#375"}, manage_ready, {})
         return receipts, host.reads
 
-    rows = [station, dict(station, kind="person", run=9), single, grouped, command,
-            dict(command, story=None, command_run_id=11), blocked, dict(blocked, failure_code="governance_review", run=10,
-                                                                       reserved="person_approval")]
-    ignored = [dict(command, command_run_id=None), dict(command, workflow=None), dict(command, on_you=False),
-               dict(station, story={"story": "unowned"}), dict(station, delivery="board_only"),
+    rows = [station, dict(station, kind="person", run=9), single, grouped, blocked,
+            dict(blocked, failure_code="governance_review", run=10, reserved="person_approval")]
+    ignored = [dict(station, story={"story": "unowned"}), dict(station, delivery="board_only"),
                dict(blocked, failure_code="timeout"), dict(single, focused_check={"criterion": 8, "name": "x"}),
                dict(grouped, focused_check=dict(group, members=group["members"][:3]))]
     receipts, reads = collect(ignored)
     assert not receipts and not reads
     receipts, reads = collect(rows + rows)
-    assert set(receipts) == {"station:owned:5", "station:owned:9", "focused:owned:8", group["id"], "command:7",
+    assert set(receipts) == {"station:owned:5", "station:owned:9", "focused:owned:8", group["id"],
                              "blocked:owned:6", "blocked:owned:10"} and reads == ["owned"]
     assert receipts["station:owned:5"]["run"] == 5 and receipts["station:owned:5"]["review"] == {
         "tool": "story_status", "arguments": dict(scope, story="owned", limit=1)}
     assert receipts["focused:owned:8"]["review"]["arguments"] == {"factory": scope["factory"], "story": "owned"}
     assert receipts[group["id"]]["review"] == {"tool": "proof_checks", "arguments": {
         "factory": scope["factory"], "repository": "o/r", "story": "owned"}}
-    assert receipts["command:7"]["review"] == {"tool": "review_command_request", "arguments": dict(scope, request=7)}
     receipts, reads = collect(rows, manage_ready=True)
-    assert "command:11" in receipts and reads == ["elsewhere", "owned"]
-    receipts, _ = collect([dict(command, story=None, workflow=None)], manage_ready=True)
-    assert not receipts
-
-
-def external_runtime_policy_handoff():
-    api = runpy.run_path(str(SCRIPT))
-    args = {"factory": SCOPE["factory"], "setting": "allow_external_runtimes", "value": "on",
-            "reason": "Allow this factory to send its approved checks to the linked EvalBook project."}
-    row = {"kind": "blocked", "factory": {"factory": SCOPE["factory"]}, "workflow": {"workflow": SCOPE["workflow"]},
-           "story": {"story": "owned"}, "run": 4, "reserved": "person_approval", "on_you": True, "delivery": "chat",
-           "blocked_on": {"missing": "evalbook_policy"}, "answer_with": ["change_factory_setting"],
-           "question": "Allow external runtimes for this factory?", "review_args": args}
-    def collect(rows):
-        # A detached manager can form this receipt from a needs_you read alone.
-        return api["Manager"].scoped_questions(None, SCOPE, rows, {"owned", "second"}, False, {})
-    receipts = collect([row, dict(row, story={"story": "second"}, run=5), row])
-    assert list(receipts.values()) == [{"story": "owned", "question": row["question"],
-                                       "review": {"tool": "change_factory_setting", "arguments": args}}]
-    variants = [{"factory": {"factory": "elsewhere"}}, {"workflow": {"workflow": "elsewhere"}},
-                {"story": {"story": "elsewhere"}}, {"delivery": "board_only"}, {"on_you": False},
-                {"reserved": "spending"}, {"question": " "}, {"answer_with": []},
-                {"answer_with": "change_factory_setting"}, {"blocked_on": {"missing": "other"}}]
-    variants += [{"review_args": dict(args, **changes)} for changes in (
-        {"factory": "elsewhere"}, {"setting": "other"}, {"value": "off"}, {"reason": " "}, {"extra": 1})]
-    assert not collect([dict(row, **changes) for changes in variants])
-
-
-def story_run_limit_handoff():
-    api = runpy.run_path(str(SCRIPT))
-    factory = SCOPE["factory"]
-    args = {"factory": factory, "setting": "max_runs_per_card", "value": "2", "reason":
-            "The story has used 1 runs. Raise the per-story limit to 2 so eligible waiting work can resume."}
-    question = ("Raise the limit from 1 to 2 runs per story in Bookbag? This applies to every story in the factory. "
-                "Eligible waiting runs will resume.")
-    def row(arguments):
-        return {"kind": "blocked", "reserved": "spending", "factory": {"factory": factory},
-                "workflow": {"workflow": SCOPE["workflow"]}, "story": {"story": "owned"}, "run": 4,
-                "label": "Story run limit", "on_you": True, "delivery": "chat", "question": question,
-                "answer_with": ["change_factory_setting"], "review_args": arguments,
-                "blocked_on": {"kind": "policy", "missing": "max_runs_per_card",
-                               "detail": "This story has used 1 runs. The factory allows 1 per story.",
-                               "propose_with": {"tool": "change_factory_setting", "arguments": arguments}}}
-    def collect(rows):
-        return api["Manager"].scoped_questions(None, SCOPE, rows, {"owned", "second"}, False, {})
-    first = row(args)
-    later = row(dict(args, value="10000"))
-    later["question"] = "Raise the limit to 10000 runs per story in Bookbag?"
-    receipts = collect([first, dict(first, story={"story": "second"}), later, first])
-    assert list(receipts.values()) == [{"story": "owned", "question": item["question"],
-                                        "review": item["blocked_on"]["propose_with"]} for item in (first, later)]
-    assert list(receipts) == [f"factory-setting:{factory}:max_runs_per_card:{n}" for n in (2, 10000)]
-    variants = [{"workflow": None}, {"factory": {"factory": "elsewhere"}}, {"story": {"story": "elsewhere"}},
-                {"delivery": "board_only"}, {"on_you": False}, {"answer_with": []}, {"reserved": "person_approval"},
-                {"review_args": dict(args, value="3")}, {"blocked_on": {"missing": "max_runs_per_card"}},
-                {"blocked_on": dict(first["blocked_on"], propose_with={"tool": "start_card", "arguments": args})},
-                {"blocked_on": dict(first["blocked_on"], missing="milestone_attempts")}]
-    assert not collect([dict(first, **changes) for changes in variants])
-    assert not collect([row(dict(args, **changes)) for changes in (
-        {"setting": "max_spend"}, {"factory": "elsewhere"}, {"extra": "unscoped"}, {"reason": ""},
-        {"value": 2}, {"value": "0"}, {"value": "-1"}, {"value": "1.5"}, {"value": "10001"})])
-    other = row(dict(args, setting="manager_recovery", value="on", reason="Enable manager recovery."))
-    other["blocked_on"]["missing"] = "manager_recovery"
-    other.update(reserved="person_approval", question="Enable manager recovery for Bookbag?")
-    assert list(collect([other]).values()) == [{"story": "owned", "question": other["question"],
-                                                "review": other["blocked_on"]["propose_with"]}]
+    assert reads == ["elsewhere", "owned"]
 
 
 def project_choice_row(story="adopted"):
@@ -1061,39 +965,6 @@ def project_selection_handoff():
     assert not collect([dict(new_row, delivery="board_only"), dict(new_row, on_you=False)])
 
 
-def independent_settings_row(kind):
-    reviewer = kind == "factory_change"
-    decision = ("fe844cab-aaec-495a-9502-34f7f15b1c53" if reviewer else "194652f2-f713-4bfa-8fa7-d586abb933f7")
-    return {"factory": {"factory": SCOPE["factory"], "name": "Bookbag"}, "workflow": None, "story": None,
-            "kind": kind, "decision": decision, "status": "pending", "can_answer": True, "on_you": True, "delivery": "chat",
-            "reserved": "person_approval", "answer_with": ["review_" + kind],
-            "question": "Approve the proposed change?" if reviewer else "Apply the reviewed change?",
-            "review_args": {"factory": SCOPE["factory"], "change" if reviewer else "decision": decision},
-            **({"change_id": 19, "revision": 3, "digest": "e" * 64} if reviewer else {})}
-
-
-def independent_settings_handoff():
-    api = runpy.run_path(str(SCRIPT))
-    def collect(rows):
-        # An authenticated person can have a factory-level review with no assigned stories.
-        return api["Manager"].scoped_questions(None, SCOPE, rows, set(), False, {})
-    for kind, field in (("factory_change", "change"), ("manager_setting", "decision")):
-        row = independent_settings_row(kind)
-        args = row["review_args"]
-        expected = {"question": row["question"], "review": {"tool": "review_" + kind, "arguments": args}}
-        assert collect([row, row]) == {f"{kind}:{args[field]}": expected}
-        variants = [{"on_you": False}, {"can_answer": False}, {"delivery": "board_only"}, {"status": "approved"},
-                    {"reserved": "spending"}, {"factory": {"factory": "wrong"}}, {"story": {"story": "owned"}},
-                    {"workflow": {"workflow": SCOPE["workflow"]}}, {"question": " "}, {"answer_with": ["answer_" + kind]},
-                    {"answer_with": "review_" + kind}, {"review_args": dict(args, factory="wrong")},
-                    {"review_args": dict(args, revision=4)}, {"review_args": dict(args, **{field: 19})},
-                    {"review_args": {"factory": SCOPE["factory"]}}, {"review_args": None},
-                    {"decision": None}, {"decision": "df7c9db2-3af8-4113-bd66-91f4274db300"}]
-        if field == "change":
-            variants += [{"change_id": False}, {"change_id": -1}]
-        assert not collect([dict(row, **variant) for variant in variants])
-
-
 def interactive_question_entry():
     api = runpy.run_path(str(SCRIPT))
     for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
@@ -1139,11 +1010,12 @@ def question_watcher_lifecycle():
         row = {"kind": "question", "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"},
                "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
                "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
-        reviewer = independent_settings_row("factory_change")
+        factory_wide = {**row, "story": None, "workflow": None, "question_id": 12, "reserved": "settings",
+                        "question": "Turn on manager recovery for this factory?"}
         first_project = first_project_choice_row()
-        cfg = {"questions_only": True, "questions": [row, reviewer, project_choice_row(), project_choice_row(),
+        cfg = {"questions_only": True, "questions": [row, factory_wide, project_choice_row(), project_choice_row(),
                 first_project, first_project,
-                dict(independent_settings_row("manager_setting"), delivery="board_only"), {**row, "on_you": False, "question_id": 8},
+                {**factory_wide, "delivery": "board_only", "question_id": 13}, {**row, "on_you": False, "question_id": 8},
                 {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
                 {**row, "story": {"story": "unowned"}, "question_id": 10}]}
         write(root / "factory.json", cfg)
@@ -1163,7 +1035,9 @@ def question_watcher_lifecycle():
                 first_project_key = "proof-project:factoryA:first-snapshot"
                 questions = first["settings_questions"]
                 assert set(questions) == {"question:adopted:7", "proof-project:factoryA:snapshot1", first_project_key,
-                                          "factory_change:" + reviewer["review_args"]["change"]}
+                                          "question:factoryA:escalation:12"}
+                assert questions["question:adopted:7"]["answer"] == {"tool": "answer_question", "arguments": {
+                    "story": "adopted", "kind": "escalation", "question": 7}}
                 assert questions[first_project_key] == {
                     "story": "adopted", "question": first_project["proof_project_choice"]["question"],
                     "review": {"tool": "list_evalbook_proof_projects", "arguments": {"factory": SCOPE["factory"]}}}
@@ -1187,7 +1061,7 @@ def runner_proof_prompt():
     item = dict(key="story:1", story="story", run=1, station="Development", agent="Alex")
     text = api["prompt"](dict(SCOPE), item)
     assert "request_proof" in text and 'executor "runner"' in text
-    assert "pending evalbook_consent" in text and "saved EvalBook placement" in text
+    assert "OWNER_APPROVAL_REQUIRED" in text and "saved EvalBook placement" in text
     assert "you never report a verified result yourself" in text and "proof_result" in text
 
 
@@ -1222,20 +1096,16 @@ if __name__ == "__main__":
         print("ok 10 - codex manager holds as signed out and never starts a turn without a chatgpt account")
         runner_proof_prompt()
         print("ok 11 - codex run requests runner proof for a delegated check")
-        settings_question_handoff()
-        print("ok 12 - detached manager hands scoped settings questions to chat using read-only receipts")
+        owner_question_handoff()
+        print("ok 12 - codex manager uses ask_person and answer_question for every owner question")
         interactive_question_entry()
         print("ok 13 - desktop notifications and stopped manager status point to the connected chat")
         question_watcher_lifecycle()
         print("ok 14 - question watcher coexists with a legacy supervisor and deduplicates across restarts without dispatch")
         station_question_handoff()
-        print("ok 15 - scoped station, check, budget and command questions reach chat through read-only reviews")
-        external_runtime_policy_handoff()
-        print("ok 16 - external runtime policy holds surface the exact scoped settings review once")
-        story_run_limit_handoff()
-        print("ok 17 - a factory setting proposal surfaces its exact target once for its authorized owner")
-        independent_settings_handoff()
-        print("ok 18 - independent reviewer and requester receive the exact personal factory setting reviews")
+        print("ok 15 - scoped station, check and budget questions reach chat through read-only reviews")
+        owner_declined_not_retried()
+        print("ok 16 - codex manager does not retry an action the owner declined")
         project_selection_handoff()
-        print("ok 19 - proof project choices are scoped and deduplicated for the connected person")
-        print("1..19")
+        print("ok 17 - proof project choices are scoped and deduplicated for the connected person")
+        print("1..17")
