@@ -377,6 +377,22 @@ test('local manager and worker guidance use the recorded delivery for capability
   }
 })
 
+// SD-392: a call refused because an object or boolean arrived as a string means the session's tool list is old. The
+// manager gets the current one itself, from a fork of its conversation; it never sends the person to click.
+test('factory-manager skill describes refreshing a stale tool list without asking the person', () => {
+  const raw = readFileSync(join(root, 'skills/factory-manager/SKILL.md'), 'utf8')
+  const start = raw.indexOf('## 4c. A call refused for a stale tool list')
+  assert.ok(start > -1, 'the skill has no section for a stale tool list')
+  const end = raw.indexOf('\n## ', start + 1)
+  const section = plain(raw.slice(start, end === -1 ? undefined : end))
+  for (const words of ['tool list is older than the server', 'Refresh the tool list yourself', 'fork of this conversation', 'say so once and carry on with other work']) {
+    assert.ok(section.includes(words), `the stale tool list section does not say: ${words}`)
+  }
+  assert.ok(section.toLowerCase().includes('never ask the person to click'), 'the section does not forbid asking the person to click')
+  // It must not send the person to reconnect by hand.
+  assert.ok(!/(?<!never )\b(?:ask|tell) the person to (?:run \/mcp|reconnect|click)/i.test(section), 'the section sends the person to reconnect by hand')
+})
+
 test('the release carries one version everywhere and a changelog entry', () => {
   const manifest = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'))
   const marketplace = JSON.parse(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf8'))

@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.14 (6 December 2026)
+
+- When CodeBook refuses a call because an object or boolean arrived as a string, the plugin tells the manager that the session's tool list is older than the server's and to repeat the step from a fork of its conversation, never asking you to click or reconnect.
+
 ## 0.38.13 (5 December 2026)
 
 - The manager can ask for your decision in chat when it encounters an unfamiliar blocker, then continue with your answer or keep the story on hold.
