@@ -224,9 +224,9 @@ def device_key(node, step, path):
     try:
         result = invoke(node, step, path, "challenge")
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise Prerequisite("Check access to the pinned EvalBook program and its proof-scoped device key.") from error
+        raise Prerequisite("Check access to the declared EvalBook program and its proof-scoped device key.") from error
     if result.returncode or not re.fullmatch(r"MCowBQYDK2VwAyEA[A-Za-z0-9_-]{43}", result.stdout or ""):
-        raise Prerequisite("Check access to the pinned EvalBook program and its proof-scoped device key.")
+        raise Prerequisite("Check access to the declared EvalBook program and its proof-scoped device key.")
     return result.stdout
 
 
@@ -308,9 +308,6 @@ def drain(host, scope, config, records, save, scoped_status, retry=False, notify
                 if group.get("devices", {}).get(key, {}).get("status") in ("declined", "expired", "stale"):
                     continue
                 path = checkout(host, config, repository)
-                pins = (RUNNER.parent.parent / "hooks" / "evalbook-program.ts").read_text().splitlines()
-                if step[4] and f"export const programSha256 = '{step[4]}'" not in pins:
-                    raise Prerequisite("Update the plugin to match the signed EvalBook runner program.")
                 node = node_program()
                 mode = "device" if key in group.get("devices", {}) or not bearer_source() else "bearer"
                 if mode == "device":
@@ -329,7 +326,7 @@ def drain(host, scope, config, records, save, scoped_status, retry=False, notify
                 else:
                     group["attempts"][key] = "held"
                     detail = {20: "Update the plugin to match the signed EvalBook runner program.",
-                              21: "Check access to the pinned EvalBook program and its private local cache."}.get(rc)
+                              21: "Check access to the EvalBook program this proof declares, and its private local cache."}.get(rc)
                     hold((detail or "Check the local EvalBook device and execution service.") + " Then run proofs --retry-held.")
                 save(records)
             if steps and any(v == "submitted" for v in group["attempts"].values()):

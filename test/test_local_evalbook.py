@@ -125,7 +125,10 @@ class LocalProof(unittest.TestCase):
             {'local_actions':[{**ACTION, 'url': 'https://somewhere.invalid'}]},
             {'local_actions':[{**ACTION, 'repository': 'different/checkout'}]},
             {'local_actions':[{**ACTION, 'kind':'shell_command'}]},
-            {'local_actions':[{**ACTION, 'program': {'url':bridge.ORIGIN + '/api/v1/runner/program','sha256':'a'*64}}]},
+            {'local_actions':[{**ACTION, 'program': {'url':bridge.ORIGIN + '/api/v1/runner/program','sha256':'A'*64}}]},
+            {'local_actions':[{**ACTION, 'program': {'url':bridge.ORIGIN + '/api/v1/runner/program','sha256':'a'*63}}]},
+            {'local_actions':[{**ACTION, 'program': {'url':bridge.ORIGIN + '/api/v1/runner/other','sha256':'a'*64}}]},
+            {'local_actions':[{**ACTION, 'program': {'url':bridge.ORIGIN + '/api/v1/runner/program'}}]},
         ]
         with patch.object(bridge, 'runtime') as rt, patch.object(bridge, 'invoke') as exe:
             for change in cases:
@@ -141,6 +144,19 @@ class LocalProof(unittest.TestCase):
             rt.assert_not_called()
             exe.assert_not_called()
 
+    @patch.dict(os.environ, {'EVALBOOK_API_KEY': 'fixture'})
+    def test_declared_runner_program_is_passed_through_without_a_plugin_pin(self):
+        # A runner release the plugin has never seen: the launcher verifies its SHA-256 against these bytes.
+        digest = 'd9be8f5832aa3c4f590c62d77df6c393a8f4a3d90d13916922a76415ca065e77'
+        program = {'url': bridge.ORIGIN + '/api/v1/runner/program', 'sha256': digest}
+        self.host.result = {**QUEUED, 'local_actions': [{**ACTION, 'program': program}]}
+        with patch.object(bridge, 'runtime'), patch.object(bridge, 'invoke', return_value=subprocess.CompletedProcess([], 0)) as exe:
+            self.drain()
+        exe.assert_called_once()
+        self.assertEqual(exe.call_args[0][1], (KEY, '12', REPO, bridge.ORIGIN, digest))
+        self.assertEqual(self.records['4']['attempts'][KEY], 'submitted')
+        self.assertNotIn('hold', self.records['4'])
+
     def test_launcher_scrubs_secrets_and_process_driver(self):
         variables = {'NODE_OPTIONS': '--require bad', 'EVALBOOK_RUNNER_ALLOW_PROCESS_DRIVER': '1',
                      'EVALBOOK_API_KEY': 'fixture', 'EVALBOOK_API_KEY_FILE': 'fixture-file'}
@@ -154,7 +170,7 @@ class LocalProof(unittest.TestCase):
                 self.assertNotIn('EVALBOOK_RUNNER_ALLOW_PROCESS_DRIVER', context['env'])
                 self.assertEqual(context['env'].get('EVALBOOK_API_KEY'), 'fixture' if mode == 'bearer' else None)
                 self.assertNotIn('EVALBOOK_API_KEY_FILE', context['env'])
-        for digest, mode, expected in [('0'*64, 'device', 20), ('', 'arbitrary', 22)]:
+        for digest, mode, expected in [('Z'*64, 'device', 20), ('0'*63, 'device', 20), ('', 'arbitrary', 22)]:
             result = subprocess.run(['node', str(bridge.RUNNER), bridge.ORIGIN, KEY, '12', self.path, digest, mode])
             self.assertEqual(result.returncode, expected)
 
