@@ -28,10 +28,17 @@ export type Check =
   | { kind: 'hooks'; cwd: string | null; isLost: boolean }
 
 /** A command as the guard reads it: the pushes and pull requests it names, and what else to look into. */
-export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; pushLike: boolean; merges: Merge[]; makesReady: boolean; readies: Merge[] }
+export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; pushLike: boolean; merges: Merge[]; makesReady: boolean; readies: Merge[]; comments: Comment[] }
 
 /** A `gh pr merge` (or, in `readies`, a `gh pr ready`) a command would make: the folder it runs in and the repository it names, if it names one (0.20.0, #327). */
 export type Merge = { cwd: string | null; repo: string | null }
+
+/**
+ * A review comment a command posts through `gh api` (run 3240): the repository its endpoint names, as `owner/name`, and
+ * for a review (`…/pulls/<n>/reviews`) what says whether it approves: its `event` field as written (null when none is
+ * given) and its `--input` file (null when none), read from the folder it runs in.
+ */
+export type Comment = { cwd: string | null; repo: string; endpoint: string; review: { event: string | null; input: string | null } | null }
 
 /** `github.com/owner/name` from any spelling of a GitHub remote (https, ssh, scp-like, with or without .git). */
 export function repoOf(remote: string): string | null {
@@ -755,7 +762,66 @@ function readGit(argv: string[], cwd: string | null): GitRead {
 const GH_PR_VALUES = new Set(['-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head', '-a', '--assignee', '-l', '--label', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-T', '--template', '--recover', '-R', '--repo'])
 const GH_API_VALUES = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview', '-R', '--repo'])
 
-type GhRead = { pr?: { repo: string | null }; merge?: { repo: string | null }; ready?: { repo: string | null }; isUnreadable?: boolean; isWrite?: boolean; other?: string }
+type GhRead = { pr?: { repo: string | null }; merge?: { repo: string | null }; ready?: { repo: string | null }; comment?: Omit<Comment, 'cwd'>; isUnreadable?: boolean; isWrite?: boolean; other?: string }
+
+/**
+ * The endpoints a review comment is posted to, each naming its repository (run 3240, after codebook-plugin #122 told
+ * workers to post inline review comments): an inline comment on a pull request, a review, a pull request's (or an
+ * issue's) conversation comment, and a reply to an inline comment. Literal numbers only; no query string.
+ */
+const REVIEW_ENDPOINT = /^\/?repos\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(?:pulls\/\d+\/(comments|reviews)|issues\/\d+\/comments|pulls\/comments\/\d+\/replies)\/?$/
+
+/** `gh api` options a review comment may carry beside its method and fields: they change what is shown, not where it goes. */
+const GH_API_SHOWS = new Set(['-H', '--header', '-q', '--jq', '-t', '--template'])
+const GH_API_FLAGS = new Set(['-i', '--include', '--silent', '--verbose'])
+
+/**
+ * One `gh api` write (its words after "api") read as a review comment, or null when it is anything else or cannot be
+ * read with confidence: an endpoint other than REVIEW_ENDPOINT (or with an expansion in it), a method other than POST,
+ * a whole-word expansion (`$args`, which may be any option), another host than github.com, an option it does not know,
+ * or a second endpoint. The caller then refuses it as before.
+ */
+function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
+  let endpoint: string | null = null
+  let method: string | null = null
+  let input: string | null = null
+  let event: string | null = null
+  for (let at = 0; at < raw.length; at++) {
+    const word = raw[at] ?? ''
+    if (/^\$(?:\w+|[@*#?!$-]|\{[^}]*\})$/.test(word)) return null
+    let field: string | null = null
+    if (word === '-X' || word === '--method') method = raw[++at] ?? ''
+    else if (word.startsWith('--method=')) method = word.slice('--method='.length)
+    else if (/^-X\S/.test(word)) method = word.slice(2).replace(/^=/, '')
+    else if (['-f', '-F', '--field', '--raw-field'].includes(word)) field = raw[++at] ?? ''
+    else if (/^--(?:raw-)?field=/.test(word)) field = word.slice(word.indexOf('=') + 1)
+    else if (/^-[fF]\S/.test(word)) field = word.slice(2)
+    else if (word === '--input') input = raw[++at] ?? ''
+    else if (word.startsWith('--input=')) input = word.slice('--input='.length)
+    else if (word === '--hostname' || word.startsWith('--hostname=')) {
+      const host = word === '--hostname' ? raw[++at] ?? '' : word.slice('--hostname='.length)
+      if (!/^(?:www\.)?github\.com$/i.test(host)) return null
+    } else if (GH_API_SHOWS.has(word)) at++
+    else if (/^--(?:header|jq|template)=/.test(word) || /^-[Hqt]\S/.test(word) || GH_API_FLAGS.has(word)) continue
+    else if (word.startsWith('-')) return null
+    else if (endpoint === null) endpoint = word
+    else return null
+    if (field !== null) {
+      const key = field.split('=')[0] ?? ''
+      // A key that is an expansion may be `event`, and two different events leave gh to choose: neither can be told.
+      if (key === 'event' || key.includes('$')) {
+        const said = key === 'event' ? field.slice(key.length + 1) : '$'
+        event = event === null || event === said ? said : '$'
+      }
+    }
+  }
+  if (method !== null && method.toUpperCase() !== 'POST') return null
+  const match = REVIEW_ENDPOINT.exec(endpoint ?? '')
+  if (!match || [match[1], match[2]].some(part => part === '.' || part === '..')) return null
+  const repo = repoOf(`${match[1]}/${match[2]}`)
+  if (repo === null) return null
+  return { repo, endpoint: endpoint ?? '', review: match[3] === 'reviews' ? { event, input } : null }
+}
 
 /** The `-R`/`--repo` a gh command names, or null. */
 function ghRepoOf(argv: string[]): string | null {
@@ -795,6 +861,9 @@ function readGh(argv: string[]): GhRead {
   if (command === 'api') {
     // A read is no -X/--method other than GET and no -f/-F/--field/--raw-field/--input (withoutGhApiReads' rule).
     const isWrite = !ghApiReads(argv.slice(argv.indexOf('api') + 1))
+    // A review comment names its repository in its endpoint: judged as a `gh pr create --repo` is (run 3240).
+    const comment = isWrite ? reviewCommentOf(argv.slice(argv.indexOf('api') + 1)) : null
+    if (comment !== null) return { comment }
     const reachesCode = argv.some(word => /pulls|\/git\/|\/contents\/|\/merges|\/forks|graphql|createpullrequest|mutation/i.test(word))
     // A write through the API always counts as one, however it is spelled (#327: "api" as gh's word is push-like, a
     // later "api" in the line is not, so a quoted or unusual spelling must not slip through as harmless).
@@ -870,8 +939,9 @@ function scriptOf(argv: string[], cwd: string | null, isLost: boolean): Check | 
  * `gh`'s `-R`/`--repo` (or `GH_REPO`, exported or set before that `gh`); here-documents' bodies are text when only
  * read. `null` when a push-like command does something the guard cannot attribute with confidence: a substitution, a
  * subshell, a shell or interpreter, a wrapper (`timeout`, `xargs`, `nice`, `env -u`), git configuration or `GIT_*`
- * variables that change where it goes, a remote changed in the same command, a write through `gh api`, or a push
- * after `popd` or after a `cd` that may not have happened. The caller refuses rather than guesses.
+ * variables that change where it goes, a remote changed in the same command, a write through `gh api` (except a review
+ * comment whose endpoint names its repository, read into `comments`), or a push after `popd` or after a `cd` that may
+ * not have happened. The caller refuses rather than guesses.
  */
 export function targetsOf(full: string): Target[] | null {
   return readCommand(full)?.targets ?? null
@@ -895,7 +965,8 @@ export function readCommand(full: string): Reading | null {
   const programs: string[] = []
   const merges: Merge[] = []
   const readies: Merge[] = []
-  const unreadable = (): Reading | null => (pushLike || hidesGit ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [] })
+  const comments: Comment[] = []
+  const unreadable = (): Reading | null => (pushLike || hidesGit ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], comments: [] })
   if (pushLike && (isRun || /\$\(|`|<\(|>\(/.test(command))) return null
   const simple = simpleCommands(command)
   if (simple === null) return unreadable()
@@ -905,6 +976,7 @@ export function readCommand(full: string): Reading | null {
   let ghRepo: string | null = null
   let ghRepoUnset = false
   let ghAliasChanged = false
+  let ghHostSet = false
   let makesReady = false
   let feedsPush = false
   let sawGit = false
@@ -919,6 +991,8 @@ export function readCommand(full: string): Reading | null {
     }
     for (const [name] of [...assigns, ...exports]) if (isRiskyGitVar(name)) isTainted = true
     for (const [name, value] of exports) if (name === 'GH_REPO') ghRepo = value
+    // GH_HOST sends `gh api` to another host, where `repos/<owner>/<name>` is not the GitHub repository it reads as.
+    if ([...assigns, ...exports].some(([name]) => name === 'GH_HOST')) ghHostSet = true
     // `GH_REPO=x gh …` sets it for that gh only; a bare `GH_REPO=x;` is not exported, so gh never sees it.
     const prefixGhRepo = assigns.find(([name]) => name === 'GH_REPO')?.[1] ?? null
     if (argv.length === 0) continue
@@ -977,6 +1051,11 @@ export function readCommand(full: string): Reading | null {
         if (isLost) return unreadable()
         merges.push({ cwd, repo: read.merge.repo ?? prefixGhRepo ?? ghRepo })
       }
+      if (read.comment) {
+        // Its repository is in its endpoint; only a review's --input file is read from the folder it runs in.
+        if (ghHostSet || (isLost && read.comment.review?.input != null)) return unreadable()
+        comments.push({ cwd, ...read.comment })
+      }
       continue
     }
     if (INERT.has(name)) continue
@@ -999,5 +1078,5 @@ export function readCommand(full: string): Reading | null {
   if (pushLike && feedsPush && checks.some(check => check.kind === 'file' || check.kind === 'npm' || check.kind === 'make')) return null
   // Any git command runs the repository's hooks (pre-commit, pre-push): resolve.ts reads them.
   if (sawGit) checks.push({ kind: 'hooks', cwd: gitCwd, isLost })
-  return { targets, checks, programs, pushLike, merges, makesReady, readies }
+  return { targets, checks, programs, pushLike, merges, makesReady, readies, comments }
 }
