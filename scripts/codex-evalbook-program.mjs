@@ -1,4 +1,5 @@
-// Run only the same pinned, standalone program used by the native plugin.
+// Run only the standalone program the proof's receipt declares (or the native plugin's fallback when it declares none),
+// after checking the downloaded bytes against that SHA-256.
 import { constants, openSync, closeSync, fstatSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { spawnSync, spawn } from 'node:child_process'
@@ -7,19 +8,20 @@ import { join } from 'node:path'
 
 const [endpoint, proof, project, checkout, receiptDigest, mode] = process.argv.slice(2)
 const source = readFileSync(new URL('../hooks/evalbook-program.ts', import.meta.url))
-const { acquireProgram, programSha256 } = await import('data:text/javascript;base64,' + source.toString('base64'))
-if (receiptDigest && receiptDigest !== programSha256) process.exit(20)
+const { acquireProgram, programDigest, programSha256 } = await import('data:text/javascript;base64,' + source.toString('base64'))
+const digest = receiptDigest || programSha256
+if (!programDigest.test(digest)) process.exit(20)
 if (!['challenge', 'device', 'bearer'].includes(mode)) process.exit(22)
-const downloaded = spawnSync(process.execPath, ['-e', acquireProgram, endpoint, programSha256, checkout], {
+const downloaded = spawnSync(process.execPath, ['-e', acquireProgram, endpoint, digest, checkout], {
   cwd: '/', encoding: 'utf8', timeout: 20000
 })
-const runner = join(userInfo().homedir, '.evalbook-proof-programs', programSha256 + '.mjs')
+const runner = join(userInfo().homedir, '.evalbook-proof-programs', digest + '.mjs')
 if (downloaded.status !== 0 || downloaded.stdout !== runner) process.exit(21)
 const fd = openSync(runner, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
 try {
   const s = fstatSync(fd)
   if (!s.isFile() || s.nlink !== 1 || s.uid !== process.getuid() || (s.mode & 0o077) ||
-      s.size > 512 * 1024 || createHash('sha256').update(readFileSync(fd)).digest('hex') !== programSha256) process.exit(21)
+      s.size > 512 * 1024 || createHash('sha256').update(readFileSync(fd)).digest('hex') !== digest) process.exit(21)
 } finally { closeSync(fd) }
 const subject = ['--url', endpoint, '--proof', proof, '--project', project]
 if (mode === 'challenge') {

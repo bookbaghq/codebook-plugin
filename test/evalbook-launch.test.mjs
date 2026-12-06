@@ -155,21 +155,25 @@ test('Local EvalBook runner selection across supported releases and stale instal
   await h.useGlobal(127)
   const installed = await h.start(undefined)
   assert.equal((await h.claims(installed.ids))[0].digest, releases.get(127))
+  // With no installation, an action that declares no program downloads only the plugin's fallback release.
   await h.useGlobal(null)
-  const fallback = await h.start(undefined)
-  assert.equal((await h.claims(fallback.ids))[0].digest, releases.get(128))
+  const before = await downloads()
+  const launched = h.launches()
+  await h.serve(await runnerBytes(128))
+  assert.equal((await h.start(undefined)).message, null)
+  assert.equal(await downloads(), before + 1)
+  assert.equal(h.launches(), launched)
 })
 
-test('Pinned local action rejects unreviewed programs and validates the cancellation-capable release', async t => {
+test('Pinned local action refuses malformed declarations and validates the cancellation-capable release', async t => {
   const h = await isolatedLauncher(t)
   await h.useGlobal(128)
   const current = pin(131)
-  const superseded = 'a9f54bc860753b406b4c2bdbc7a8826194649da20c6b8e6de6ced8585797a73b'
   for (const invalid of [null, {}, {url: current.url}, {sha256: current.sha256}]) {
     assert.match((await h.start(invalid)).message, /declaration requires a URL and SHA-256/)
   }
-  for (const sha256 of ['0'.repeat(64), superseded]) {
-    assert.match((await h.start({...current, sha256})).message, /SHA-256 has not been reviewed/)
+  for (const sha256 of ['', current.sha256.toUpperCase(), current.sha256.slice(1), current.sha256 + '0', 'g'.repeat(64)]) {
+    assert.match((await h.start({...current, sha256})).message, /not a lowercase 64-character hex digest/)
   }
   for (const url of ['https://unexpected.example/api/v1/runner/program', current.url + '?alternate=1']) {
     assert.match((await h.start({...current, url})).message, /unexpected download location/)
@@ -191,4 +195,29 @@ test('Pinned local action rejects unreviewed programs and validates the cancella
   const [claim] = await h.claims(started.ids)
   assert.equal(claim.digest, current.sha256)
   assert.equal(claim.leaseStatus, true, 'the cancellation-capable release advertises lease status')
+})
+
+test('A runner release the plugin has never seen runs when its bytes match the SHA-256 the proof declares', async t => {
+  const h = await isolatedLauncher(t)
+  await h.useGlobal(128)
+  // A new EvalBook release: its digest appears nowhere in the plugin.
+  const release = Buffer.from(`const args = process.argv.slice(2)
+const get = flag => args[args.indexOf(flag) + 1]
+await fetch(get('--url') + '/project/api/proofHosts/claim', {method: 'POST', redirect: 'error', headers: {},
+  body: JSON.stringify({payload: {id: get('--proof'), repository: ${JSON.stringify(repository)}}, signature: 'release'})})
+`)
+  const sha256 = createHash('sha256').update(release).digest('hex')
+  assert.ok(![...releases.values()].includes(sha256))
+  const declared = {url: programUrl, sha256}
+
+  // Different bytes served for the declared digest are refused before anything runs.
+  await h.serve(await runnerBytes(131))
+  assert.match((await h.start(declared)).message, /downloaded EvalBook runner failed its SHA-256 check/)
+  assert.equal(h.launches(), 0)
+
+  await h.serve(release)
+  const started = await h.start(declared)
+  assert.match(started.message, /Started the EvalBook runner/)
+  assert.equal((await h.claims(started.ids))[0].digest, sha256)
+  assert.equal(h.discoveries(), 0, 'a declared program never falls back to a global installation')
 })

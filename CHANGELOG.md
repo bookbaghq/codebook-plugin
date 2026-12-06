@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.38.15 (6 December 2026)
+
+- Local EvalBook checks run the runner each proof declares (its URL and SHA-256), in Claude Code and in Codex, instead of the one release built into the plugin. The downloaded runner must match that SHA-256 before it runs, so a new EvalBook runner no longer needs a plugin update. A proof that declares no runner uses EvalBook runner 1.4.0.
+
 ## 0.38.14 (6 December 2026)
 
 - When CodeBook refuses a call because an object or boolean arrived as a string, the plugin tells the manager that the session's tool list is older than the server's and to repeat the step from a fork of its conversation, never asking you to click or reconnect.

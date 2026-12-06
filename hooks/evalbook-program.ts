@@ -1,12 +1,9 @@
-// The no-metadata action keeps its deployed fallback. Pinned actions may select any reviewed release.
-export const programSha256 = 'd5086f1004026687f79931190e5021500ba5f07cadf8e4befb00c33cc9d6137f'
+// A proof action that declares its program (URL and SHA-256) runs exactly that program: the bytes are downloaded from
+// EvalBook and checked against the declared SHA-256 before they run, so a new EvalBook runner needs no plugin release.
+// This fallback is only for an older action that declares no program: EvalBook runner 1.4.0.
+export const programSha256 = 'd9be8f5832aa3c4f590c62d77df6c393a8f4a3d90d13916922a76415ca065e77'
 
-export const reviewedPrograms = new Set([
-  '12add45fe8f378b5d08b9fe426da3c626f32a4c3799aff23279654de8b596469', // EvalBook #127
-  '9204055213017c858b961395d81d34429d5e7f432ecea441216882159f7d45c4', // EvalBook #128
-  programSha256, // runner 1.3.0
-  'a94427005f093a482f3f9128896304311ecbf703d51900e53088f7c5a52e0b5c', // EvalBook #131
-])
+export const programDigest = /^[0-9a-f]{64}$/
 
 // This code runs in the host's Node process. The native plugin itself has no filesystem or Node module access.
 const programCache = String.raw`

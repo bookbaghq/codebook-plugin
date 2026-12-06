@@ -140,8 +140,9 @@ test('the Codex host requests a scoped public challenge and resumes the same pro
   const h = await host(t, program)
   const launcher = join(h.checkout, 'scripts', 'codex-evalbook-program.mjs')
   await Promise.all(['hooks', 'scripts'].map(dir => mkdir(join(h.checkout, dir))))
-  const pinSource = await readFile(join(root, 'hooks', 'evalbook-program.ts'), 'utf8')
-  await writeFile(join(h.checkout, 'hooks', 'evalbook-program.ts'), pinSource.replace(h.programSha256, h.digest))
+  // The plugin's own source, unchanged: the runner the receipt declares is not the plugin's fallback release.
+  await writeFile(join(h.checkout, 'hooks', 'evalbook-program.ts'), await readFile(join(root, 'hooks', 'evalbook-program.ts')))
+  assert.notEqual(h.digest, h.programSha256)
   await writeFile(launcher, await readFile(join(root, 'scripts', 'codex-evalbook-program.mjs')))
   const launch = mode => exec(process.execPath, [launcher, h.site, proof, '12', h.checkout, h.digest, mode], {
     env: {...process.env, NODE_OPTIONS: '--require ' + JSON.stringify(h.preload)}, timeout: 10000

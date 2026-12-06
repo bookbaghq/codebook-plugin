@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { CodebookCheckout } from '../types'
 import { checkoutFor } from './proof'
-import { acquireProgram, programSha256, reviewedPrograms } from './evalbook-program'
+import { acquireProgram, programDigest, programSha256 } from './evalbook-program'
 
 const prefixes = ['/opt/homebrew', '/usr/local', '/usr']
 const runnerFiles = prefixes.map(prefix => prefix + '/lib/node_modules/evalbook-runner/evalbook-runner.mjs')
@@ -84,8 +84,8 @@ function actionPin(action: Action, endpoint: string): { pin: string | null } | {
     return {error: 'Proof did not start. The EvalBook program declaration requires a URL and SHA-256.'}
   if (program.url !== endpoint + '/api/v1/runner/program')
     return {error: 'Proof did not start. The EvalBook program has an unexpected download location.'}
-  if (!reviewedPrograms.has(program.sha256))
-    return {error: 'Proof did not start. The EvalBook program SHA-256 has not been reviewed.'}
+  if (!programDigest.test(program.sha256))
+    return {error: 'Proof did not start. The EvalBook program SHA-256 is not a lowercase 64-character hex digest.'}
   return {pin: program.sha256}
 }
 
@@ -112,7 +112,7 @@ async function resolveRunner($: EngineInterface, endpoint: string, checkout: str
     if (!pin) return null
     if (cached.stderr?.trim() === 'Runner digest mismatch') return 'Proof did not start. The downloaded EvalBook runner failed its SHA-256 check.'
     if (cached.stderr?.trim() === 'Unexpected runner download location') return 'Proof did not start. The EvalBook download changed location.'
-    return 'Proof did not start. The reviewed EvalBook runner is unavailable.'
+    return 'Proof did not start. The declared EvalBook runner is unavailable.'
   }
   return { node: compatible, file, digest }
 }
