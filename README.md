@@ -273,6 +273,8 @@ work carries on meanwhile. These rules are CodeBook's own sentences, copied word
 
 **The factory's settings.** The manager uses the active approved check revision when it already covers the request. If a new proof definition is needed, the server names who decides. An owner who enables delegated routine changes can see the manager's decision on the saved revision. Person-owned previews still ask for the exact change when approval is missing.
 
+Every other setting changes only after your yes, by one path: the manager calls the tool, CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not retried. The switch under Factory settings › Controls reads: "Let the manager save routine proof definitions you delegated without asking each time. Every other setting it changes only after your yes."
+
 On older servers, a factory's settings are changed only where the factory lets the manager, by its own switch
 under Factory settings › Controls ("Let the manager change this factory's settings. It still asks you before each
 change."), and only after your yes each time. The switch is off until you turn it on. With it on, the manager says in

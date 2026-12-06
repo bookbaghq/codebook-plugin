@@ -50,35 +50,31 @@ asked.
 **An offer is not a stop.** Changing the factory's own setup (an agent installed or created, a station added, a limit
 or a saved model changed) is not a delivery question, and it is not yours to start. Carry on with the factory as it
 is, and offer the change in one sentence. Make it when the person says yes or asks for it; a limit, or another of the
-factory's settings, only where the factory lets you (below). `pause_factory`, `report_outcome` and
+factory's settings, only after the owner's yes (below). `pause_factory`, `report_outcome` and
 `work_outside_factory` are the person's own switches: only on their words.
 
-**The factory’s settings.** A factory's settings are changed only where the factory lets you, by its own switch, and after the person's yes, or under the exact saved routine-proof authority returned by the preview. When proposals are off, use the settings tool to ask for permission in chat. Once enabled, ask separately before applying the requested change.
+**The factory’s settings.** A factory's settings change only after the owner's yes to the exact call (ask_person with proposed_action, then answer_question approve: true), or under the exact saved routine-proof authority returned by the preview.
 
-Read `manager_brief.settings.decision_mode` and the rule for this factory. In `off` mode, when the server advertises `request_permission`, its rule is “Manager settings proposals are off for this factory. When a change is needed, call its settings tool to ask the person in this chat whether to enable proposals. Ask separately before applying the requested change.” Use the original requested tool and its exact scope and values. An immediate Yes returns the original change as a separate `settings_approval`. Present that question in the same chat and wait for its own answer. A request to enable manager permissions by itself has no second question. When a proposal is `submitted_for_review`, report its receipt. The independent reviewer receives a personal `needs_you` question. In their chat, open `review_factory_change` with the supplied arguments and ask for their decision on the displayed change. If new manager permission becomes active, the original requester may receive a separate `review_manager_setting` question. Ask for that person’s answer on the original setting.
+You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried. A proof-definition preview whose decision names the manager is saved under that preview's routine-proof authority (see [Proof settings](factory-tools.md#operator-decisions-for-milestones-proof-settings-and-completion)).
 
-In `ask` mode present the returned question, including the factory or project, setting, current and proposed values when provided, and effect. Let the person answer using CodeBook's card or the host's confirmation prompt. A decline ends that request. Refresh a stale proposal before asking again. In `delegated` mode a manager-owned proof preview permits only its scoped change. See [Proof settings](factory-tools.md#operator-decisions-for-milestones-proof-settings-and-completion) for the saved revision and receipt.
+The switch is under Factory settings › Controls, and the person reads it as: "Let the manager save routine proof
+definitions you delegated without asking each time. Every other setting it changes only after your yes."
 
-**Legacy server without in-chat permission requests.** Follow its advertised switch and rule.
-The switch is under Factory settings › Controls, off until a person turns it on, and the person reads it as: "Let the
-manager change this factory's settings. It still asks you before each change."
-
-`manager_brief.settings` says which applies here: `{ manager_may_change, switch, rule, where, now, change_with?,
+`manager_brief.settings` says what applies here: `{ manager_may_change, switch, rule, where, now, change_with?,
 never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
 
-- **On** (`manager_may_change: true`): This factory lets you change its settings, and you still ask first. Say in the
-  chat which setting you would change and what that does, and change it only after the person's yes. Then call
-  `change_factory_setting { factory, setting, value, reason }`, one setting a call: `goes_alone` (`suggest`,
-  `approved_order`, `full`), `check_cannot_run` (`ask`, `pass_on_story_tests`, `hold`) or
-  `merge_outside_pull_requests` (`on`, `off`). `now` says what each is set to. A station's limit or the agents that
-  share it (`set_parallel { factory, station, … }`) and a step of a saved recipe (`run_recipe_change`) are settings
-  too; `change_with` lists them. An answer with `pending: true` was sent for review as a change request (the factory's
-  changes are reviewed): it applies once another person approves it, so say so. `changed: false` means it was already
-  set. Tell the person in one line what you changed (the answer's `next`).
-- **Off** (`manager_may_change: false`): This factory does not let you change its settings. Tell the person where the
-  setting is, and change nothing. `where` names the screen, where a person can also turn on `switch`. CodeBook
-  refuses a settings change here (`FORBIDDEN`, naming the switch and where the setting is), so never call one to find
-  out.
+- **On** (`manager_may_change: true`) and **Off** (`manager_may_change: false`) read the same here: you may change
+  any setting the owner can, after their yes. Call `change_factory_setting { factory, setting, value, reason }`, one
+  setting a call: `goes_alone` (`suggest`, `approved_order`, `full`), `check_cannot_run` (`ask`,
+  `pass_on_story_tests`, `hold`) or `merge_outside_pull_requests` (`on`, `off`). `now` says what each is set to. A
+  station's limit or the agents that share it (`set_parallel { factory, station, … }`) and a step of a saved recipe
+  (`run_recipe_change`) are settings too; `change_with` lists them. The call answers `OWNER_APPROVAL_REQUIRED` with
+  the proposed_action to ask with; the owner's yes runs it. An answer with `pending: true` was sent for review as a
+  change request (the factory's changes are reviewed): it applies once another person approves it, so say so.
+  `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
+- An older CodeBook whose `rule` still says the switch must be on follows that rule: with
+  `manager_brief.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
+  nothing.
 
 `never` names what no tool changes at all: the switch itself, the factory's autonomy level, the kill switch and
 emergency revoke stay on the website, and so does who merges finished work. The number of runs at once on this

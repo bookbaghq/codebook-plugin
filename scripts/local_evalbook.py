@@ -26,6 +26,16 @@ class Prerequisite(Exception):
     pass
 
 
+class OwnerApproval(ConnectorFailure):
+    """A guarded call answered OWNER_APPROVAL_REQUIRED. CodeBook has written (or names) the owner's yes/no question for
+    exactly this call; the owner's yes runs it as them, so the caller never makes the same call again."""
+
+    def __init__(self, message, question=None, proposed_action=None):
+        super().__init__(message)
+        self.question = question if type(question) is int and question > 0 else None
+        self.proposed_action = proposed_action if isinstance(proposed_action, dict) else None
+
+
 def env():
     clean = {k: os.environ[k] for k in ("LANG", "LC_ALL", "TMPDIR", "XDG_RUNTIME_DIR", "DISPLAY",
                                           "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS") if k in os.environ}
@@ -220,34 +230,45 @@ def device_key(node, step, path):
     return result.stdout
 
 
-def device_ready(host, scope, story, proof, step, node, path, group, save):
+def owner_wait(question):
+    return ((f"Ask the owner CodeBook question {question} about this computer's device" if question
+             else "Ask the owner about this computer's device") + " in chat. After their yes, run proofs --retry-held.")
+
+
+def device_ready(host, scope, story, proof, step, node, path, group, save, retry=False):
+    """Allow this computer's device for one proof through the one owner question path. authorize_proof_host is guarded:
+    CodeBook writes the owner's yes/no question and their yes runs this exact call as them. It is called once per key;
+    the owner's answer, yes or no, is never followed by the same call from here."""
     key, project, _, _, _ = step
     devices = group.setdefault("devices", {})
     current = devices.get(key)
     if current and current["status"] in ("declined", "expired", "stale"):
         return False
+    if current and current["status"] != "approved" and not retry:
+        raise Prerequisite(owner_wait(current.get("question")))
     if current:
-        response = host.tool("review_proof_host", **scope, decision=current["decision"])
-        public_key = current["public_key"]
-    else:
-        public_key = device_key(node, step, path)
-        response = host.tool("propose_proof_host", **scope, story=story, proof=proof, proof_id=key, public_key=public_key)
-    review = response.get("proof_host")
-    if (not isinstance(review, dict) or type(review.get("decision")) is not int or review["decision"] <= 0
-            or current and current["decision"] != review["decision"]
-            or review.get("proof_id") != key or review.get("proof") != proof or str(review.get("project_id")) != project
-            or review.get("key_sha256") != hashlib.sha256(base64.urlsafe_b64decode(public_key + "=")).hexdigest()
-            or review.get("story") != story
-            or review.get("status") not in ("pending", "authorizing", "approved", "declined", "expired", "stale")):
-        raise Prerequisite("Refresh the device decision for this EvalBook proof.")
-    updated = {"decision": review["decision"], "status": review["status"], "public_key": public_key}
-    if updated != current:
-        devices[key] = updated
+        # Approved, or an explicit retry after the owner answered: the runner uses the same key, and EvalBook refuses
+        # a device the owner never allowed.
+        if device_key(node, step, path) != current["public_key"]:
+            raise Prerequisite("The local proof key changed after its device question. Restore the approved key.")
+        return True
+    public_key = device_key(node, step, path)
+    try:
+        response = host.tool("authorize_proof_host", factory=scope["factory"],
+                             devices=[{"proof_id": key, "public_key": public_key}])
+    except OwnerApproval as asked:
+        devices[key] = {"status": "asked", "question": asked.question, "public_key": public_key}
         save()
-    if review["status"] != "approved":
-        return False
-    if current and device_key(node, step, path) != public_key:
-        raise Prerequisite("The local proof key changed after its device question. Restore the approved key.")
+        raise Prerequisite(owner_wait(asked.question))
+    answers = response.get("devices")
+    device = answers[0] if isinstance(answers, list) and len(answers) == 1 and isinstance(answers[0], dict) else None
+    if device is None or device.get("proof_id") != key:
+        raise Prerequisite("Refresh the device decision for this EvalBook proof.")
+    authorized = device.get("authorized") is True
+    devices[key] = {"status": "approved" if authorized else "stale", "public_key": public_key}
+    save()
+    if not authorized:
+        raise Prerequisite("EvalBook did not allow this computer's device for the proof. Request the proof again.")
     return True
 
 
@@ -296,7 +317,7 @@ def drain(host, scope, config, records, save, scoped_status, retry=False, notify
                     if browser_hold:
                         group["attempts"].pop(key)
                         group.pop("hold", None)
-                    if not device_ready(host, scope, story, proof, step, node, path, group, lambda: save(records)):
+                    if not device_ready(host, scope, story, proof, step, node, path, group, lambda: save(records), retry):
                         continue
                 runtime(group, lambda: save(records), retry)
                 group.pop("hold", None)

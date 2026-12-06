@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+- One question path for everything that needs your yes. The manager skill, its references and the Codex manager ask with `ask_person` (a guarded call's `OWNER_APPROVAL_REQUIRED` supplies the exact action), pass your exact words to `answer_question`, and let CodeBook run the action on your yes. A no is read and never retried. The retired `review_*` tools, approval cards and decision modes are gone from the guidance, and the Codex manager's local proof host allows this computer's device through `authorize_proof_host` once per key.
+
 ## 0.38.14 (6 December 2026)
 
 - When CodeBook refuses a call because an object or boolean arrived as a string, the plugin tells the manager that the session's tool list is older than the server's and to repeat the step from a fork of its conversation, never asking you to click or reconnect.
