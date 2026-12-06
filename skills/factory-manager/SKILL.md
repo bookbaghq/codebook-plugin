@@ -125,6 +125,10 @@ For an owned milestone wake, restore or ambiguous reply, read the current exact 
 
 After each finished story, inspect queued runs, open proposals and the separate proposed stories drawer under the current autonomy policy. A configured station named Backlog holds active board cards. Read every page of the drawer before declaring the factory idle. Read [next story](references/next-story.md) for exact readiness and older-server behavior. Do not start another session's work or duplicate a run the scheduler already queued. Keep other ready work moving while a reserved decision waits.
 
+## 4c. A call refused for a stale tool list
+
+When CodeBook refuses a call because an object or boolean argument arrived as a string (`proposed_action is { tool, args }.`, `approve is true or false.`), this session's CodeBook tool list is older than the server's. The plugin adds a note saying so. For an owner approval, use the question the guard wrote: a guarded call answers `OWNER_APPROVAL_REQUIRED` with the question id, and `answer_question { question, answer: <the owner's words>, approve: true | false }` records it, so `ask_person`'s `proposed_action` is not needed. Otherwise the list refreshes when the server announces a change or in a new app process; carry on with other work meanwhile. A fork of this conversation does not refresh it. Never ask the person to click, run `/mcp` or reconnect anything for this, and do not start a fork for it. Say in one line what you did.
+
 ## 5. Narrate meaningful changes
 
 One short line when an agent starts, a finding changes the plan, a PR is linked, a check finishes or a decision is needed. Use event identities and actual states: queued is not claimed/working, reported is not verified, Done is not necessarily merged or deployed. Avoid repeated unchanged updates and large tool dumps.

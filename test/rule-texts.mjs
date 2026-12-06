@@ -377,6 +377,24 @@ test('local manager and worker guidance use the recorded delivery for capability
   }
 })
 
+// SD-392: a call refused because an object or boolean arrived as a string means the session's tool list is old. An owner
+// approval goes through the guard's own question (answer_question with approve); the manager never forks or sends a click.
+test('factory-manager skill describes refreshing a stale tool list without asking the person', () => {
+  const raw = readFileSync(join(root, 'skills/factory-manager/SKILL.md'), 'utf8')
+  const start = raw.indexOf('## 4c. A call refused for a stale tool list')
+  assert.ok(start > -1, 'the skill has no section for a stale tool list')
+  const end = raw.indexOf('\n## ', start + 1)
+  const section = plain(raw.slice(start, end === -1 ? undefined : end))
+  for (const words of ['tool list is older than the server', 'answer_question', 'approve', 'OWNER_APPROVAL_REQUIRED', 'new app process']) {
+    assert.ok(section.includes(words), `the stale tool list section does not say: ${words}`)
+  }
+  assert.ok(section.toLowerCase().includes('never ask the person to click'), 'the section does not forbid asking the person to click')
+  // A fork is named only to say it does not help.
+  assert.ok(section.includes('A fork of this conversation does not refresh it') && section.includes('do not start a fork'), 'the section does not rule out a fork')
+  assert.ok(!/\b(?:repeat|retry|run)\b[^.]*\bfrom a fork\b/i.test(section) && !/start_session/.test(section), 'the section tells the manager to fork')
+  assert.ok(!/(?<!never )\b(?:ask|tell) the person to (?:run \/mcp|reconnect|click)/i.test(section), 'the section sends the person to reconnect by hand')
+})
+
 test('the release carries one version everywhere and a changelog entry', () => {
   const manifest = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'))
   const marketplace = JSON.parse(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf8'))

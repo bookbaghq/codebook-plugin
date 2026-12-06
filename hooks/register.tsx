@@ -41,6 +41,7 @@ import { orderReport, type WorkOrderReport } from './work-order-report'
 import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
 import { hintOf, runProof, waitingProofs } from './proof'
+import { refusalText, staleToolNote } from './stale'
 import { evalbookHandoff } from './evalbook'
 import type { ProofStopControl } from './proof'
 
@@ -592,9 +593,13 @@ export const register: Register = (on, options) => {
     const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown; proof?: unknown; executor?: unknown; where?: unknown } | null
     const guidance = proposalGuidance(name, data)
     if (ran.isError) {
-      if (name !== 'confirm_stories' || !guidance) return ran
+      // A refusal for an argument sent as a string: the session's tool list is older than the server's (SD-392).
+      let stale: string | null = null
+      try { stale = next.origin.plugin === $.plugin.name ? null : staleToolNote(name, e, refusalText(ran)) } catch { /* the refusal stands as it is */ }
+      const notes = stale ? [stale] : []
+      if (name !== 'confirm_stories' || !guidance) return notes.length ? { ...ran, context: [...(ran.context ?? []), ...notes] } : ran
       await adopt($, name, { next: guidance }, generation)
-      return { ...ran, context: [...(ran.context ?? []), guidance] }
+      return { ...ran, context: [...(ran.context ?? []), guidance, ...notes] }
     }
     // Where each repository's code is on this computer, for /factory status.
     const local = checkoutsOf(name, data)
