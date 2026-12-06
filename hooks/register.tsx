@@ -15,7 +15,7 @@ import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, live
 import type { Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
-import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, outsideCommand, promptNote, sweepCheckouts } from './checkout'
+import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
 import { checkoutLines, checkoutsOf, mergeCheckouts } from './local'
 import {
@@ -118,7 +118,7 @@ const HELP = [
   '/factory follow <story> [<factory>] — follow a story on the board or in the backlog (#57 needs the factory)',
   '/factory here | cloud — where agent stations of the next story run',
   '/factory stop — stop following the story',
-  '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no story first, no question before a push), or through it again',
+  '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no "Use the factory for this?", no question before a push), or through it again (counts as Yes for the job at hand)',
   '/factory prove [<proof>] — run a waiting proof run here: the repository\'s checks, run and reported by the plugin itself',
   '/factory prove start|stop|status <proof> — run in the background, finish the current check and stop the group, or read the result',
 ].join('\n')
@@ -666,6 +666,17 @@ export const register: Register = (on, options) => {
     }
     return guidance ? { ...ran, context: [...(ran.context ?? []), guidance] } : ran
   }).catch(($, e, next) => (next.called ? next(e) : String(e.tool) === OWN_CLAIM ? { deny: CLAIM_REFUSED } : next(e)))
+
+  // "Use the factory for this?" (checkout.ts): in a factory's checkout, the person's Yes or No to that exact question is
+  // kept for this session and repository, the latest replacing the earlier, and the model reads the note for it with the
+  // answer. Any other question or answer, a dismissed one, or another folder records nothing. Nothing is sent to CodeBook.
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError) return ran
+    let note: string | null = null
+    try { note = await hearAnswer($, e, ran.result) } catch { note = null }
+    return note === null ? ran : { ...ran, context: [...(ran.context ?? []), note] }
+  }).catch(($, e, next) => next(e))
 
   // The repository guard (G5 decision 6), per run (P2): a run's lease is the agent loop's that claimed it. That loop
   // (the station's worker) pushes and opens pull requests only in the repositories its brief lists; any other loop of

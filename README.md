@@ -123,19 +123,25 @@ CodeBook factories works on, the plugin finds that out by itself and the session
 1. At session start the plugin reads `git remote get-url origin` and asks CodeBook (`checkout_factory`) which of your
    factories work on that repository. It sends the host and `owner/name`, nothing else.
 2. When one does, the conversation's context carries CodeBook's own instructions for that factory's manager: the same
-   words ChatGPT and Codex are given. A request that changes code, opens a pull request or merges one becomes a story
-   the factory's agents work (story writer, "proceed?", stations). A question or a read is answered as usual.
+   words ChatGPT and Codex are given. At the start of each new coding job (a request that changes code, opens a pull
+   request or merges one, and is not a follow-up of the job at hand) Claude asks you "Use the factory for this?".
+   **Yes**: the job becomes a story the factory's agents work (story writer, "proceed?", stations). **No**: Claude does
+   that job as usual. The next new job is asked again. A question or a read is answered as usual, without asking, and
+   "run this in the factory" or `/factory run` is a Yes. With nobody to ask (`claude -p`), the job goes through the
+   factory.
 3. Outside a station's run, `git push`, `gh pr create` and `gh pr merge` in that checkout are put to you before they
-   run: "this repository is worked by the factory X". Allow it to do it yourself, this once; or refuse it and ask Claude
-   to put the change through the factory.
+   run, unless you answered No for the job: "this repository is worked by the factory X". Allow it to do it yourself,
+   this once; or refuse it and ask Claude to put the change through the factory.
 
 In any other folder the plugin adds nothing and asks nothing. If you are signed out or offline it learns nothing, does
 not hold up a prompt for more than two seconds (once), and tries again a few minutes later.
 
 **What is enforced and what is not.** The question before a push, a pull request or a merge is the only thing a
 program stops, and only for commands the plugin can read (`git push`, `gh pr create`, `gh pr merge`, and commands it
-cannot read at all, which it asks about). In a session with nobody to ask (`claude -p`), the command is refused.
-Everything else is instruction: Claude is told to work through the factory, and nothing forces it. CodeBook's own gates
+cannot read at all, which it asks about), and not while your latest answer to "Use the factory for this?" is No. In a
+session with nobody to ask (`claude -p`), the command is refused. Everything else is instruction: Claude is told to ask
+"Use the factory for this?" and, after a Yes, to work through the factory, and nothing forces it. Your answer is kept
+on this computer for the session and repository (the latest replaces the earlier); nothing new is sent to CodeBook. CodeBook's own gates
 (station contracts, the merge rule, your host's branch protection) are what hold when an instruction is ignored.
 
 **Turning it off.**
@@ -143,7 +149,8 @@ Everything else is instruction: Claude is told to work through the factory, and 
 | For | How |
 | --- | --- |
 | one push | Allow it when asked. |
-| this session | `/factory outside` (`/factory inside` turns it back on). |
+| this job | Answer No to "Use the factory for this?" |
+| this session | `/factory outside`: no question and no note (`/factory inside` turns the question back on and counts as Yes for the job at hand). `/factory status` says which applies. |
 | always, in this checkout, in every assistant | Tell Claude "I work outside the factory here" (it saves it with `work_outside_factory`), or Factory settings → Your computer in CodeBook. |
 
 **ChatGPT and Codex** can both present the Factory manager's owner questions through the CodeBook connector.

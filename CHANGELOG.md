@@ -5,6 +5,7 @@ not yet in a released version.
 
 ## Unreleased
 
+- In a factory's checkout, Claude asks "Use the factory for this?" (Yes/No) at the start of every new coding job instead of putting every code change through the factory. Yes runs that job through the factory, as before; No works as usual for that job, with no question before its push, pull request or merge. The next new job is asked again. Your latest answer is kept for the session and repository, and `/factory status` shows it. `/factory outside` still turns the factory off for the session, and `/factory inside` turns the question back on and counts as Yes. Your saved "I work outside the factory here" is unchanged.
 - One question path for everything that needs your yes. The manager skill, its references and the Codex manager ask with `ask_person` (a guarded call's `OWNER_APPROVAL_REQUIRED` supplies the exact action), pass your exact words to `answer_question`, and let CodeBook run the action on your yes. A no is read and never retried. The retired `review_*` tools, approval cards and decision modes are gone from the guidance, and the Codex manager's local proof host allows this computer's device through `authorize_proof_host` once per key.
 
 ## 0.38.15 (6 December 2026)
