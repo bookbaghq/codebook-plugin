@@ -4,10 +4,10 @@
 // or boolean argument (ask_person's proposed_action, answer_question's approve), an older schema still declares no such
 // field, so the client sends the value as a JSON string and the server refuses it ("proposed_action is { tool, args }.",
 // "approve is true or false."). Nothing in that refusal says why. This adds one line to the refused call's context:
-// the tool list is out of date, and the manager gets the current one itself by repeating the step from a fork of its
-// own conversation, which connects afresh. It never sends the person to click anything: the owner decided on 6 Dec 2026
-// that the manager does everything through the connector on their chat yes, and the desktop reconnect refuses a server
-// that is already connected.
+// the tool list is out of date. A fork of the conversation does not refresh it (sessions share one cached list) and the
+// desktop reconnect refuses a server that is already connected, so the note names what does work: for an owner approval,
+// the question the CodeBook guard writes (answer_question with approve); otherwise the server's announced change or a
+// new app process. It never sends the person to click anything (owner, 6 Dec 2026).
 
 /** The server's own words when an argument has the wrong type. Any other refusal (CONFLICT, FORBIDDEN, ...) is not this. */
 const TYPE_REFUSAL = [/\{\s*tool\s*,\s*args\s*\}/i, /\b(?:is|must be)\s+(?:true or false|an object|a boolean)\b/i]
@@ -58,5 +58,5 @@ export function staleToolNote(tool: string, args: unknown, error: string): strin
   if (sent.length === 0) return null
   const named = sent.filter(name => new RegExp(`\\b${name.replace(/[^\w]/g, '')}\\b`).test(error))
   const which = (named.length ? named : sent).join(', ')
-  return `CodeBook refused ${tool}: ${which} arrived as a string, so this session's CodeBook tool list is older than the server's (it was loaded before CodeBook changed that tool). Get the current one yourself: repeat this step from a fork of this conversation (the desktop app's start_session with context "fork"), which connects with the current tools and sees the person's answer in the transcript. Never ask the person to click, run /mcp or reconnect anything. If this session has no session tool (a plain terminal), say so once and carry on with other work.`
+  return `CodeBook refused ${tool}: ${which} arrived as a string, so this session's CodeBook tool list is older than the server's. For an owner approval, use the question the guard wrote (the OWNER_APPROVAL_REQUIRED answer names its id): answer_question with the owner's words and approve true or false, no proposed_action needed. Otherwise the list refreshes when the server announces a change or in a new app process. Never ask the person to click, and do not start a fork for it.`
 }

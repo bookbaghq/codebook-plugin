@@ -33,9 +33,14 @@ test('stale schema refusal names the reconnect step', async ($, on) => {
   expect(note).toContain('ask_person')
   expect(note).toContain('proposed_action arrived as a string')
   expect(note).toContain('tool list is older than the server')
-  expect(note).toContain('fork of this conversation')
-  expect(note).toContain('start_session')
+  expect(note).toContain('answer_question')
+  expect(note).toContain('approve')
+  expect(note).toContain('new app process')
   expect(note).toContain('Never ask the person to click')
+  // A fork does not refresh the list, so the note names none (only to say not to start one).
+  expect(note).not.toContain('start_session')
+  expect(note).not.toContain('fork of this conversation')
+  expect(note).toContain('do not start a fork')
   // The argument's value never reaches the note, only its name.
   expect(note).not.toContain('change_factory_setting')
 })
