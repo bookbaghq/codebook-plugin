@@ -748,7 +748,7 @@ def owner_question_handoff():
         # A factory-wide question (a setting asked on the factory) reaches its owner whatever stories are assigned.
         manager.config = dict(scope, stories=[], manage_ready=False)
         factory_question = question(story=None, workflow=None, question_id=60, reserved="settings",
-                                    question="Turn on manager recovery for this factory?")
+                                    question="Turn on Send to EvalBook for this factory?")
         manager.observe_settings_questions({"for_person": [factory_question]})
         assert manager.state["settings_questions"] == {f"question:{scope['factory']}:escalation:60": {
             "question_id": 60, "question": factory_question["question"],
@@ -767,7 +767,7 @@ def owner_question_handoff():
         assert record["situation"] == "manager_blocker" and "proposed_action" not in record
 
         # Out of scope, or already answered no: nothing to ask.
-        excluded = [question(on_you=False), question(delivery="board_only"), question(factory={"factory": "other"}),
+        excluded = [question(on_you=False), question(delivery=None), question(factory={"factory": "other"}),
                     question(story=primary), question(workflow={"workflow": "otherWorkflow"}), question(question_id=0),
                     question(answer_with=[]), question(reserved=None), question(question=" "),
                     question(status="declined"), question(approved=False),
@@ -799,14 +799,6 @@ def owner_question_handoff():
         manager.observe_settings_questions({"for_person": retired})
         assert manager.state["settings_questions"] == {} and not calls
 
-        # A reserved sign-off stays the person's own attestation.
-        criterion = dict(criterion=81, text="Confirm the agreed purchase was completed.")
-        signoff = question(kind="sign_off", answer_with=["preview_criterion_signoff"], sign_off=[criterion])
-        manager.observe_settings_questions({"for_person": [signoff]})
-        assert manager.state["settings_questions"] == {"signoff:owned:81": {"story": "owned", "question": criterion["text"],
-            "review": {"tool": "preview_criterion_signoff", "arguments": {
-                "factory": scope["factory"], "story": "owned", "criterion": 81}}}}
-        assert not calls
 
     source = SCRIPT.read_text()
     assert not re.search(r"\breview_[a-z_]+", source) and "evalbook_consent" not in source
@@ -875,7 +867,7 @@ def station_question_handoff():
 
     rows = [station, dict(station, kind="person", run=9), single, grouped, blocked,
             dict(blocked, failure_code="governance_review", run=10, reserved="person_approval")]
-    ignored = [dict(station, story={"story": "unowned"}), dict(station, delivery="board_only"),
+    ignored = [dict(station, story={"story": "unowned"}), dict(station, delivery=None),
                dict(blocked, failure_code="timeout"), dict(single, focused_check={"criterion": 8, "name": "x"}),
                dict(grouped, focused_check=dict(group, members=group["members"][:3]))]
     receipts, reads = collect(ignored)
@@ -936,7 +928,7 @@ def project_selection_handoff():
                    affected_stories=[{"story": "outside"}, {"story": "owned"}])
     assert collect([grouped, grouped]) == {key: expected}
     assert status_calls == [("story_status", {**SCOPE, "story": "owned", "limit": 1})]
-    assert not collect([dict(row, **change) for change in ({"on_you": False}, {"delivery": "board_only"},
+    assert not collect([dict(row, **change) for change in ({"on_you": False}, {"delivery": None},
         {"answer_with": []}, {"factory": {"factory": "other"}}, {"workflow": {"workflow": "other"}})])
     assert not collect([dict(row, proof_project_choice=dict(packet, **change)) for change in (
         {"factory": "other"}, {"choices": []}, {"choices": [first, first]}, {"choices": [dict(first, tool="set_workspace_flow")]},
@@ -962,7 +954,7 @@ def project_selection_handoff():
             assert not collect_options([dict(option, **change)])
         for value in (" ", 1, True, None, []):
             assert not collect_options([dict(option, **{field: value}, arguments=dict(args, **{field: value}))])
-    assert not collect([dict(new_row, delivery="board_only"), dict(new_row, on_you=False)])
+    assert not collect([dict(new_row, delivery=None), dict(new_row, on_you=False)])
 
 
 def interactive_question_entry():
@@ -1011,11 +1003,11 @@ def question_watcher_lifecycle():
                "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
                "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
         factory_wide = {**row, "story": None, "workflow": None, "question_id": 12, "reserved": "settings",
-                        "question": "Turn on manager recovery for this factory?"}
+                        "question": "Turn on Send to EvalBook for this factory?"}
         first_project = first_project_choice_row()
         cfg = {"questions_only": True, "questions": [row, factory_wide, project_choice_row(), project_choice_row(),
                 first_project, first_project,
-                {**factory_wide, "delivery": "board_only", "question_id": 13}, {**row, "on_you": False, "question_id": 8},
+                {**factory_wide, "delivery": None, "question_id": 13}, {**row, "on_you": False, "question_id": 8},
                 {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
                 {**row, "story": {"story": "unowned"}, "question_id": 10}]}
         write(root / "factory.json", cfg)
@@ -1084,9 +1076,9 @@ if __name__ == "__main__":
         from milestone_manager import exercise as milestone_wakes
         milestone_wakes()
         print("ok 6 - Codex wakes follow the exact milestone route")
-        from milestone_manager import manager_recovery
-        manager_recovery()
-        print("ok 7 - Codex follows typed recovery targets, verifies receipts and preserves the old policies")
+        from milestone_manager import member_recovery
+        member_recovery()
+        print("ok 7 - Codex follows typed recovery targets and verifies receipts")
         from milestone_manager import held_observation
         held_observation()
         print("ok 8 - held and pending supervisors observe existing receipts without starting work")

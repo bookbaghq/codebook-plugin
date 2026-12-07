@@ -227,10 +227,6 @@ export async function adoptContinuation($: EngineInterface, data: unknown, gener
   await save($, generation)
 }
 
-function boardOnlyWait(status: Status): boolean {
-  return status.waiting?.delivery === 'board_only' || (typeof status.question === 'object' && status.question?.delivery === 'board_only')
-}
-
 function notice(current: CodebookContinuation, story: string, outcome: string): void {
   const one = current.stories[story]
   if (!one || outcome === one.state) return
@@ -259,16 +255,14 @@ export async function observeContinuation($: EngineInterface, story: string, sta
       if (!readyRun) delete next.pending[`runner:${story}`]
       one.waitingRun = readyRun
     }
-    const quiet = boardOnlyWait(status)
-    if (quiet && !status.finished) delete next.pending[`story:${story}`]
     const initialized = one.state !== null
     for (const event of status.events ?? []) {
       if (event.id <= one.event) continue
-      if (initialized && !quiet && event.kind === 'run.blocked') notice(next, story, `blocked:${event.run ?? status.run?.run ?? event.id}`)
+      if (initialized && event.kind === 'run.blocked') notice(next, story, `blocked:${event.run ?? status.run?.run ?? event.id}`)
       one.event = Math.max(one.event, event.id)
     }
     if (outcome) {
-      if (initialized && (!quiet || status.finished)) notice(next, story, outcome)
+      if (initialized) notice(next, story, outcome)
       else one.state = outcome
     } else if (!one.state?.startsWith('blocked') || status.run?.run !== Number(one.state.split(':')[1])) one.state = 'moving'
     one.event = Math.max(one.event, status.last_event ?? 0)
@@ -364,7 +358,7 @@ async function routeMilestones($: EngineInterface, generation: number, factory: 
     }
     return next
   })
-  for (const [key, {route, policy}] of actions) {
+  for (const [key, {route}] of actions) {
     const before = await read($, state), journal = before.orders[id]?.milestones
     if (before.generation !== generation || !journal || journal.seen.includes(key) || journal.retries[key] || route.action === 'hold') continue
     const target = route.recovery
@@ -381,7 +375,7 @@ async function routeMilestones($: EngineInterface, generation: number, factory: 
     if (!order.ok || order.data?.work_order?.reference !== owned.reference) continue
     const attention = await call<Needs>($, 'needs_you', {factory})
     const fresh = attention.ok && decisions(order.data, attention.data, factory, id).get(key)
-    if (!fresh || fresh.route.reason !== route.reason || fresh.policy !== policy) continue
+    if (!fresh || fresh.route.reason !== route.reason) continue
     if (route.action === 'repair' && target?.kind !== 'proof') {
       const available = await readyRepairs($, order.data, factory, route.check, before.manager?.workflow, target)
       repairs = repairs.filter(r => available.some(a => a.run === r.run && a.story === r.story))
@@ -428,7 +422,7 @@ async function routeMilestones($: EngineInterface, generation: number, factory: 
           if (!viewNow.ok || viewNow.data.work_order?.reference !== owned.reference) return false
           const needsNow = await call<Needs>($, 'needs_you', {factory})
           const now = needsNow.ok && decisions(viewNow.data, needsNow.data, factory, id).get(key)
-          if (!now || now.policy !== policy || now.route.reason !== route.reason) return false
+          if (!now || now.route.reason !== route.reason) return false
           // This callback runs immediately before the native claim. Persist its single-use fence before allowing the RPC.
           let submit = false
           await update($, state, current => {
@@ -460,7 +454,7 @@ async function routeMilestones($: EngineInterface, generation: number, factory: 
       try { await $.prompt.submit({text: `CodeBook: ${owned.reference}, check #${route.check} has existing repair work: ${runs}. Recheck the local assignment, claim only an eligible run, and continue independent work. This repair needs no milestone decision.`}) } catch { /* Normal readiness remains available. */ }
     } else {
       const response = await call<Parameters<typeof confirmedRetry>[0]>($, 'decide_milestone_check', {
-        factory, order: id, check: route.check, authority: 'manager', decision: 'retry', ...(policy && {expected_policy: policy}),
+        factory, order: id, check: route.check, authority: 'manager', decision: 'retry',
       })
       if (response.ok && confirmedRetry(response.data, route)) await update($, state, current => {
         if (current.generation !== generation || !current.orders[id]?.milestones?.retries[key]) return current
@@ -690,7 +684,7 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
           const got = await call<Status>($, 'story_status', {factory:owned.factory, story, limit:1})
           if (!await continuationCurrent($, generation)) return false
           if (!got.ok) { deferred.push([key, line]); continue }
-          if (got.data.story?.story !== story || got.data.factory?.factory !== owned.factory || boardOnlyWait(got.data)) {
+          if (got.data.story?.story !== story || got.data.factory?.factory !== owned.factory) {
             stale.push([key, line]); continue
           }
         }
@@ -738,7 +732,7 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
       'Use the codebook:factory-manager skill: inspect this session\'s queued runs first, open proposals and the separate Backlog, then continue eligible authorized work. ' +
       'Use the signed-in Claude plan for local stations and record actual usage. Honor provider limits, approvals, capacity and deadlines. Never ask for a CodeBook token budget or switch to a paid fallback. Suggest policy still asks before new unapproved stories. Leave other sessions\' work alone. ' +
       (before.manager ? 'Use Run here only. Check current readiness and ownership before acting. ' : '') +
-      'Keep server-designated board_only waits on the board, including after resume. Preserve chat and legacy approvals. Inspect independent ready work and do not repeat unchanged blocked tests or proof requests. This notice grants no approval to claim, confirm, merge or change settings.'
+      'Preserve chat and legacy approvals. Inspect independent ready work and do not repeat unchanged blocked tests or proof requests. This notice grants no approval to claim, confirm, merge or change settings.'
     try {
       await $.prompt.submit({ text })
     } catch {

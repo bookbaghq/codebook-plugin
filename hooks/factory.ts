@@ -318,14 +318,12 @@ function questionOf(q: WireQuestion | undefined, personalWait: boolean): { text:
  * text when it is one. A question (a request_person wait's `waiting.question`, or `question` from ask_person or an
  * escalation) comes before an approval or a review. Null when nothing waits on this person.
  */
-export function waitOf(s: Status, includeBoardOnly = false): { key: string; prompt: string; question: string | null } | null {
+export function waitOf(s: Status): { key: string; prompt: string; question: string | null } | null {
   const w = s.waiting
   const station = s.station?.name ?? null
   const personalWait = w?.on_you === true && (w.on === 'person' || w.on === 'review')
-  const nestedBoard = w?.delivery === 'board_only' || (typeof w?.question === 'object' && w.question?.delivery === 'board_only')
-  const topBoard = typeof s.question === 'object' && s.question?.delivery === 'board_only'
-  const nested = (includeBoardOnly || !nestedBoard) ? questionOf(w?.question, personalWait) : null
-  const top = (includeBoardOnly || !topBoard) ? questionOf(s.question, false) : null
+  const nested = questionOf(w?.question, personalWait)
+  const top = questionOf(s.question, false)
   const fromRun = personalWait && nested?.onYou === true
   const q = fromRun ? nested : top
   if (q?.onYou) {
@@ -338,7 +336,7 @@ export function waitOf(s: Status, includeBoardOnly = false): { key: string; prom
       question: q.text,
     }
   }
-  if (!personalWait || nested || (!includeBoardOnly && nestedBoard)) return null
+  if (!personalWait || nested) return null
   return { key: `${w.on}|${w.run}`, prompt: waitingPrompt(s.story.reference, station, w.on), question: null }
 }
 
@@ -351,7 +349,7 @@ async function confirmedStatus($: EngineInterface, s: Status): Promise<Status | 
   const run = w?.on === 'person' && w.on_you && typeof w.question === 'string' && Array.isArray(w.tools) ? w : null
   if (!decision && !run) return s
   const needsOwner = run?.tools?.includes('answer_question') || decision?.tools?.includes('answer_question')
-  type Item = { delivery?: string; kind?: string; answer_args?: { story?: string; kind?: string; question?: number }; for?: string; on_you?: boolean; story?: {story?: string}; question_id?: number; run?: number | null; question?: string }
+  type Item = { kind?: string; answer_args?: { story?: string; kind?: string; question?: number }; for?: string; on_you?: boolean; story?: {story?: string}; question_id?: number; run?: number | null; question?: string }
   const result = needsOwner ? await call<{items?: Item[]}>($, 'needs_you', {factory: s.factory.factory, view: 'person'}) : null
   if (needsOwner && !result?.ok) {
     if (pendingAsks.has(s.story.story)) pendingAsks.set(s.story.story, null)
@@ -363,13 +361,12 @@ async function confirmedStatus($: EngineInterface, s: Status): Promise<Status | 
       i.question_id === id && (i.run ?? null) === runId && i.question === text &&
       (i.answer_args ? i.answer_args.story === s.story.story && i.answer_args.question === id &&
         i.answer_args.kind === (runId === null ? 'escalation' : 'run') : i.kind === 'question'))
-  const latestDelivery = (item?: Item | null) => item?.delivery === 'chat' || item?.delivery === 'board_only' ? {delivery:item.delivery} : {}
   const runItem = run && mine(run.run, run.run, run.question as string)
   const decisionItem = decision && mine(decision.question, null, decision.asked)
   return {
     ...s,
-    ...(run && {waiting: {...run, ...latestDelivery(runItem), on_you: !!runItem && Boolean(run.tools?.includes('answer_question'))}}),
-    ...(decision && {question: {...decision, ...latestDelivery(decisionItem), on_you: !!decisionItem && decision.on_you !== false && Boolean(decision.tools?.includes('answer_question'))}}),
+    ...(run && {waiting: {...run, on_you: !!runItem && Boolean(run.tools?.includes('answer_question'))}}),
+    ...(decision && {question: {...decision, on_you: !!decisionItem && decision.on_you !== false && Boolean(decision.tools?.includes('answer_question'))}}),
   }
 }
 
@@ -385,7 +382,7 @@ function askOnce(storyId: string, beforeKey: string | null, wait: { key: string;
   else if (wait.key !== beforeKey || pendingAsks.has(storyId)) pendingAsks.set(storyId, wait.key)
 }
 
-/** A queued question may have been answered or moved to board-only delivery before the next timer tick. */
+/** A queued question may have been answered before the next timer tick. */
 export async function flushAsk($: EngineInterface): Promise<void> {
   if (stopping || sendingAsks || !pendingAsks.size) return
   sendingAsks = true
@@ -520,7 +517,7 @@ export async function refresh($: EngineInterface, generation?: number): Promise<
     })),
     onApprove: typeof w?.on_approve?.sentence === 'string' ? w.on_approve.sentence : null,
     leftForPerson: s.done?.needs_person === true && typeof s.done.sentence === 'string' ? s.done.sentence : null,
-    question: waitOf(s, true)?.question ?? null,
+    question: waitOf(s)?.question ?? null,
     waitKey: wait?.key ?? null,
     lastEvent: s.last_event ?? before?.lastEvent ?? null,
     checkedAt: await $.clock.now(),

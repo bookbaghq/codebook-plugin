@@ -280,24 +280,31 @@ work carries on meanwhile. These rules are CodeBook's own sentences, copied word
 
 **The factory's settings.** The manager uses the active approved check revision when it already covers the request. If a new proof definition is needed, the server names who decides. An owner who enables delegated routine changes can see the manager's decision on the saved revision. Person-owned previews still ask for the exact change when approval is missing.
 
-Every other setting changes only after your yes, by one path: the manager calls the tool, CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not retried. The switch under Factory settings › Controls reads: "Let the manager save routine proof definitions you delegated without asking each time. Every other setting it changes only after your yes."
+Every other setting changes only after your yes, by one path: the manager calls the tool (`change_factory_setting`
+and the others `manager_brief.settings` lists), CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the
+manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not
+retried. The kill switch, emergency revoke and who merges finished work stay yours, on the website.
 
-On older servers, a factory's settings are changed only where the factory lets the manager, by its own switch
-under Factory settings › Controls ("Let the manager change this factory's settings. It still asks you before each
-change."), and only after your yes each time. The switch is off until you turn it on. With it on, the manager says in
-the chat which setting it would change and what that does, and changes it (`change_factory_setting`) only after your yes.
-With it off, it tells you where the setting is and changes nothing; CodeBook refuses the change anyway. The switch
-itself, the factory's autonomy level, the kill switch, emergency revoke and who merges finished work stay yours, on the
-website.
+**The manager's rules.** Factory settings › Controls is the factory's Pause. What the manager may do alone is its own
+agent rules, set on the manager agent's page (or proposed by the manager with `set_agent_rules` and run on your yes):
 
-**New stories, and the next story.** How far the manager goes alone is the factory's own setting (Factory settings ›
-Controls; `manager_brief.goes_alone`):
+| Rule on the manager agent | What it lets the manager do |
+| --- | --- |
+| `allow confirm_stories(decided_by=manager)` | Go alone with the stories it wrote (below). |
+| `allow approve_proof_definition(decision_mode=delegated)` | "Let the manager save routine proof definitions you delegated without asking each time. Every other setting it changes only after your yes." Counts only as the factory owner's own rule. |
+| `allow approve_proof_definition(definition.executor=locked_dependencies_v1_darwin)` | Save the fixed macOS dependency witness. The owner's too. |
+
+A milestone check that cannot run always goes to the manager, a retry reruns only what failed or did not run, an
+agent's approval request is always asked in chat, and a pull request the workers did not open merges like any other
+when a story links it: these are no longer settings. A person who must look at the work is a person's station in the
+workflow; no acceptance criterion is a person's sign-off.
+
+**New stories, and the next story.** How far the manager goes alone is its own rule (`manager_brief.goes_alone`):
 
 | Level | New stories | When a story finishes |
 | --- | --- | --- |
-| Ask before every new story (the default) | It shows you each one with its criteria and asks "proceed?". | It says which story is ready next and asks "proceed?". |
-| Its own stories, in a work order you approved | It confirms the stories it wrote for that work order and says so in one line. A new work order, or a story a person wrote, is asked first. | It starts the next ready story itself, up to the factory's limits, until nothing is ready. |
-| Any story it wrote | It confirms the stories it wrote, in any work order, and says so in one line. A story a person wrote is asked first. | The same. |
+| Ask before every new story (where every manager starts) | It shows you each one with its criteria and asks "proceed?". | It says which story is ready next and asks "proceed?". |
+| Any story it wrote (the rule `allow confirm_stories(decided_by=manager)`) | It confirms the stories it wrote, in any work order, and says so in one line. A story a person wrote is asked first. | It starts the next ready story itself, up to the factory's limits, until nothing is ready. |
 
 It looks for the next ready story in the runs waiting here, the lines of open proposals and the board's Backlog. After
 each finished story it looks at the Backlog too, starts the stories that are ready as the factory's setting allows, and
@@ -338,7 +345,7 @@ only after "proceed?", and CodeBook refuses unless the card's exact title is giv
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
 edit), test runs, operations (pause and resume,
 alerts), a story's outcome (report a production problem) and the dashboard. The order of a work order's items is the
-manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager presents supported autonomy changes for approval in chat. The owner controls the kill switch on the website.
+manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager proposes a change to its own rules (`set_agent_rules`) for your yes in chat. The owner controls the kill switch on the website.
 
 **Models.** Each station's agent runs on the Claude model CodeBook picks for it: the station's own when it is a Claude
 model, otherwise Sonnet (or this session's model for a station that writes code). A station that asks for another

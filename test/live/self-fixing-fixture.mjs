@@ -2,7 +2,8 @@
 //   Product  works codebook-sf130/product. It has NO proof recipe: this is the planted tool problem (its proof and
 //            milestone check cannot run until a recipe exists).
 //   Tools    works codebook-sf130/tools, a stand-in "tools" repository.
-// Both factories let the manager go alone (planner_autonomy 'full'). The model is scripted: the nested `claude -p`
+// Both factories let the manager go alone: their manager agent holds the rule allow confirm_stories(decided_by=manager)
+// (the app's managerRules.js since 7 Dec 2026). The model is scripted: the nested `claude -p`
 // session follows a fixed prompt (self-fixing-claude.mjs); the stack itself needs no outside model.
 // Nothing here touches production, GitHub or a real account.
 import assert from 'node:assert/strict';
@@ -91,7 +92,10 @@ export async function stack(app, root, repos, { plantRecipe = false } = {}) {
     const space = insert('Space', { public_id: 'codebooksf130fixture', organization_id: 1, name: 'Fixtures', description: '', visibility: 'certain', created_by: user });
     insert('Member', { space_id: space, user_id: user, email: 'fixture@example.test', read_permission: 1, write_permission: 1, admin_permission: 1, is_owner: 1, is_guest: 0 });
     const section = insert('Section', { space_id: space, name: 'Factories', position: 0, collapsed: 0 });
-    const worker = insert('Worker', { owner_user_id: user, space_id: space, name: 'Builder', specialty: 'Software Engineer', skill: 'Follow the scripted task.', active: 1, revision: 1, autonomy: 'full' });
+    const worker = insert('Worker', { owner_user_id: user, space_id: space, name: 'Builder', specialty: 'Software Engineer', skill: 'Follow the scripted task.', active: 1, revision: 1 });
+    // The factories' manager agent. Its rule, not a factory setting, lets it confirm the stories it wrote.
+    const manager = insert('Worker', { owner_user_id: user, space_id: space, name: 'Manager', specialty: 'Manager', skill: 'Manage the scripted factory.', active: 1, revision: 1 });
+    insert('AgentRule', { worker_id: manager, decision: 'allow', tool: 'confirm_stories', matcher: 'decided_by=manager', origin: 'person', created_by_user_id: user });
     const factory = (name, slug, position, proof) => {
         const room = insert('Room', { public_id: 'sf130' + name.toLowerCase(), space_id: space, type: 4, user_id: user, name, visibility: 'everyone', section_id: section, position, archived: 0 });
         const board = insert('KanbanBoard', { room_id: room, name: 'Delivery', is_public: 0, api_enabled: 1, public_show_descriptions: 0, public_show_assignees: 0, public_show_dates: 0 });
@@ -99,8 +103,8 @@ export async function stack(app, root, repos, { plantRecipe = false } = {}) {
         const build = insert('KanbanColumn', { board_id: board, group_id: group, title: 'Build', position: 0 });
         const done = insert('KanbanColumn', { board_id: board, group_id: group, title: 'Done', position: 1, outcome: 'done' });
         insert('WorkerStage', { column_id: build, board_id: board, worker_id: worker, owner_user_id: user, worker_type: 'ai', allow_repository_write: 1, on_move: 1, on_create: 0, max_retries: 2, revision: 1, success_column_id: done, instructions: 'Do the scripted task.', proof_required: proof ? 1 : 0 });
-        // planner_autonomy 'full' is the setting that lets the manager go alone.
-        insert('FactoryControl', { room_id: room, paused: 0, autonomy: 'full', planner_autonomy: 'full', reduce_autonomy_on_bad_outcomes: 0, revision: 1 });
+        insert('WorkflowSupervisor', { board_id: board, worker_id: manager, enabled: 1, revision: 1 });
+        insert('FactoryControl', { room_id: room, paused: 0, revision: 1 });
         const [repoOwner, repoName] = slug.split('/');
         const repository = insert('GitRepository', { organization_id: 1, provider: 'gitea', owner: repoOwner, name: repoName, full_name: slug, default_branch: 'main', html_url: 'http://127.0.0.1:9/' + slug, is_private: 1, sync_status: 'never' });
         db.prepare('INSERT INTO "BoardRepository" ("board_id","repository_id","position","created_at") VALUES (?,?,?,?)').run(board, repository, 0, now);

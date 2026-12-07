@@ -519,8 +519,8 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         return [], "Observing only; assign a story or opt into manager-ready drawer work."
     snapshot = host.tool("factory_operations", factory=scope["factory"])["snapshot"]
     control = snapshot["control"]
-    if control["paused"] or control.get("autonomy") == "observe":
-        return [], "The factory is paused or its autonomy is set to Observe."
+    if control["paused"]:
+        return [], "The factory is paused."
     tiles = snapshot.get("tiles") or {}
     if tiles.get("max_concurrent_runs") is not None and tiles.get("working", 0) >= tiles["max_concurrent_runs"]:
         return [], "The factory concurrency limit has been reached."
@@ -625,14 +625,13 @@ def prompt(scope, item):
             "verified receipts and investigate only actual gaps, "
             "and finish using complete_work with your valid fence. Follow brief.factory_decisions and the live server response. "
             'When decided_by: "manager", follow the manager route and continue within your fence. '
-            'Use the true reserved reason (e.g. spending), or sign_off with the exact criterion ID. '
+            'Use the true reserved reason (e.g. spending). '
             'An asked: false can be a duplicate. For an ambiguous or lost result read story_status for this story '
             'and match its run/question to needs_you for this factory before retrying or surfacing it. '
             "Only a confirmed personal wait goes to that person. "
             "When the brief supports a draft_publication_blocked blocker and publishing a pushed branch is blocked, "
             "return complete_work with outcome blocked and that blocker with the full pushed head_sha. "
-            'Keep an exact wait with delivery: "board_only" on the factory board. Continue independent work. '
-            'For delivery: "chat" or an absent/unknown delivery, preserve the confirmed personal approval or question. '
+            'Preserve the confirmed personal approval or question, and continue independent work. '
             "If a call answers OWNER_APPROVAL_REQUIRED, CodeBook has written the owner's question: report the story, "
             "its question id and proposed_action for the interactive manager, who asks the owner with ask_person and passes "
             "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
@@ -871,18 +870,6 @@ class Manager:
                     key = "blocked" if blocked else "station"
                     questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, "question": question,
                         "review": {"tool": "story_status", "arguments": {**scope, "story": story, "limit": 1}}}
-                continue
-            if item.get("kind") == "sign_off":
-                if not story_in_scope or "preview_criterion_signoff" not in answers or not isinstance(item.get("sign_off"), list):
-                    continue
-                for criterion in item["sign_off"]:
-                    if not isinstance(criterion, dict):
-                        continue
-                    identifier, title = criterion.get("criterion"), criterion.get("text")
-                    if type(identifier) is int and identifier > 0 and isinstance(title, str) and title.strip():
-                        questions[f"signoff:{story}:{identifier}"] = {"story": story, "question": title,
-                            "review": {"tool": "preview_criterion_signoff", "arguments": {
-                                "factory": scope["factory"], "story": story, "criterion": identifier}}}
                 continue
             if kind != "question":
                 continue
@@ -1258,7 +1245,7 @@ class Manager:
             outcome = milestone_routes.proof_outcome(target, receipt)
             if outcome:
                 record["state"] = outcome
-        ledger["prerequisites"] = {key: route["reason"] for key, (route, _) in actions.items() if route["action"] == "hold"}
+        ledger["prerequisites"] = {key: route["reason"] for key, route in actions.items() if route["action"] == "hold"}
         ledger["questions"] = {key: question for key, question in ledger["questions"].items() if key in actions}
         self.refresh_interaction()
         if (view.get("work_order") or {}).get("status") in ("done", "cancelled") and not (ledger["retries"] or targets):
@@ -1275,7 +1262,7 @@ class Manager:
         targets = ledger["recovery"]
         factory = self.config["factory"]
         try:
-            for key, (route, policy) in actions.items():
+            for key, route in actions.items():
                 question = f"{factory} / {order}, check #{route['check']}: {route['reason']} What would you like to do with this check?"
                 if key in ledger["seen"] and route["action"] == "review":
                     ledger["questions"][key] = question
@@ -1286,7 +1273,7 @@ class Manager:
                 with locked(self.folder / "control.lock"):
                     if read(self.folder / "control.json", {}) != self.config:
                         return candidates
-                    if self.milestone_snapshot(order)[1].get(key) != (route, policy):
+                    if self.milestone_snapshot(order)[1].get(key) != route:
                         continue
                     check = route["check"]
                     if route["action"] == "repair":
@@ -1301,7 +1288,7 @@ class Manager:
                             available, _ = eligible(self.host, self.config, self.state["adopted"], connect=self.connect_harness)
                             for candidate in available:
                                 if candidate["run"] and candidate["story"] == target["story"]:
-                                    candidate["milestone_recovery"] = {"order": order, "key": key, "route": route, "policy": policy}
+                                    candidate["milestone_recovery"] = {"order": order, "key": key, "route": route}
                                     candidates.append(candidate)
                                     targets[key] = dict(target=target, check=check, state="pending", current=True, run=candidate["run"])
                         continue
@@ -1314,7 +1301,7 @@ class Manager:
                         self.record("Awaiting the server receipt for " + key + ".")
                         try:
                             reply = self.host.tool("decide_milestone_check", factory=factory, order=order, check=check,
-                                                   authority="manager", decision="retry", **({"expected_policy": policy} if policy else {}))
+                                                   authority="manager", decision="retry")
                         except OwnerQuestion as asked:
                             # The owner's yes runs this exact retry as them; a no ends it. The ledger keeps it from repeating.
                             record.update(state="owner", question=asked.question)
@@ -1633,7 +1620,7 @@ class Manager:
                 if recovery:
                     view, actions = self.milestone_snapshot(recovery["order"])
                     route = recovery["route"]
-                    active = actions.get(recovery["key"]) == (route, recovery["policy"])
+                    active = actions.get(recovery["key"]) == route
                     if not active or not milestone_routes.fix_for(view, route["check"], route["recovery"]):
                         continue
                     eligible_now, _ = eligible(self.host, self.config, self.state["adopted"], only=item, connect=self.connect_harness)
