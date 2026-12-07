@@ -11,7 +11,7 @@ manager** and the others are its **helpers** (CodeBook builds this on its crew: 
 `crew.team: true` and gives `associate_manager`, `reviewer` (null when nobody under it reviews) and `helpers`, each with
 its name and skill, and tells it to delegate. It is still ONE run with one outcome, and the associate manager completes it.
 
-- **Adding helpers** is `set_station_helpers { factory, station, helpers: ["w41", "Quinn"] }`: the whole list, empty
+- **Adding helpers** is `set_station_helpers { factory, station, helpers: ["w41", "Vera"] }`: the whole list, empty
   removes them. It changes a saved station setting, so it answers OWNER_APPROVAL_REQUIRED first: ask the owner with its
   `proposed_action`. Helper agents are in the marketplace's Helpers category (QA Reviewer, Code Reviewer, Test Writer);
   install one with `install_agent` first (the owner's yes too).
