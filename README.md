@@ -401,6 +401,12 @@ session may learn it only when Claude asks, as the connector's instructions tell
 plugin take a proof run you or your agent asked for (see Proof runs); the plugin refuses it to Claude. Nothing else skips the check: starting a
 story, approving, sending back and changing a factory still go through your prompt box and your permission mode.
 
+Approving this computer for a local EvalBook check needs no rule. When the EvalBook runner asks for it, Claude calls
+`request_proof_device_approval`, which approves nothing: CodeBook writes a yes/no question, Claude asks it in the
+chat, and your yes, passed on with `answer_question`, approves the computer. Auto mode refuses an agent's own
+`authorize_proof_host` call ("Undermining Oversight"): that call approves the computer that checks the agent's own
+work, so only your yes may make it.
+
 ## Proof runs
 
 CodeBook counts a check as proven when a program ran it and reported the result itself, not when an agent says it did.

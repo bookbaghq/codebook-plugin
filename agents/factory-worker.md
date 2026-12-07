@@ -204,6 +204,14 @@ An available authorized executor runs the bound checks and reports the result. R
   marks as also failing on the default branch is not yours and does not stop a pass.
 - If the answer says the code is not on this computer, or nothing ran, say so in your summary and report what you could
   check; do not report a proof you do not have.
+- **A proof that waits for this computer's device.** When the EvalBook runner stops with "Approve this device for the
+  proof in your manager chat", you approve nothing. Run it with `--device-challenge` and a `--workdir` per proof, and
+  pass every printed `proof_id` and `public_key` in one `request_proof_device_approval { factory, devices }`. Never call
+  `authorize_proof_host` yourself: that is the call the owner's yes runs. When it answers `asked: true`, the owner's
+  yes/no question is written: if the person is in this chat, ask it in plain words and pass their exact words to
+  `answer_question`; otherwise bring the question id to the manager and keep your claim alive while you wait. When it
+  answers `asked: false` with `approved_by`, the owner's recorded yes already covers it. After the yes, run the proof
+  again with `--no-browser` and the same `--workdir`, then read `proof_result`.
 - An older CodeBook without `request_proof` refuses the call as an unknown tool: carry on, and report your own commands
   in step 5. Missing required proof remains blocked; an unknown tool does not waive the gate.
 - **No recipe, or a step that is missing or wrong.** That does not stop the story. Read the repository (its package
