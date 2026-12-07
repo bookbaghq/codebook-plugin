@@ -78,8 +78,8 @@ export function defaultsOf(brief: unknown): Record<string, string> {
 
 /**
  * The claim a `claim_work` answer makes for the loop that called it: the run, its repositories, the loop (`agentId`,
- * absent on the main conversation), and the story's key and branch from `run_here.card_reference`, which a proof run
- * looks for its worktree by (proof.ts). Since #173 also whether it may change code (`may_change_code`), the
+ * absent on the main conversation), and the story's key and branch from `run_here.card_reference`, which a refusal
+ * names (#173). Since #173 also whether it may change code (`may_change_code`), the
  * repository it holds against other loops (its story's own `repository`; none for a read-only run) and the default
  * branches. An older CodeBook's answer without those fields makes the claim it always made.
  */

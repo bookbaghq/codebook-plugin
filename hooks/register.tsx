@@ -1,7 +1,6 @@
 // The CodeBook plugin's hooks: the /factory command, the Factory pane beside the chat, the timer that follows the
-// story, the repository guard, a checkout that knows its factory (checkout.ts) and proof runs (proof.ts: the repository's checks, run
-// here and reported by the plugin itself). The plugin itself only reads CodeBook, apart from those proof results; every
-// other write is a request the person sends and Claude makes (Run here: the codebook:factory-manager skill runs the
+// story, the repository guard and a checkout that knows its factory (checkout.ts). The plugin itself only reads
+// CodeBook; every write is a request the person sends and Claude makes (Run here: the codebook:factory-manager skill runs the
 // stations with sub-agents).
 
 import { atom, read, update } from 'claude-code'
@@ -10,7 +9,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { CodebookActive, CodebookCheckout, CodebookClaim, CodebookLink, CodebookMode, CodebookStory, CodebookWatch } from '../types'
 import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
-import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, ownsMilestoneRead, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
+import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
 import { rulesOf, ruleVerdict, ruleReason, type AgentRules } from './rules'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
@@ -41,10 +40,7 @@ import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
-import { hintOf, runProof, waitingProofs } from './proof'
 import { refusalText, staleToolNote } from './stale'
-import { evalbookHandoff } from './evalbook'
-import type { ProofStopControl } from './proof'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
@@ -71,9 +67,7 @@ const QUIET_POLL_MS = 30000
 let lastPoll = 0
 let isPolling = false
 
-type ProofOptions = Pick<Parameters<typeof runProof>[1], 'hosts' | 'localContainer'>
-
-async function tick($: EngineInterface, proofOptions: ProofOptions): Promise<void> {
+async function tick($: EngineInterface): Promise<void> {
   await flushAsk($)
   if (isPolling) return
   const a = await read($, active)
@@ -92,8 +86,7 @@ async function tick($: EngineInterface, proofOptions: ProofOptions): Promise<voi
     await refreshWatched($)
     const monitored = new Set(others.map(one => one.story))
     if (a) monitored.add(a.story)
-    const observation = await pollContinuation($, monitored, async (target, authorized) =>
-      runProof($, {proof: target.proof, expected:target, authorized, known: await read($, checkouts), ...proofOptions}))
+    const observation = await pollContinuation($, monitored)
     if (observation) await setLink($, observation)
   } finally {
     isPolling = false
@@ -109,7 +102,7 @@ async function openPane($: EngineInterface): Promise<boolean> {
 
 const HELP = [
   '/factory — open the Factory pane (pick a factory, follow a story)',
-  '/factory report <factory> <WO-7> — read milestones, spending limits, production holds and evidence',
+  '/factory report <factory> <WO-7> — read milestones, spending limits and production holds',
   overnightUsage + ' — propose a cloud work order with milestones',
   '/factory run <factory> "<story title>" [--here | --cloud] — start a story and follow it',
   "/factory status — where the followed story is, and where each repository's code is on this computer",
@@ -120,43 +113,7 @@ const HELP = [
   '/factory here | cloud — where agent stations of the next story run',
   '/factory stop — stop following the story',
   '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no "Use the factory for this?", no question before a push), or through it again (counts as Yes for the job at hand)',
-  '/factory prove [<proof>] — run a waiting proof run here: the repository\'s checks, run and reported by the plugin itself',
-  '/factory prove start|stop|status <proof> — run in the background, finish the current check and stop the group, or read the result',
 ].join('\n')
-
-type OperatorProof = {
-  id: number
-  stop: ProofStopControl
-  result?: string
-}
-const operatorProofSessions = new Map<string, OperatorProof>()
-
-async function operatorProofCommand($: EngineInterface, action: string, id: number, proofOptions: ProofOptions): Promise<{ text: string }> {
-  const session = await $.session.id()
-  if (!session) return { text: 'Background proof controls require an active Claude Code session.' }
-  const running = operatorProofSessions.get(session)
-  if (action !== 'start') {
-    if (running?.id !== id) return { text: `This session has no background proof group #${id}.` }
-    if (running.result !== undefined) return { text: running.result }
-    if (running.stop.requested) return { text: `Proof group #${id} is waiting for the current command and cleanup to finish.` }
-    if (action === 'status') return { text: `Proof group #${id} is running.` }
-    if (!running.stop.available) return { text: `Proof group #${id} has no active stop grant. It can continue with ordinary reporting and expiry.` }
-    running.stop.requested = true
-    return { text: `Stopping proof group #${id} after the current command and cleanup finish.` }
-  }
-  if (running && running.result === undefined) return { text: `Proof group #${running.id} is already running in this session.` }
-  const entry: OperatorProof = { id, stop: { available: false, requested: false } }
-  operatorProofSessions.set(session, entry)
-  const run = async () => {
-    const done = await runProof($, { proof: id, known: await read($, checkouts), ...proofOptions, operatorStop: entry.stop })
-    entry.result = done.text
-    await $.ui.status(done.stopResult ?? `Read the result with /factory prove status ${id}.`)
-  }
-  void run().catch(() => {
-    entry.result ??= `The plugin lost the result for proof group #${id}. Check CodeBook for recorded checks. Unfinished checks can expire normally.`
-  })
-  return { text: `Starting proof group #${id}. Use /factory prove stop ${id} to stop after the current check or /factory prove status ${id} for the result.` }
-}
 
 async function statusText($: EngineInterface): Promise<{ text: string; context?: string[] }> {
   const known = await read($, checkouts)
@@ -225,9 +182,6 @@ async function storyText($: EngineInterface): Promise<{ text: string; context?: 
 
 /** The plugin's own connector tools, as the permission check and tool.call name them. */
 const OWN_TOOLS = 'mcp__plugin_codebook_codebook__'
-/** The plugin's own taking of a proof run (proof.ts): its answer carries the token the result is reported with, so the model never makes this call. */
-const OWN_CLAIM = `${OWN_TOOLS}claim_proof`
-const CLAIM_REFUSED = 'This is the CodeBook plugin\'s own call: it takes a proof run and reports the result itself. Ask for a proof with request_proof; you cannot run or report one.'
 /** The reads the pane makes by itself (following the story the person chose); writes go through the person. */
 const OWN_READS = new Set(
   [
@@ -591,15 +545,7 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
   return null
 }
 
-export const register: Register = (on, options) => {
-  const engine = String(options?.proof_container_engine ?? '')
-  const image = String(options?.proof_container_image ?? '')
-  const machine = String(options?.proof_container_machine ?? '')
-  const proofOptions: ProofOptions = {
-    hosts: options?.proof_hosts ?? null,
-    localContainer: engine || image || machine ? { engine, image, machine } : undefined,
-  }
-  const localEvalbook = { origin: options?.evalbook_url, active: new Set<string>(), attempted: new Set<string>() }
+export const register: Register = on => {
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
@@ -621,30 +567,20 @@ export const register: Register = (on, options) => {
     if (next.origin.plugin === $.plugin.name && e.tool === OWN_TOOLS + 'connect_factory_harness' && await ownsHarnessRegistration($, e.input)) {
       return {decision: 'allow', reason: 'The signed-in subscription is available for the workflow you chose to manage.'}
     }
-    if (next.origin.plugin === $.plugin.name && [OWN_TOOLS + 'needs_you', OWN_TOOLS + 'proof_result'].includes(e.tool)
-      && await ownsMilestoneRead($, e.tool.slice(OWN_TOOLS.length), e.input)) {
-      return { decision: 'allow', reason: 'The CodeBook manager reading milestone attention for an order owned by this session.' }
-    }
     return next.origin.plugin === $.plugin.name && OWN_READS.has(e.tool)
       ? { decision: 'allow', reason: 'The CodeBook Factory pane following the story you chose (read only).' }
-      : next.origin.plugin === $.plugin.name && e.tool === OWN_CLAIM
-        ? { decision: 'allow', reason: 'The CodeBook plugin taking a proof run you or your agent asked for, to run the repository\'s checks here.' }
-        : e.tool === OWN_CLAIM
-          ? { decision: 'deny', reason: CLAIM_REFUSED }
-          : next(e)
+      : next(e)
   }).catch(($, e, next) => next(e))
 
   // Claude's calls of the connector (the requests the pane offered, the factory-worker's reports): the pane takes
   // up a started story and refreshes after the rest.
   on('tool.call', async ($, e, next) => {
-    // The model never takes a proof run: the answer holds the token its result is reported with (proof.ts).
-    if (String(e.tool) === OWN_CLAIM && next.origin.plugin !== $.plugin.name) return { deny: CLAIM_REFUSED }
     const generation = await continuationGeneration($)
     const ran = await next(e)
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
-    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown; proof?: unknown; executor?: unknown; where?: unknown } | null
+    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
     const guidance = proposalGuidance(name, data)
     if (ran.isError) {
       // A refusal for an argument sent as a string: the session's tool list is older than the server's (SD-392).
@@ -662,7 +598,7 @@ export const register: Register = (on, options) => {
     try { await adoptCheckout($, name, e, data) } catch { /* the next prompt asks again */ }
     if (OWN_READS.has(tool)) return ran
     // The guard's list: a claim brings its brief's repositories and the loop that holds it (its lease is that loop's,
-    // not the whole session's), a declaration its worktree and branch (where its proof runs) and moves the claim to the
+    // not the whole session's), a declaration its worktree and branch and moves the claim to the
     // loop that declares (#142: a claim recorded for the wrong loop, or with none, is adopted by the agent doing the
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
@@ -692,35 +628,8 @@ export const register: Register = (on, options) => {
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
-    if (['request_proof', 'proof_result'].includes(name) && data?.executor === 'evalbook') {
-      try {
-        const notice = await evalbookHandoff($, data, await read($, checkouts), localEvalbook)
-        if (notice) return { ...ran, context: [...(ran.context ?? []), notice] }
-      } catch { /* The caller still receives the complete local_actions receipt. */ }
-      return ran
-    }
-    // EvalBook owns its receipts even for placement "here". Older CodeBook receipts identify the executor by "where".
-    if (name === 'request_proof' && (data?.executor ?? data?.where ?? 'here') === 'here') {
-      const asked = data?.proof
-      if (typeof asked === 'number') {
-        let told: string
-        try {
-          // The run that asked (its `run`, else the run this loop holds): its worktree, at its pull request's head, is
-          // where the proof runs, never the person's own checkout on another branch (P1).
-          const repository = (data as { repository?: unknown } | null)?.repository
-          const hint = hintOf(await readClaims($), (e as { run?: unknown }).run, e.agentId, typeof repository === 'string' ? repository : null)
-          told = (await runProof($, { proof: asked, known: await read($, checkouts), ...proofOptions, hint })).text
-        } catch (error) {
-          const detail = error instanceof Error ? error.message : String(error)
-          told = proofOptions.localContainer
-            ? `Receipt unconfirmed for proof ${asked}. Check its status in CodeBook before retrying. ${detail}`
-            : `The CodeBook plugin could not run proof ${asked} here: ${detail}. It is still waiting; /factory prove tries again.`
-        }
-        return { ...ran, context: [...(ran.context ?? []), told] }
-      }
-    }
     return guidance ? { ...ran, context: [...(ran.context ?? []), guidance] } : ran
-  }).catch(($, e, next) => (next.called ? next(e) : String(e.tool) === OWN_CLAIM ? { deny: CLAIM_REFUSED } : next(e)))
+  }).catch(($, e, next) => next(e))
 
   // "Use the factory for this?" (checkout.ts): in a factory's checkout, the person's Yes or No to that exact question is
   // kept for this session and repository, the latest replacing the earlier, and the model reads the note for it with the
@@ -843,7 +752,7 @@ export const register: Register = (on, options) => {
     $.clock.every(1000, () => {
       // A persisted result can be reported while a pane refresh or a runner recheck is still in flight.
       void flushContinuation($, 'completion')
-      void tick($, proofOptions)
+      void tick($)
     })
     return next(e)
   })
@@ -868,24 +777,6 @@ export const register: Register = (on, options) => {
     }
 
     if (lower === 'help') return { text: HELP }
-
-    if (lower === 'prove') {
-      const action = rest[0]?.toLowerCase()
-      if (action === 'start' || action === 'stop' || action === 'status') {
-        const id = Number(rest[1]?.replace(/^#/, ''))
-        if (rest.length !== 2 || !Number.isSafeInteger(id) || id < 1) return { text: `Use /factory prove ${action} <proof number>.` }
-        return operatorProofCommand($, action, id, proofOptions)
-      }
-      const wanted = rest[0] ? Number(rest[0].replace(/^#/, '')) : null
-      if (wanted !== null && !Number.isSafeInteger(wanted)) return { text: 'Usage: /factory prove [<proof number>]' }
-      if (wanted === null) {
-        const peeked = await waitingProofs($)
-        if (!peeked.ok) return { text: peeked.message }
-        if (peeked.waiting.length === 0) return { text: 'No proof run is waiting for this computer. One is asked for by an agent (request_proof) or with "Try it" under Factory settings → Proof runs.' }
-      }
-      const done = await runProof($, { proof: wanted, known: await read($, checkouts), ...proofOptions })
-      return { text: done.text }
-    }
 
     if (lower === 'list') {
       const failed = await loadFactories($)

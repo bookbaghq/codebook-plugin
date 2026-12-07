@@ -12,8 +12,7 @@ have no account" is never a reason to stop: you make both. In steps:
 
 1. **Find how the app starts.** Read the repository: package scripts, README, CLAUDE.md, AGENTS.md, Dockerfile,
    compose files, `.env.example`, the CI workflow, and any smoke or end-to-end harness under `scripts/` or `test/`.
-   A harness that already starts a seeded instance is the first choice. The recipe's `start`, `seed` and `health_url`
-   steps are hints too.
+   A harness that already starts a seeded instance is the first choice.
 2. **Build from your worktree** (`<checkout_path>-<n>`), at the commit under test, and install there. Never build or
    start anything from the person's checkout.
 3. **Free ports.** Ask the system for one (bind port 0), or try the next when one is taken. Never the port a README
@@ -31,7 +30,7 @@ have no account" is never a reason to stop: you make both. In steps:
 7. **Settings.** Copy `.env.example` (or the like) into your worktree and fill it with made-up local values. Never
    copy the person's `.env` and never read a secret out of it: a service that needs a real key gets a stand-in.
 8. **Test against it**: only the changed behavior and relevant acceptance criteria. Use a real browser when browser interactions are required; HTTP is useful supporting evidence but cannot stand in for a browser criterion. If the capability is unavailable, report that gap separately from a failed check. Then stop
-   the app and throw the local database away. Stop only what you started. Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
+   the app and throw the local database away. Stop only what you started.
 9. **Write what you ran** in the test report: the commit, how the instance was started, what was a stand-in, and
    what was not checked.
 
@@ -40,7 +39,7 @@ finish it that way. Write on the card what was not checked. A story waits for a 
 finish it. Then say in one sentence what only the person can give.
 
 - What was not checked goes in the test report and in your summary, in one line starting "Not checked:" ("Not
-  checked: a real Stripe charge. A local stub answered as Stripe's test mode does."). A pass with a note is appropriate only when the agreed criteria and required proof are satisfied. A stand-in does not waive a real-service requirement, browser requirement or a person's station.
+  checked: a real Stripe charge. A local stub answered as Stripe's test mode does."). A pass with a note is appropriate only when the agreed criteria are met. A stand-in does not waive a real-service requirement, browser requirement or a person's station.
 - **A real outside account that no stand-in can replace** (the criterion itself is about the real service: an app
   store's review, a real carrier's text message): first finish and record everything the stand-in covers. Then ask
   once, with `request_person`, and offer to skip that one check: "Checking the push certificate needs a real Apple

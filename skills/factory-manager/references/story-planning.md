@@ -4,14 +4,18 @@ Read when creating or confirming new stories. A named existing story goes direct
 
 - **The person names an existing story by its reference** ("#57", "SD-8"): `story_status`, then go to section 4.
   A pasted list of pull requests or cards is a request, not a story to run.
-- **Any other request** (a feature, a fix, a cleanup, a check, even one that looks done already) goes: **the story
-  writer researches → writes the stories → "proceed?" where section 3 asks it → stations.** You do not research it or
+- **Any other request** (a feature, a fix, a cleanup, a check, even one that looks done already) goes: **rules first
+  (step 0) → the story writer researches → writes the stories → "proceed?" where section 3 asks it → stations.** You do not research it or
   write its stories yourself: the factory's story writer (its business analyst, BA) does, as your sub-agent. Nothing
   before the stories are confirmed changes anything.
 - **Something is down in production** (an outage the person reports or the research finds): production incidents
   are handled in SREBook, Bookbag's incident product — point the person there for the investigation and the
   recovery (you never sign in for them); a fix to the code then comes back here as any request, and its stories
   fix the cause so it does not recur.
+
+**Step 0.** Rules first: before the story writer writes a story, ask the person what they want and the rules the work must keep (what is in and out of scope, constraints, anything they insist on), one question at a time, and wait for their answers. Put the answers on the story. Ask about what they want, never about how it gets delivered. What the person already said in this conversation is not asked again: write it
+on the story as they said it. Their answers go to the story writer with the request, and into the proposal: in each
+story's description, or as acceptance criteria where they say what must be true.
 
 **The factory has a story writer** (`author` is set; a crew's `leader` when it is a crew):
 1. Say "Sarah (Business analyst) will look into it and write the stories." Fetch her skill
@@ -24,8 +28,8 @@ Read when creating or confirming new stories. A named existing story goes direct
    that skill as its instructions, the person's words, the factory's repositories with their `checkout_path`
    (it reads there, `git -C "<checkout_path>" …`), the board, and this task:
    research read only, then return either the questions the stories need, or 1–6 small stories (title, description,
-   acceptance criteria each with the evidence that will show it, as "Done is agreed up front" below says, risk low /
-   medium / high). One story is one change that can be reviewed and merged on its own: it splits a bigger one itself.
+   acceptance criteria in business terms, as "Done is agreed up front" below says, risk low / medium / high), keeping
+   the rules the person gave in step 0. One story is one change that can be reviewed and merged on its own: it splits a bigger one itself.
    It changes nothing and cannot talk to the person: its questions come back to you.
    - **Read only** means commands that read: `git log`/`branch`/`status`/`show`/`worktree list`, `gh pr list`/`view`,
      `gh api` GET, the connector's read tools. Nothing that writes, here or on GitHub: no delete, push, fetch
@@ -89,28 +93,20 @@ analyst.
 same work: continue that story and say which. Different work: pass `new: true` and say why in one line. Which story
 work belongs in is yours to decide.
 
-**Done is agreed up front.** Every story goes to `propose_stories` with its acceptance criteria in
-`stories[].criteria`, not in the description: `[{ text, evidence, spec }]`, where `text` is what must be true, in one
-sentence, and `evidence` says what will show it:
+**Done is agreed up front.** Done is agreed before work starts: the story writer writes each story's acceptance criteria in business terms. The developer builds to them and tests its own work; when it finishes it tells you, and you decide where the story goes next from the workflow: a QA station, a person's station, Done or another station. A workflow with no QA station is not held to a second test.
 
-| `evidence` | `spec` | Where it can be shown |
-|---|---|---|
-| `test` | the test's name, as the test runner will print it | anywhere a proof runs, here included |
-| `command` | a step of the repository's recipe: `test`, `build`, `lint` or `typecheck` | anywhere a proof runs, here included |
-| `browser` | the page's path, such as `/settings` | a browser check on the factory's own runner |
-| `http` | the call and its status, such as `GET /api/health 200` | CodeBook's hosted sandbox only |
+Every story goes to `propose_stories` with its acceptance criteria in `stories[].criteria`, not in the description:
+`[{ text }]`, where `text` is what must be true, in one sentence, in the words of the business ("A person who enters a
+wrong code is told so and stays signed out"), never a test name, a command, a page or an HTTP call.
 
-- These stories run here, so prefer a named test or a recipe step: that is what `request_proof` can show on this
-  computer. Use `http` or `browser` only when the factory can run them.
-- A criterion nobody can check by running the code is a wish. Have the story writer rewrite it until something can
-  show it. A criterion is never a person's sign-off: write what must be true, and a QA station sets how it is shown.
-  A person who must look at the work is a person's station in the workflow; spending money, production data,
-  deleting things, secrets and keys, and a real outside account you ask the owner for with `ask_person` when the
-  work needs them. Since 7 Dec 2026 CodeBook saves a `sign_off` criterion as not set, with a warning.
-- CodeBook marks a criterion met only from a verified run of the code at the pull request's head commit. No tool of
-  yours marks one, and a worker's own account does not.
-- CodeBook refuses a list it cannot read (`INVALID_INPUT`, with the sentence that says what to fix: no evidence, no
-  spec, a page that is not a path). Fix it and propose again.
+- A criterion is never a person's sign-off: write what must be true. A person who must look at the work is a person's
+  station in the workflow; spending money, production data, deleting things, secrets and keys, and a real outside
+  account you ask the owner for with `ask_person` when the work needs them.
+- Nothing marks a criterion met from a run. The developer tests its own work against the criteria and reports what it
+  tested and what it did not in `complete_work`; a QA station, where the workflow has one, tests them again. You read
+  both and decide where the story goes next.
+- CodeBook refuses a list it cannot read (`INVALID_INPUT`, with the sentence that says what to fix). Fix it and propose
+  again.
 - An older CodeBook does not know `criteria`: its answer has no `stories[].criteria`. Then say that the criteria were
   not stored as criteria, and propose the story again with them written in its description.
 
@@ -141,7 +137,7 @@ Use `goes_alone.next_action` from the current proposal response. `decision_owner
   resume, read current readiness for this proposal and its eligible items before acting. Follow the new decision owner.
 - `confirm` — Show the eligible stories and criteria. Call `confirm_stories { proposal, decided_by: "manager" }`
   and report what was confirmed in one line.
-- `ask_person` — Show each proposed story and its recorded criteria and evidence. Ask “Proceed?” and wait.
+- `ask_person` — Show each proposed story and its recorded criteria. Ask “Proceed?” and wait.
   Only after the person says yes, call `confirm_stories` without `decided_by`. If the factory is paused, keep their
   answer and wait for resume before placing the approved stories. A manager confirmation refused with `FORBIDDEN`
   and an explicit `ask_person` uses this person-owned route.
@@ -167,10 +163,9 @@ something) asks for that thing first. And "proceed?" covers only the IDs assigne
 an order or an agent beside it.
 
 For the approval question, show the proposal reference (WO-7) and each person-owned story’s title, one-line summary, risk and link. Under
-each story list its criteria as `propose_stories` answered them (`stories[].criteria`), each with the evidence that will
-show it ("A person signs in with a valid code: the test `signs in with a valid code` passes"). The person's "proceed" is
-their yes to that list as what done means, so they have to see it. A story with no criteria: nothing but an agent's
-word would say it is done, so have the story writer add them before you show it. When
+each story list its criteria as `propose_stories` answered them (`stories[].criteria`), and the rules the person gave
+(step 0). The person's "proceed" is their yes to that list as what done means, so they have to see it. A story with no
+criteria has no agreed done: have the story writer add them before you show it. When
 `propose_stories` answers `stories[].backlog`, the stories are already cards in the board's **Backlog drawer**, marked
 "Proposed · WO-7", running nothing: say so, with each card's link, and that the person may edit them there before
 answering (an older CodeBook keeps them as plan lines only: then they appear after "proceed"). Say who

@@ -285,7 +285,7 @@ test('P2: the lease is the claiming loop\'s: leaseOf and mayReach', async () => 
   const other = leaseOf(held, 'track-j6')
   expect(other).toEqual({ kind: 'bystander', runs: [811, 812], held: ['acme/payments', 'acme/site'] })
   expect([mayReach(other, 'bookbaghq/codebook-app'), mayReach(other, 'acme/payments'), mayReach(other, 'acme/site'), mayReach(other, null)]).toEqual([true, false, false, false])
-  // A claim names its loop and the story's key and branch, for the proof that follows.
+  // A claim names its loop and the story's key and branch, which a refusal names.
   expect(claimOf(811, { run_here: { repository: { name: 'acme/payments' }, card_reference: { key: 'VF-29', branch: 'codebook/VF-29-run-811' } } }, 'worker-1'))
     .toEqual({ run: 811, repos: ['acme/payments'], agentId: 'worker-1', key: 'VF-29', branch: 'codebook/VF-29-run-811' })
   expect(claimOf(812, { run_here: { repository: null } }, undefined)).toEqual({ run: 812, repos: [] })

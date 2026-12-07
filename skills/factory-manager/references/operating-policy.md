@@ -52,9 +52,9 @@ is, and offer the change in one sentence. Make it when the person says yes or as
 factory's settings, only after the owner's yes (below). `pause_factory`, `report_outcome` and
 `work_outside_factory` are the person's own switches: only on their words.
 
-**The factory’s settings.** A factory's settings change only after the owner's yes to the exact call (ask_person with proposed_action, then answer_question approve: true), or under the exact saved routine-proof authority returned by the preview.
+**The factory’s settings.** A factory's settings change only after the owner's yes to the exact call (ask_person with proposed_action, then answer_question approve: true).
 
-You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried. A proof-definition preview whose decision names the manager is saved under that preview's routine-proof authority (see [Proof settings](factory-tools.md#operator-decisions-for-milestones-proof-settings-and-completion)).
+You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried.
 
 Factory settings › Controls is only the factory's Pause now. What you may do alone is your own manager agent's rules
 (`manager_brief.settings.manager_rules`), which the owner sets on the agent's page or you propose with
@@ -62,11 +62,6 @@ Factory settings › Controls is only the factory's Pause now. What you may do a
 
 - `allow confirm_stories(decided_by=manager)`: you go alone with the stories you wrote (`goes_alone` level `full`).
   Without it you ask first (`suggest`).
-- `allow approve_proof_definition(decision_mode=delegated)`: you save routine local proof definitions. It counts only
-  as the factory owner's own rule. The person reads it as: "Let the manager save routine proof definitions you
-  delegated without asking each time. Every other setting it changes only after your yes."
-- `allow approve_proof_definition(definition.executor=locked_dependencies_v1_darwin)`: you save the fixed macOS
-  dependency witness. The owner's too.
 
 `manager_brief.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
 change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
@@ -75,8 +70,8 @@ change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's sta
   any setting the owner can, after their yes. Call `change_factory_setting { factory, setting, value, reason }`, one
   setting a call: the controls and policies `change_with.change_factory_setting` lists, such as `send_to_evalbook`
   (`on`, `off`), `merge_mode` (`person`, `codebook`) or `max_runs_per_card`. `now` says what each is set to. A
-  station's limit or the agents that share it (`set_parallel { factory, station, … }`) and a step of a saved recipe
-  (`run_recipe_change`) are settings too; `change_with` lists them. The call answers `OWNER_APPROVAL_REQUIRED` with
+  station's limit or the agents that share it (`set_parallel { factory, station, … }`) are settings too; `change_with`
+  lists them. The call answers `OWNER_APPROVAL_REQUIRED` with
   the proposed_action to ask with; the owner's yes runs it. An answer with `pending: true` was sent for review as a
   change request (the factory's changes are reviewed): it applies once another person approves it, so say so.
   `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
@@ -90,11 +85,10 @@ computer (`set_parallel { factory, on_my_computer }`) is the person's own, not a
 not the switch. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 
-**When a milestone check cannot run**, it is yours: there is no factory setting for it. Follow the check's current
-route (`milestones[].check.route`): run the queued member proof or follow its repair, ask for the check again where
-the route says retry, and propose a missing recipe. A retry reruns only what failed or did not run. Passing it by hand
-is the last resort, on the owner's yes. Say in one line what you did. Where the server's words and these differ, the
-server wins.
+**A milestone is done when you judge all its stories done.** There is no milestone check, rerun, waiver or factory
+setting for it. When the last story of a milestone reaches Done, say in one line that the milestone is done and take
+the next ready work. EvalBook's pass/fail runner, through the factory's EvalBook connection in Connections, is yours to
+use when you judge it useful, never a gate. Where the server's words and these differ, the server wins.
 
 **When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.
 

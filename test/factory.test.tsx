@@ -217,7 +217,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
     }
     if (tool === 'work_orders' && at.lifecycle) return {
       order: 'wo7', work_order: { reference: 'WO-7', status: at.lifecycle.terminal ? 'done' : 'open' },
-      milestones: [{ milestone: 1, state: at.lifecycle.passed ? 'passed' : 'checking', check: { latest: { id: 91, status: at.lifecycle.passed ? 'passed' : 'running' } } }],
+      milestones: [{ milestone: 1, state: at.lifecycle.passed ? 'done' : 'open' }],
     }
 
     if (tool === 'factory_board' && at.backlog && typeof args.backlog_offset === 'number') {
@@ -232,7 +232,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
     if (tool === 'work_orders') return { work_order: { reference: 'WO-7', title: 'Migrate exporter', status: 'open', paused: true,
       ...(at.controls && { execution_limits: { max_usd: '25.0000', deadline: '2030-05-15T12:00:00.000Z', deadline_reached: true, last_refusal: 'This model has no configured price.' } }) }, factory_paused: false,
       ...(at.controls && { spend_balance: { available_usd: '17.2500', reserved_usd: '5.0000', spent_usd: '2.7500' } }),
-      milestones: [{ milestone: 1, label: 'Needs a person', check: { needs_person: true, latest: { steps: [{ status: 'failed', title: 'Amounts agree', commit_sha: '0123456789abcdef', run_id: 32, detail: 'Expected 100, saw 99.' }] } } }],
+      milestones: [{ milestone: 1, label: 'Export the ledger', state: 'in_progress' }],
       questions: [{ question: 'Include refunds?' }], money: { total_usd: 0.25, complete: false, tokens: 90, sandbox: { seconds: 30, usd: null } } }
     return tool === 'start_story'
         ? {
@@ -412,7 +412,7 @@ test('a new terminal can read an overnight report without approving, resuming or
   expect(calls).toEqual([{ tool: 'work_orders', args: { factory: 'Platform Payments', order: 'WO-7' } }])
   expect(r.text).not.toContain('Work-order spend limit')
   expect(r.text).not.toContain('Production watch')
-  for (const detail of ['paused', 'A person needs to decide', 'failed: Amounts agree', 'commit 0123456789abcdef', 'run #32', 'Expected 100, saw 99.', 'Include refunds?', '$0.2500 (partial)', 'Unpriced sandbox time: 30s']) expect(r.text).toContain(detail)
+  for (const detail of ['paused', 'Milestone 1: Export the ledger — in progress', 'Include refunds?', '$0.2500 (partial)', 'Unpriced sandbox time: 30s']) expect(r.text).toContain(detail)
   expect([...prompts, ...filled].length).toBe(0)
 })
 
@@ -968,7 +968,7 @@ test('owned story completion wakes continuation once', async ($, on) => {
   expect(fast.split('#58 finished.').length - 1).toBe(1)
 })
 
-test('owned milestone pass remains observable after its stories finish', async ($, on) => {
+test('an owned milestone that is done remains observable after its stories finish', async ($, on) => {
   // This is the persisted shape left by the previous session after its stories finished.
   const saved = { generation: 0, stories: {}, orders: { wo7: { factory: 'k3Vb9QmZ', reference: 'WO-7', passes: [] } },
     feeds: { k3Vb9QmZ: 9007 }, pending: {}, nextFactory: 0, nextOrder: 0, checkedAt: 990000 }
@@ -978,12 +978,12 @@ test('owned milestone pass remains observable after its stories finish', async (
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.advance(5000)
   expect(continuationPrompts(prompts).length).toBe(1)
-  expect(continuationPrompts(prompts)[0]).toContain('WO-7 milestone 1 passed')
+  expect(continuationPrompts(prompts)[0]).toContain('WO-7 milestone 1 is done')
   expect(calls.filter(c => c.tool === 'story_status').length).toBe(0)
   await clock.advance(65000)
   expect(continuationPrompts(prompts).length).toBe(1)
   const persisted = kept.get(CONTINUATION_STORE + 'session-a') as { value: { orders: { wo7: { passes: string[] } } } }
-  expect(persisted.value.orders.wo7.passes).toEqual(['1:91'])
+  expect(persisted.value.orders.wo7.passes).toEqual(['1'])
   expect(calls.filter(c => c.tool === 'factory_events').length).toBeLessThanOrEqual(3)
   expect(calls.filter(c => c.tool === 'work_orders').length).toBeLessThanOrEqual(3)
 })
@@ -997,10 +997,10 @@ test('blocked branch wakes a search for independent ready work', async ($, on) =
   await clock.advance(5000)
   expect(continuationPrompts(prompts).length).toBe(1)
   expect(continuationPrompts(prompts)[0]).toContain('#57 is blocked; inspect independent ready work.')
-  expect(continuationPrompts(prompts)[0]).toContain('do not repeat unchanged blocked tests or proof requests')
+  expect(continuationPrompts(prompts)[0]).toContain('do not repeat unchanged blocked tests.')
   await clock.advance(65000)
   expect(continuationPrompts(prompts).length).toBe(1)
-  expect(calls.some(c => ['claim_work', 'request_proof', 'approve_station', 'confirm_stories'].includes(c.tool))).toBe(false)
+  expect(calls.some(c => ['claim_work', 'approve_station', 'confirm_stories'].includes(c.tool))).toBe(false)
 })
 
 test('continuation preserves approvals ownership and bounded wakeups', async ($, on) => {

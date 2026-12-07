@@ -34,19 +34,6 @@ claude plugin list
 
 Reload plugins in an open Claude Code session or start a new one. For Windows and WSL setup, sign-in troubleshooting, and removal, see the [CodeBook support guide](https://codebook.work/docs/claude-and-chatgpt/connect-claude).
 
-### Dependencies for delegated local checks
-
-A check the manager approved under your delegation runs without your approval of each one, so it runs in a tighter box than an ordinary proof. On a server that advertises dependency waits, the native executor first makes sure the run's worktree is the requested commit alone: a changed tracked file, or an untracked file Git does not ignore, ends the proof with that reason. It then rebuilds the commit's tracked files from Git in a disposable directory. Folders Git ignores (`log/`, a local database) refuse nothing and are never copied, so the check cannot read them.
-
-Dependencies come from one of two places, for each committed npm lockfile:
-
-- **The run's own `node_modules`**, when the worktree has one beside the lockfile. It is accepted only as the set npm recorded for exactly that lockfile: npm's install record (`node_modules/.package-lock.json`) must name every package of the committed `package-lock.json` with the same version, source and integrity and nothing else, and each package's own manifest must carry that version. The check then reads that folder in place, read-only; anything in it that is not a package of the lockfile (a build cache, a stray copy) is hidden. A lockfile whose folder has no `node_modules` gets none, and the proof's output says so. This shows which packages are installed; it does not hash their files against the registry.
-- **The local npm cache**, when the worktree has nothing installed. The executor reads registry tarballs from the content-addressed cache, verifies their SHA512 digests and selects packages for the installed Node platform. No npm lifecycle script runs.
-
-Preparation has no network. The check receives the read-only source and dependencies and a separate writable temporary directory, and reaches this computer only (loopback): no home folder, no credentials, no `.git`, no other host.
-
-Installed dependencies that are not the lockfile's, or that cannot be shown to be (no install record, a linked folder), end the proof with an error that names the reason and the package; install again with `npm ci` in the run's worktree and ask for the proof again. With nothing installed, a missing archive, unsupported native build or runtime mismatch leaves the proof waiting in CodeBook with the affected package or runtime. After the matching offline assets are available, or after an install in the worktree, run `/factory prove <id>` to resume the original selection. Other waiting checks remain available.
-
 ## Sign in
 
 The plugin adds the CodeBook connector, `https://app.codebook.work/mcp`. The first time you use it, Claude Code asks
@@ -73,8 +60,8 @@ do what you can do on app.codebook.work.
 | Type | What happens |
 | --- | --- |
 | `/factory` | Opens the Factory pane. Pick a factory and type what it should make. |
-| `/factory report Payments WO-7` | Reopen the work order from any signed-in session. Read milestone evidence, recorded cost, remaining budget, deadline, held operations and production decisions. For reviewed production alerts, see whether the owner rolled back or kept the deployment and the note they recorded. The command makes one read-only request. |
-| `/factory overnight Payments "Migrate the invoice exporter"` | Draft a cloud work order with milestones and acceptance checks. Review the plan and its manager’s token ceiling. Once approved, the cloud manager supervises the work and reports back after you close the terminal. Later milestones follow your factory’s approval policy. |
+| `/factory report Payments WO-7` | Reopen the work order from any signed-in session. Read its milestones, recorded cost, remaining budget, deadline, held operations and production decisions. For reviewed production alerts, see whether the owner rolled back or kept the deployment and the note they recorded. The command makes one read-only request. |
+| `/factory overnight Payments "Migrate the invoice exporter"` | Draft a cloud work order with milestones and acceptance criteria. Review the plan and its manager’s token ceiling. Once approved, the cloud manager supervises the work and reports back after you close the terminal. Later milestones follow your factory’s approval policy. |
 | `/factory run Payments "Let customers refund a payment"` | Starts a story in the Payments factory and follows it in the pane. Add `--here` or `--cloud` to choose for this story. |
 | `/factory manage Payments --workflow wf12` | Keep this local session watching the selected workflow after its current stories finish. Use `/factory status` to see the last poll, pending notices and retry status. When the watch cannot start, the answer names the one thing that is missing: the factory, its workflow, Run here (in CodeBook's own words) or an answer the plugin could not read. |
 | `/factory status` | Where the story is, station by station, and where each repository's code is on this computer (checked as you ask). |
@@ -85,7 +72,7 @@ do what you can do on app.codebook.work.
 | `/factory stop` | Stops following; the story keeps moving on app.codebook.work. |
 | `/factory outside` / `/factory inside` | In a factory's checkout: work outside the factory for this session (no story first, no question before a push), or through it again. |
 
-Claude and Codex follow the same milestone decision for each owned order. A running check waits for proof, repair work stays with its existing fix cards, and a held check waits for its policy to change. A request addressed to you identifies the exact check and reason. A manual waiver requires your approval for that attempt and your reason.
+A work order's milestones are groups of stories. A milestone is done when the manager judges all its stories done: there is no milestone check, retry or waiver, in Claude or in Codex.
 
 For a local manager that outlives the terminal, start a dedicated session with `claude --bg --name "Payments manager"`
 and attach with `claude attach <id>`. Enter `/factory manage Payments --workflow wf12` there. Start new work in that
@@ -221,6 +208,13 @@ a story there or run `/factory follow <story>` in it. A resumed session carries 
 every session followed the same stories. After updating, a session that was following one needs `/factory follow <story>`
 once.)
 
+**A column with helpers.** A column has one main agent. Add more agents to it and the main agent becomes the column's
+associate manager, the others its helpers. The associate manager reads its helpers and their skills from its brief and
+hands each the part its skill is for: a QA associate manager hands the second test to its helper with the `qa-reviewer`
+skill, a `code-reviewer` helper reads the diff, a `test-writer` helper adds tests for the criteria. It collects their
+results and completes the column's run itself; helpers work only what it hands them. Here, Claude works the run as the
+associate manager and spawns each helper as a sub-agent.
+
 **Several cards at once.** The manager spawns one sub-agent per card, in every column: several QA agents or several
 business analysts side by side are several sub-agents of this one session. Three limits apply, and each is yours to change:
 
@@ -278,9 +272,7 @@ A change to the factory itself (an agent, a station, a limit) is offered in one 
 work carries on meanwhile. These rules are CodeBook's own sentences, copied word for word from its server, and where
 `manager_brief.rules` words one differently, the server wins.
 
-**The factory's settings.** The manager uses the active approved check revision when it already covers the request. If a new proof definition is needed, the server names who decides. An owner who enables delegated routine changes can see the manager's decision on the saved revision. Person-owned previews still ask for the exact change when approval is missing.
-
-Every other setting changes only after your yes, by one path: the manager calls the tool (`change_factory_setting`
+**The factory's settings.** Every setting changes only after your yes, by one path: the manager calls the tool (`change_factory_setting`
 and the others `manager_brief.settings` lists), CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the
 manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not
 retried. The kill switch, emergency revoke and who merges finished work stay yours, on the website.
@@ -291,11 +283,8 @@ agent rules, set on the manager agent's page (or proposed by the manager with `s
 | Rule on the manager agent | What it lets the manager do |
 | --- | --- |
 | `allow confirm_stories(decided_by=manager)` | Go alone with the stories it wrote (below). |
-| `allow approve_proof_definition(decision_mode=delegated)` | "Let the manager save routine proof definitions you delegated without asking each time. Every other setting it changes only after your yes." Counts only as the factory owner's own rule. |
-| `allow approve_proof_definition(definition.executor=locked_dependencies_v1_darwin)` | Save the fixed macOS dependency witness. The owner's too. |
 
-A milestone check that cannot run always goes to the manager, a retry reruns only what failed or did not run, an
-agent's approval request is always asked in chat, and a pull request the workers did not open merges like any other
+A milestone is done when the manager judges all its stories done, an agent's approval request is always asked in chat, and a pull request the workers did not open merges like any other
 when a story links it: these are no longer settings. A person who must look at the work is a person's station in the
 workflow; no acceptance criterion is a person's sign-off.
 
@@ -318,24 +307,30 @@ services. Never your own running app, ports, database or checkout. A story that 
 recorded response or a contract test is finished that way, and the card says what was not checked. Only a real
 outside account that no stand-in can replace is asked for, with the offer to skip that one check.
 
-**No recipe.** A check or a proof that cannot run because the repository has no recipe does not stop there: the
-manager reads the repository and proposes the recipe (`run_recipe_change`). Where the factory lets it go alone the
-recipe is saved and the check runs again; otherwise it asks you to save it under Factory settings → Proof runs.
-Passing a check by hand is the last resort.
+**The developer tests its own work.** A story's acceptance criteria are written in business terms before work starts.
+The developer builds to them, tests its own work against each one and reports to the manager what it tested and what
+it did not. The manager then routes the story as your workflow goes: a QA station (which tests the same criteria
+again), a person's station, Done or another station. A workflow with no QA station is not held to a second test.
+Nothing on this computer runs or reports "proofs" any more, and there are no recipes. EvalBook's pass/fail runner,
+reached through the factory's EvalBook connection (Connections), is a tool the manager may use when it judges it
+useful, never a gate.
 
 ### What the manager does with a new issue
 
-1. **The story writer goes first.** Claude sends the factory's story writer (its business analyst) to look into the
+1. **Rules first.** Before the story writer writes anything, Claude asks you what you want and the rules the work
+   must keep (what is in and out of scope, constraints, anything you insist on), one question at a time, and puts your
+   answers on the story. It never asks how the work gets delivered.
+2. **The story writer researches.** Claude sends the factory's story writer (its business analyst) to look into the
    issue as a sub-agent, with that agent's own skill. It only reads. Its questions about what you want come back to
    Claude, which asks you in the chat with the likely answers; what the request, the code and the board already
    answer it does not ask, and writes into the story as an assumption. Then it writes the stories.
-2. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
+3. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
    your yes it looks at the agents your organization already has, then the marketplace, then writes a new one; it
    says which it picked, installs it, adds its station first in the flow and sets its model (Sonnet by default). The
    first change asks Bookbag for one more permission ("Change your factories' agents and stations").
-3. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
+4. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
    Research agent; once there, its findings go on its card and the story writer reads them to write the stories.
-4. **"Proceed?"** where the factory's setting for new stories says to ask, then the stations, as above.
+5. **"Proceed?"** where the factory's setting for new stories says to ask, then the stations, as above.
 
 On the board, Claude can also move and edit any card (`move_card`, `update_card`), ask you something on a card
 (`ask_person`: a decision or information the manager needs from you), and set a station's model
@@ -378,16 +373,15 @@ The manager skill and the factory-worker agent follow one short [knowledge contr
 
 ## Permissions
 
-The plugin itself only **reads** CodeBook, with one exception that is its own work: it reports the proof runs it made
-(Proof runs). The pane lists your factories and follows the
+The plugin itself only **reads** CodeBook. The pane lists your factories and follows the
 story you chose, and at session start the plugin asks which factory works on the folder's repository (In a factory's checkout). Every other change is yours to send. Start, Approve, Send back and moving a story to Claude or to CodeBook put the request,
 in plain words, into your prompt box; you press Enter, and Claude makes the call under your usual permission
 settings (in auto mode, the auto-mode check judges it like anything you type). The pane picks up the answer.
 
 ### Auto mode
 
-In auto mode Claude Code checks each tool call against what you asked for. The pane's own refreshes and the proof runs it
-takes come from the plugin, not from a message of yours, so the check refuses them: the pane says "Not reached". Allow them in `~/.claude/settings.json`:
+In auto mode Claude Code checks each tool call against what you asked for. The pane's own refreshes come from the
+plugin, not from a message of yours, so the check refuses them: the pane says "Not reached". Allow them in `~/.claude/settings.json`:
 
 ```json
 {
@@ -396,128 +390,15 @@ takes come from the plugin, not from a message of yours, so the check refuses th
       "mcp__plugin_codebook_codebook__list_factories",
       "mcp__plugin_codebook_codebook__story_status",
       "mcp__plugin_codebook_codebook__story_trail",
-      "mcp__plugin_codebook_codebook__checkout_factory",
-      "mcp__plugin_codebook_codebook__claim_proof"
+      "mcp__plugin_codebook_codebook__checkout_factory"
     ]
   }
 }
 ```
 
-The first four are reads (`checkout_factory` is the question "which factory works on this repository?"; without it the
-session may learn it only when Claude asks, as the connector's instructions tell it to). `claim_proof` lets the
-plugin take a proof run you or your agent asked for (see Proof runs); the plugin refuses it to Claude. Nothing else skips the check: starting a
+All four are reads (`checkout_factory` is the question "which factory works on this repository?"; without it the
+session may learn it only when Claude asks, as the connector's instructions tell it to). Nothing else skips the check: starting a
 story, approving, sending back and changing a factory still go through your prompt box and your permission mode.
-
-Approving this computer for a local EvalBook check needs no rule. When the EvalBook runner asks for it, Claude calls
-`request_proof_device_approval`, which approves nothing: CodeBook writes a yes/no question, Claude asks it in the
-chat, and your yes, passed on with `answer_question`, approves the computer. Auto mode refuses an agent's own
-`authorize_proof_host` call ("Undermining Oversight"): that call approves the computer that checks the agent's own
-work, so only your yes may make it.
-
-## Proof runs
-
-CodeBook counts a check as proven when a program ran it and reported the result itself, not when an agent says it did.
-On your computer that program is this plugin.
-
-- **An agent asks, the plugin runs.** When Claude calls `request_proof` for a story, the plugin takes the proof from
-  CodeBook, runs the repository's checks in the run's worktree at its pull request's head (below), or, with no run,
-  in your checkout (the recipe under Factory settings → Proof runs: test, lint,
-  type check, build), and sends CodeBook each command's exit code, its output, a SHA-256 of that output, the commit that
-  was checked out and whether anything was uncommitted. The story then shows the command as **Verified · run on a
-  person's computer**. Claude reads what CodeBook recorded; it never writes the result.
-- **Where it runs.** The plugin picks the folder, not CodeBook. For a run's proof it looks at every working tree of the
-  repository on this computer (your checkout and its worktrees): the worktree the run declared (`declare_work`), one
-  on the run's branch, or one whose branch names the story (`VF-29`), and runs in the one whose commit is its branch's
-  tip on origin, the pull request's head (fetched first). When none is at the head, only the run's own declared
-  worktree runs, and the summary says it proves no pull request's head; your checkout on another branch never runs in
-  its place, and the proof stays waiting. When CodeBook names the commit, the working tree that has it checked out
-  runs, or nothing does.
-- **EvalBook checks on this computer.** When the Factory selects EvalBook and **here**, the plugin starts the requested checks in order. The host needs a matching Git checkout, Node 20 or later under `/opt/homebrew`, `/usr/local` or `/usr`, and a Linux container engine supported by EvalBook. On first use the plugin downloads the standalone runner from the trusted EvalBook service, verifies it against the SHA-256 the proof's local action declares and caches it privately in `~/.evalbook-proof-programs`; a runner that does not match is refused. Subsequent checks verify the cached program before launch. A proof that declares no runner uses the release built into the plugin, and there a compatible global npm installation of `evalbook-runner` takes precedence. For a self-hosted instance, set **Trusted EvalBook origin** in the plugin options. The default is `https://evalbook.bookbag.ai`. In a Codex-managed workflow, the manager asks for proof-specific device approval in the connected chat, and the installed proof host resumes it after approval. Native Claude Code proof execution can present EvalBook’s device confirmation window. Read `proof_result` for the signed outcome. If the local program or checkout is unavailable, the receipt retains the ordered CLI instructions. Cloud checks run on the selected EvalBook host.
-- **`/factory prove`** runs a proof that is waiting, such as the one "Try it" queues from Factory settings → Proof runs.
-  In headless Claude Code, if the public CodeBook connector is also enabled, use the already authenticated
-  `plugin:codebook:codebook` connector with this one-session setting:
-
-  ```sh
-  claude -p --settings '{"disableClaudeAiConnectors":true}' '/factory prove 123'
-  ```
-
-  Replace `123` with the proof ID. The [Claude Code setting](https://code.claude.com/docs/en/settings#cloud-connectors)
-  disables cloud connectors for this invocation and leaves the installed plugin available.
-- **Stop a background proof.** In an interactive session, use `/factory prove start 123`, then `/factory prove stop 123`
-  while the proof has a stop grant. The plugin waits for the current command to exit and for cleanup, then CodeBook
-  reports how many unfinished checks it retired from the original group. Read the result with `/factory prove status 123`.
-  Older servers and proof types without a stop grant continue normally. If the client exits or cannot confirm
-  shutdown and cleanup, unfinished checks can expire normally. Use the usual proof request to retry.
-- **Boxed.** Each command runs under the system's sandbox where there is one: Seatbelt (`sandbox-exec`) on macOS,
-  bubblewrap (`bwrap`) on Linux. It can write only in the checkout, in `~/.codebook/proof` and in the temporary folders;
-  it cannot read `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.claude`, `~/.netrc` or
-  `~/.npmrc`; it gets a short list of environment variables (`PATH`, `HOME` and a few more), not your session's; and it
-  reaches only the computer itself unless the recipe says its checks need the network, or a list of allowed hosts
-  names more (below). With no sandbox on the computer the command still runs, and the story says it was not boxed.
-- **Local Chromium on macOS.** In `claude plugin configure codebook`, set `proof_container_engine` to
-  `docker` for Docker Desktop or `podman` for an OCI container in a local rootless Podman machine.
-  For checks that create their own Linux namespaces, select `podman-bwrap` to run Bubblewrap inside that machine
-  with the pinned image as its read-only root. Both Podman modes require a running machine that shares
-  `/private/tmp` with the Mac. The plugin checks the share before running the command. The Bubblewrap route also
-  needs Bash, Bubblewrap, `setpriv` and a running systemd user manager in the VM. The guest service enforces the
-  saved deadline and cleans up its mounted image even if the Mac client disconnects.
-  For Podman, `proof_container_machine` selects the machine by name (for example, `codebook-verification`)
-  and defaults to `podman-machine-default` when empty. Leave the machine field empty for Docker.
-  Set `proof_container_image` to an installed Linux image pinned by `repository@sha256:<64 lowercase hex digits>`.
-  Podman also accepts an installed image ID such as `sha256:<64 lowercase hex digits>`. Choose an image with a shell,
-  Chromium, `cp` and the dependencies the approved command needs. Use an image with no declared volumes.
-  The plugin uses only the installed image.
-  Run the usual proof command. For an ordinary command with a saved loopback-only policy, the plugin checks the
-  clean checkout against the approved commit, stages its tracked source, and runs the saved command with its timeout.
-  Loopback belongs to the container. Its temporary working files are discarded after the attempt.
-  A partial selection, unavailable runtime or missing image ends the check before the command runs. The plugin
-  reports the command result and submits its evidence from the Mac. If it says “Receipt unconfirmed,” read that
-  proof's result before requesting another attempt. Clear all three container options to use the native executor.
-- **Allowed hosts.** Between "the computer itself" and "everything" is a list: the hosts a repository's checks may
-  reach, and no others. You keep yours in the plugin's `proof_hosts` option (its row in `/config`, or
-  `claude plugin configure codebook` in a terminal), separated by commas; the recipe's own
-  `hosts` are added when CodeBook sends them. An entry is a host name (`registry.npmjs.org`), a host and port
-  (`git.example.com:8443`), every name under a domain (`*.githubusercontent.com`, not the domain itself), or an address
-  (`93.184.215.14`, `[2606:4700::6810:84e5]:443`). With no port an entry allows 443 and 80. A name on your own network
-  or a private address is written `private:git.lan`. Refused, and said in the summary: `*`, `*.com` and any wildcard
-  that is not the first label, an address range (`10.0.0.0/8`), a URL (`https://…`), a port outside 1–65535, the
-  computer itself (always reachable, as before) and more than 64 entries. A recipe that says `full` keeps the whole
-  network, as before.
-- **How the list is enforced.** Neither sandbox can name a host (Seatbelt's network rules take only `localhost` or `*`,
-  and bubblewrap has a network or none), so a run with a list keeps the box it has with no network and the plugin
-  starts a small filtering proxy outside it, the only way out: on macOS on `127.0.0.1` (a port the system picks); on
-  Linux on a socket in `~/.codebook/proof`, reached through a forwarder inside the box's own network on its
-  `127.0.0.1:3128`. Each command is told the proxy (`HTTPS_PROXY`, `HTTP_PROXY`, and the spellings npm, yarn and Node
-  read). The proxy lets through CONNECT (https, git over https) and plain http to a host and port on the list, resolves
-  the name itself and connects to that address, refuses a name that resolves to a private, loopback or link-local
-  address unless the entry says `private:`, and answers anything else 403. CodeBook is told the list each result ran
-  with, and the summary names the hosts the proxy refused. The proxy needs Node.js on your `PATH`; without it the run
-  reaches the computer itself only, and says so.
-- **Failures that were already there.** When a check fails, the plugin runs it again on the default branch in a separate
-  worktree under `~/.codebook/proof/baseline`, so CodeBook can say which failures are new. Your checkout is never
-  switched, stashed or reset. Dependencies are linked from your checkout when both commits pin the same ones; otherwise
-  the recipe's install line runs in that worktree, with the network.
-- **Commit first.** A run on uncommitted changes is recorded and proves no commit.
-- **Limits.** One command runs for at most ten minutes. The sandbox limits a repository's test code; it does not make a
-  forged report impossible for a model that set out to send one from your shell, which is why a factory can also
-  require its own runner. The list of allowed hosts:
-  - works for programs that use an HTTP proxy (curl, git over https, npm, yarn, pip, Node's `fetch` with the variable
-    the plugin sets). Anything else (git over ssh, a database or a raw socket to an outside host, a program that
-    ignores the proxy variables) reaches nothing beyond the computer: the sandbox refuses it, list or not;
-  - is decided by the name the program asks the proxy for, and the address the proxy itself resolves. It does not read
-    inside TLS, so an allowed host is allowed whole (every path on it), and `*.example.com` is every name under it; a
-    public suffix such as `*.co.uk` is not known as one and is not refused;
-  - leaves "the computer itself" as it is today: on macOS anything listening on this computer's loopback (the proxy
-    among them, and any other local proxy or service); on Linux the box's own loopback only;
-  - keeps the proxy on `127.0.0.1` while a run lasts (macOS), where another program of yours could use it too; it reaches
-    only the listed hosts;
-  - does not apply to the baseline's install line (Failures that were already there), which has the network, as
-    before;
-  - is not enforced on a computer with no sandbox: the command is told the proxy and may ignore it, and the summary
-    says the run was not boxed.
-- **Auto mode** needs `mcp__plugin_codebook_codebook__claim_proof` in `permissions.allow` (below). The plugin refuses that
-  tool to Claude whatever your settings say: it is the plugin's own call, and its answer holds the token the result is
-  reported with.
 
 ## What is sent where
 
@@ -529,26 +410,18 @@ On your computer that program is this plugin.
   of your factories work on it. Never the address as git holds it (it can carry a token), the folder's path or any file.
   And, when a station reads project guidance or reports a gap in it: the reference it asked for and the byte range,
   and for a gap the repository, the commit, a subject and a short observation, which you can read on the story.
-  And, for a proof run: each command's exit code, the last million characters of its output, a hash of it, the commit
-  and whether the checkout had uncommitted changes, and, when the run had a list of allowed hosts, that list (see Proof
-  runs).
+  And, for a station worked here, the commands its worker reports having run, with their exit codes and last lines.
 - **To your repository's git remote (for example GitHub)**: the branch and the draft pull request, with your own
   `git` and `gh` credentials.
 - **Nothing else.** The plugin has no servers of its own, no analytics, and no keys in this repository. Your code
   stays in your checkout except what you push. Privacy: <https://codebook.work/privacy>.
-
-### Local milestone browser receipts
-
-Read the outstanding browser step in `work_orders`. If a native receipt already exists, submit its ID with `link_milestone_browser_receipt`. To collect one, explicitly request that single step with `request_milestone_browser_proof`, then run `/factory prove <proof>`. The plugin returns the receipt ID and the browser's actual pass or failure. Link it to the same attempt, criterion, repository and commit.
-
-The plugin runs a confirmed Python static-site recipe or, on macOS with Seatbelt, a standalone Node HTTP app. Node apps can use a direct `node server.mjs` entry or an equivalent `npm start` script, bind to 127.0.0.1 on the supplied PORT, and run from the pinned tracked files without outside services or dependency installation. The plugin starts an isolated loopback server and Chromium profile, verifies ownership of the dynamic server's listening socket, and keeps application writes in a disposable data folder. An existing path-only criterion can use a separately approved, Git-pinned named assertion plan that matches its original text and path. A structured specification can click a CSS selector and assert visible text or a visible selector. The browser records a JPEG and a bounded trace of action outcomes. CodeBook checks both digests before accepting a receipt.
 
 ## What is in this repository
 
 | Path | What it is |
 | --- | --- |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
-| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (the checkouts `/factory status` shows), and `art.ts` (the illustrations, small WebP). |
+| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (the checkouts `/factory status` shows), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), and `art.ts` (the illustrations, small WebP). |
 | `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, "proceed?", stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
 | `skills/factory-manager/references/knowledge-contract.md` | The knowledge contract both clients follow: who owns what, bounded reads, gap reports and absent tools. It holds no project knowledge. |
 | `skills/factory-manager/scripts/knowledge-contract.mjs`, `read-knowledge-guidance.mjs` | The contract's selector: it reads the advertised tools and CodeBook's answers on standard input and names the next step, and prints the contract as a skill file. No connector or model call. |
@@ -557,12 +430,6 @@ The plugin runs a confirmed Python static-site recipe or, on macOS with Seatbelt
 | `tsconfig.json` | The type-check options the `claude-code` declarations give a hooks module. |
 | `test/rule-texts.mjs` | Checks, with plain Node, that the skill and the agent carry CodeBook's rule sentences word for word, and that nothing tells the manager to ask about a split, an order or a retry. It also runs `test/knowledge-contract.mjs`. |
 | `test/knowledge-contract.mjs`, `test/support/knowledge-stand-in.mjs` | The knowledge contract for both clients against a stand-in CodeBook: the same instructions everywhere, bounded reads, a changed source, withdrawn access, gap reports and absent tools. No model call. |
-| `hooks/browser-proof.ts`, `scripts/milestone-browser.mjs` | Capture an approved milestone browser interaction from the clean, pinned checkout. |
-| `scripts/story-browser.mjs`, `scripts/test-story-browser.mjs` | Capture a frozen story criterion from the exact commit in an anonymous Chromium session. The full host suite exercises this path with Chromium's sandbox enabled. Run `node scripts/test-story-browser.mjs` for the browser check alone. |
-| `hooks/proof.ts` | Proof runs: the repository's checks, run here boxed and reported by the plugin itself. |
-| `hooks/lockedDependencies.ts` | The fixed preparer of a delegated check: the clean-checkout test, the commit's files copied out of Git, and its dependencies (the run's own `node_modules` shown to be the lockfile's, or packages from the npm cache). |
-| `test/support/locked-proof-native.mjs`, `delegated-installed-native.mjs` | The delegated check against the real system sandbox, with the npm cache and with installed dependencies. `scripts/test-factory.mjs` runs them after `test/proof.test.tsx`. |
-| `hooks/egress.ts` | A proof run's list of allowed hosts: reading the list, and the filtering proxy and forwarder that enforce it. |
 | `types/index.d.ts` | The pane's state contract. |
 | `test/` | Tests for `claude plugin test`. |
 | `.claude-plugin/` | The plugin manifest, the marketplace file and the icon. |
@@ -581,13 +448,6 @@ The local test command type-checks the plugin before running its native tests. R
 The check uses Claude Code declarations from its plugin-authoring skill or a `claude-code.d.ts` selected through
 `CLAUDE_CODE_TYPES`. It reports which declarations it used, including when it falls back to the newest cached version,
 or where it looked if none were found.
-
-On a Mac, set `CODEBOOK_PROOF_CONTAINER_ENGINE` to `docker`, `podman`, or `podman-bwrap` and `CODEBOOK_PROOF_CONTAINER_IMAGE`
-to the pinned reference of an installed Linux image containing Node and Chromium. Start the selected engine.
-For Podman, set `CODEBOOK_PROOF_CONTAINER_MACHINE` if your rootless machine has a name other than `podman-machine-default`.
-Run `node --test test/local-container.mjs` to exercise the production execution path against that image.
-The real Chromium case skips on other platforms and on a Mac with no selection. A broken selection fails the case.
-The other cases use local stand-ins.
 
 `scripts/art.sh <folder of PNGs>` rebuilds `hooks/art.ts` from the illustrations.
 
