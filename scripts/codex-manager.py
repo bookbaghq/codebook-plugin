@@ -982,9 +982,10 @@ class Manager:
         if trial.get(thread, {}).get(turn["id"], {}).get("settled"):
             return
         pending = self.state.setdefault("usage_pending", {})
-        if (pending.get(thread) or {}).get("turn") == turn["id"]:
+        key = f"{thread}:{turn['id']}"
+        if key in pending or (pending.get(thread) or {}).get("turn") == turn["id"]:
             return
-        pending[thread] = {
+        pending[key] = {
             "run": target["run"], "thread": thread, "turn": turn["id"],
             "fence": worker.get("native_fence") or (worker.get("git") or {}).get("fence") or native_usage.completion_fence(turn, target["run"]),
         }
@@ -1032,14 +1033,17 @@ class Manager:
         except queue.Empty:
             pass
         else:
-            existing = pending.get(answered["thread"])
+            key = f"{answered['thread']}:{answered['turn']}"
+            if key not in pending:
+                key = answered["thread"]  # Entries persisted before per-turn keys.
+            existing = pending.get(key)
             matching = existing and (existing["turn"], existing["run"]) == (answered["turn"], answered["run"])
             if matching and answered.get("delivered"):
                 # Count only a server-acknowledged receipt and persist its removal with the total.
                 self.state["local_tokens_used"] = self.state.get("local_tokens_used", 0) + answered["usage"]["total_tokens"]
-                del pending[answered["thread"]]
+                del pending[key]
             elif matching:
-                pending[answered["thread"]] = answered
+                pending[key] = answered
         for entry in pending.values():
             if int(time.time()) >= entry.get("next", 0) and not entry.get("unavailable"):
                 self.usage_thread = threading.Thread(target=self.deliver_usage, args=(dict(entry),), daemon=True)
