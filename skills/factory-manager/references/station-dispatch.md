@@ -1,6 +1,6 @@
 # Dispatch ordinary stations
 
-For a missing capability, record the hold and read the delivery on the matching request from CodeBook. If it is `board_only`, keep it on the board and continue other eligible station work. Wait for the capability, the setting or the decision to change. This also applies to a pending recipe or proof preview whose owner is the person. Keep existing personal approvals when delivery is `chat`, absent or unknown.
+For a missing capability, record the hold, ask the matching request from CodeBook in chat once, and continue other eligible station work. Wait for the capability, the setting or the decision to change. This also applies to a pending recipe or proof preview whose owner is the person.
 
 
 Read the relevant model, capacity, overlap or recipe case when dispatch needs it; the ordinary loop is in the main skill.
@@ -16,12 +16,12 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
   working #58 at Build, spawned here."
   - **Proof.** A station whose pass needs a proof run says so in its brief (`brief.proof.required`). The worker first checks for relevant verified evidence already at the exact head. When it is absent, the worker requests only the required approved command/selection allowed by the user's test scope; an authorized executor runs and reports it. Neither you nor the worker reports a verified proof. If only a disallowed broad recipe is available, report the missing supported selection without executing it. If CodeBook records a pass as blocked for
     "NO PROOF RUN", the checks did not run at the pull request's head commit: say so and identify the missing executor or check. Do not repeat development when only proof capability is missing; finish the station truthfully blocked and resume after that capability or evidence changes.
-  - **No recipe.** First check the delivery on any recorded approval for this capability. Leave a `board_only` request pending on the board. For chat delivery or a legacy server, apply the recipe rule below.
+  - **No recipe.** First match any recorded approval for this capability, then apply the recipe rule below.
 
     When a check or a proof cannot run because the repository has no recipe, do not stop there. Read
     the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory
     lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by
-    hand is the last resort. This does not authorize self-verification or overriding a required proof or human sign-off. How: `run_recipe_change { factory, repository?, step, value, reason }`, one call a step
+    hand is the last resort. This does not authorize self-verification or overriding a required proof or a person's station. How: `run_recipe_change { factory, repository?, step, value, reason }`, one call a step
     (`install`, `build`, `test`, `lint`, `typecheck`, `start`, `health_url`, `seed`), each one line as it is run from
     the repository's root. With no `run` it is your own proposal: its answer says whether the step was saved or
     waits for the person under Factory settings → Proof runs, and which checks were asked for again. A step of a
@@ -33,9 +33,8 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     and the proof run that decided it. When a pass is recorded blocked or failed and the card names acceptance criteria
     ("did not produce verified evidence for…", or "The story's acceptance criteria wait on it"), read them out with
     each `why`, and route only the actual gap: a missing named test or failing code needs a fix; missing execution capability needs that capability. Existing passing exact-head evidence is reused, not rerun merely for a new station. A push puts every run-shown criterion back to `none` until a
-    proof runs on the new commit. For a person-owned `sign_off`, ask it as an owner question
-    (`ask_person` with `reserved: "sign_off"` and the exact `criterion`), show the criterion with
-    `preview_criterion_signoff` and record only their own explicit attestation with the preview's revision and hash.
+    proof runs on the new commit. No criterion waits for a person's sign-off: a person who must look at the work is
+    a person's station in the workflow.
   - **The model.** CodeBook picks it: `manager_brief.stations[].model.here` (the same as the run's
     `brief.run_here.model.here`). Pass `here.claude` (`haiku`, `sonnet`, `opus` or `fable`) as `model`; when it is
     null, leave `model` out (the session's own model: a station that writes code, or a crew). When the person names a

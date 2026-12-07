@@ -197,7 +197,7 @@ export async function appFixture(app, root, git) {
     const build = col('Development', 0);
     const review = col('Review', 1);
     col('Done', 2, 'done');
-    const worker = insert('Worker', { owner_user_id: user, space_id: space, name: 'Alex', specialty: 'Software Engineer', skill: 'Follow the synthetic task prompt.', active: 1, revision: 1, autonomy: 'full' });
+    const worker = insert('Worker', { owner_user_id: user, space_id: space, name: 'Alex', specialty: 'Software Engineer', skill: 'Follow the synthetic task prompt.', active: 1, revision: 1 });
     insert('WorkerStage', { column_id: build, board_id: board, worker_id: worker, owner_user_id: user, worker_type: 'ai', allow_repository_write: 1, on_move: 1, on_create: 0, max_retries: 2, revision: 1, success_column_id: review, instructions: 'Run the fixture task.', proof_required: 1 });
     insert('WorkerStage', { column_id: review, board_id: board, owner_user_id: user, worker_type: 'human', human_user_id: user, on_move: 1, on_create: 0, max_retries: 1, failure_column_id: build });
     let repo;

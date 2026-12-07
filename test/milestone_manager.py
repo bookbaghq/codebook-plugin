@@ -19,7 +19,6 @@ class Host:
         self.pending_work = self.lost = self.owner = False
         self.attention = route
         self.history, self.legacy = [], []
-        self.policy = "ask"
         self.change_after_read = False
         self.fixes, self.receipts = [], {}
         self.ready_story = "ready"
@@ -43,7 +42,7 @@ class Host:
             assert args == {"factory": FACTORY, "order": self.order}
             r = self.route
             check = {"route": r, "needs_person": bool(self.legacy or r and r["owner"] == "person"),
-                     "check_cannot_run": self.policy, "latest": {"id": r["check"] if r else 90, "attempt": 2}, "history": self.history}
+                     "latest": {"id": r["check"] if r else 90, "attempt": 2}, "history": self.history}
             return {"order": self.order, "work_order": {"status": "open"},
                     "milestones": [{"milestone": 1, "check": check, "fixes": self.fixes}]}
         if name == "needs_you":
@@ -55,7 +54,6 @@ class Host:
             if self.change_after_read:
                 self.change_after_read = False
                 self.route = {**self.route, "owner": "none", "action": "hold"}
-                self.policy = "hold"
             return items
         if name == "proof_result":
             assert args["factory"] == FACTORY
@@ -63,7 +61,7 @@ class Host:
         assert name == "decide_milestone_check"
         r = self.route
         assert args == {"decision": "retry", "authority": "manager", "factory": FACTORY, "order": self.order,
-                        "check": r["check"], "expected_policy": self.policy}
+                        "check": r["check"]}
         assert json.loads((self.folder/"status.json").read_text())["milestone_orders"][self.order]["retries"]
         self.effects.append(args)
         if self.owner:
@@ -139,14 +137,11 @@ def exercise():
                 host.legacy = [{**row, "on_you": False}, {**row, "check_id": 88}]
                 manager.tick()
                 assert not ledger["questions"]
-                host.legacy = [{**row, "delivery":"board_only"}]
-                manager.tick()
-                assert not ledger["questions"]
                 manager = restart()
                 manager.tick()
                 ledger = manager.state["milestone_orders"][order]
                 assert not ledger["questions"] and not manager.state["interaction_required"]
-                host.legacy = [{**row, "delivery":"chat"}]
+                host.legacy = [row]
                 manager.tick()
                 manager.tick()
                 assert len(ledger["seen"]) == 1 and not host.effects
@@ -187,7 +182,7 @@ if __name__ == "__main__":
     exercise()
 
 
-def manager_recovery():
+def member_recovery():
     from contextlib import contextmanager
     from copy import deepcopy
 
@@ -202,7 +197,7 @@ def manager_recovery():
             API["save"](folder/"control.json", config)
             API["save"](folder/"status.json", {"cursor":0, "notices":{"mine:"+order+":1":{"confirmation":"confirmed"}}})
             host = Host(order, deepcopy(route))
-            host.folder, host.policy = folder, "manager_recovery"
+            host.folder = folder
             restart = lambda: API["Manager"](folder, config, host)
             yield host, restart(), restart
 
@@ -243,10 +238,10 @@ def manager_recovery():
         host.change_after_read = True
         manager.tick()
         assert not host.effects
-        host.policy, host.route, host.attention = "manager_recovery", routes["F6"], routes["F6"]
+        host.route, host.attention = routes["F6"], routes["F6"]
         host.lost = True
         manager.tick()
-        assert len(host.effects) == 1 and host.effects[0]["expected_policy"] == "manager_recovery"
+        assert len(host.effects) == 1 and "expected_policy" not in host.effects[0]
         manager = restart()
         manager.tick()
         assert len(host.effects) == 1
@@ -267,12 +262,12 @@ def manager_recovery():
         assert list(ledger["prerequisites"].values()) == ["Connect a local executor."] and len(host.turns) == 1
         assert not ledger["questions"]
 
-    for policy in ("future_policy","ask","hold","pass_on_story_tests"):
-        with owned(routes["R1"]) as (host, manager, _):
-            host.policy = policy
-            manager.tick()
-            ledger = manager.state["milestone_orders"][host.order]
-            assert not ledger["recovery"] and not host.effects and not ledger["questions"]
+    # A recovery route whose attention row carries no recovery target is not followed.
+    with owned(routes["R1"]) as (host, manager, _):
+        host.attention = {k: v for k, v in host.route.items() if k != "recovery"}
+        manager.tick()
+        ledger = manager.state["milestone_orders"][host.order]
+        assert not ledger["recovery"] and not host.effects and not ledger["questions"]
 
 
 def held_observation():
@@ -309,7 +304,7 @@ def held_observation():
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
         host = Observer(order, route)
-        host.folder, host.policy = folder, "manager_recovery"
+        host.folder = folder
         config = dict(running=True, cwd=scratch, factory=FACTORY, workflow=WORKFLOW,
                       manage_ready=True, stories=[])
         API["save"](folder/"control.json", config)
@@ -332,7 +327,6 @@ def held_observation():
         manager.state.update(local_tokens_used=100, active=deepcopy(active))
         manager.record("Fixture restart with a pending acknowledgement and an exhausted allowance.")
         host.route = host.attention = {**routes["F5"], "order": order}
-        host.policy = "ask"
         host.pending_work = True
         host.receipts[target["member_story"], target["proof"]] = {
             "proof": target["proof"], "finished": True, "commands": [{"run": target["proof"], "name": "test",

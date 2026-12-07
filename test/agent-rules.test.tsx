@@ -66,9 +66,9 @@ test('rules read the way CodeBook writes them', () => {
   expect(ruleMatches('write(file_path)', 'Write', { content: 'x' })).toBe(false)
   expect(ruleMatches('write(file_path)', 'Write', { file_path: '/a' })).toBe(true)
   // The first name of a field is found at any depth; values compare in lower case, dashes and spaces as `_`.
-  const story = { stories: [{ title: 't', criteria: [{ text: 'a', evidence: 'Sign-off' }, { text: 'b', evidence: 'test', spec: 'x' }] }] }
+  const story = { stories: [{ title: 't', criteria: [{ text: 'a', evidence: 'Command' }, { text: 'b', evidence: 'test', spec: 'x' }] }] }
   expect(ruleMatches('*(criteria.evidence=browser|command|http|test)', 'some_tool', story)).toBe(true)
-  expect(ruleMatches('*(criteria.evidence=sign_off)', 'some_tool', story)).toBe(true)
+  expect(ruleMatches('*(criteria.evidence=command)', 'some_tool', story)).toBe(true)
   expect(ruleMatches('*(criteria.evidence=browser)', 'some_tool', story)).toBe(false)
   expect(ruleMatches('not a rule (', 'Edit', {})).toBe(false)
 
