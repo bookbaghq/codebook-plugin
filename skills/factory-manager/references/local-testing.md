@@ -40,7 +40,7 @@ finish it that way. Write on the card what was not checked. A story waits for a 
 finish it. Then say in one sentence what only the person can give.
 
 - What was not checked goes in the test report and in your summary, in one line starting "Not checked:" ("Not
-  checked: a real Stripe charge. A local stub answered as Stripe's test mode does."). A pass with a note is appropriate only when the agreed criteria and required proof are satisfied. A stand-in does not waive a real-service requirement, browser requirement or human sign-off.
+  checked: a real Stripe charge. A local stub answered as Stripe's test mode does."). A pass with a note is appropriate only when the agreed criteria and required proof are satisfied. A stand-in does not waive a real-service requirement, browser requirement or a person's station.
 - **A real outside account that no stand-in can replace** (the criterion itself is about the real service: an app
   store's review, a real carrier's text message): first finish and record everything the stand-in covers. Then ask
   once, with `request_person`, and offer to skip that one check: "Checking the push certificate needs a real Apple

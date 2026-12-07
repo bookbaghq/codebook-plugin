@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { loadHook, systemSandbox } from './native-hooks.mjs'
@@ -116,7 +116,13 @@ try {
           await writeFile(destination, JSON.stringify(supplied))
         }
         const res = await sandbox.run(argv, opt?.cwd || repo)
-        if (argv.includes('-I') && argv.includes('stage')) stagedAttempts++
+        if (argv.includes('-I') && argv.includes('stage')) {
+          stagedAttempts++
+          if (res.exitCode === 0 && JSON.parse(res.stdout).ready) {
+            const staged = JSON.parse(await readFile(join(argv.at(-2), 'provenance.json'), 'utf8'))
+            assert.ok(isAbsolute(staged.runtime.exec), 'Node header lookup needs the absolute executable inside the sandbox')
+          }
+        }
         if (res.exitCode && argv.includes('-I')) console.error('Native preparer:', res.stderr.slice(-900))
         return res
       }
@@ -147,7 +153,7 @@ try {
               {
                 run: 124,
                 name: 'fixture',
-                line: 'node test/unit.mjs',
+                line: 'node --test test/unit.mjs',
                 timeout_seconds: 30,
                 baseline: false,
                 delegated_focused: true

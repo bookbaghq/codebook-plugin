@@ -10,6 +10,23 @@ permissions:
   contents: read
 
 jobs:
+  codex-manager:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the local Codex manager and question watcher
+        run: |
+          python3 test/test_codex_manager.py
+          python3 test/test_local_evalbook.py
+          node --test test/evalbook-program.test.mjs
+
   plugin:
     runs-on: windows-latest
     timeout-minutes: 12

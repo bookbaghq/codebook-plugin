@@ -11,11 +11,12 @@ import type { CodebookActive, CodebookCheckout, CodebookClaim, CodebookLink, Cod
 import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, ownsMilestoneRead, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
+import { rulesOf, ruleVerdict, ruleReason, type AgentRules } from './rules'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
-import type { Lease, Merge, Reading, Target } from './guard'
-import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, shellState } from './resolve'
+import type { Comment, Lease, Merge, Reading, Target } from './guard'
+import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
-import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, outsideCommand, promptNote, sweepCheckouts } from './checkout'
+import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
 import { checkoutLines, checkoutsOf, mergeCheckouts } from './local'
 import {
@@ -41,6 +42,9 @@ import { orderReport, type WorkOrderReport } from './work-order-report'
 import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
 import { hintOf, runProof, waitingProofs } from './proof'
+import { refusalText, staleToolNote } from './stale'
+import { evalbookHandoff } from './evalbook'
+import type { ProofStopControl } from './proof'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
@@ -67,7 +71,9 @@ const QUIET_POLL_MS = 30000
 let lastPoll = 0
 let isPolling = false
 
-async function tick($: EngineInterface, proofHosts: unknown): Promise<void> {
+type ProofOptions = Pick<Parameters<typeof runProof>[1], 'hosts' | 'localContainer'>
+
+async function tick($: EngineInterface, proofOptions: ProofOptions): Promise<void> {
   await flushAsk($)
   if (isPolling) return
   const a = await read($, active)
@@ -87,7 +93,7 @@ async function tick($: EngineInterface, proofHosts: unknown): Promise<void> {
     const monitored = new Set(others.map(one => one.story))
     if (a) monitored.add(a.story)
     const observation = await pollContinuation($, monitored, async (target, authorized) =>
-      runProof($, {proof: target.proof, expected:target, authorized, known: await read($, checkouts), hosts: proofHosts}))
+      runProof($, {proof: target.proof, expected:target, authorized, known: await read($, checkouts), ...proofOptions}))
     if (observation) await setLink($, observation)
   } finally {
     isPolling = false
@@ -113,9 +119,44 @@ const HELP = [
   '/factory follow <story> [<factory>] — follow a story on the board or in the backlog (#57 needs the factory)',
   '/factory here | cloud — where agent stations of the next story run',
   '/factory stop — stop following the story',
-  '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no story first, no question before a push), or through it again',
+  '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no "Use the factory for this?", no question before a push), or through it again (counts as Yes for the job at hand)',
   '/factory prove [<proof>] — run a waiting proof run here: the repository\'s checks, run and reported by the plugin itself',
+  '/factory prove start|stop|status <proof> — run in the background, finish the current check and stop the group, or read the result',
 ].join('\n')
+
+type OperatorProof = {
+  id: number
+  stop: ProofStopControl
+  result?: string
+}
+const operatorProofSessions = new Map<string, OperatorProof>()
+
+async function operatorProofCommand($: EngineInterface, action: string, id: number, proofOptions: ProofOptions): Promise<{ text: string }> {
+  const session = await $.session.id()
+  if (!session) return { text: 'Background proof controls require an active Claude Code session.' }
+  const running = operatorProofSessions.get(session)
+  if (action !== 'start') {
+    if (running?.id !== id) return { text: `This session has no background proof group #${id}.` }
+    if (running.result !== undefined) return { text: running.result }
+    if (running.stop.requested) return { text: `Proof group #${id} is waiting for the current command and cleanup to finish.` }
+    if (action === 'status') return { text: `Proof group #${id} is running.` }
+    if (!running.stop.available) return { text: `Proof group #${id} has no active stop grant. It can continue with ordinary reporting and expiry.` }
+    running.stop.requested = true
+    return { text: `Stopping proof group #${id} after the current command and cleanup finish.` }
+  }
+  if (running && running.result === undefined) return { text: `Proof group #${running.id} is already running in this session.` }
+  const entry: OperatorProof = { id, stop: { available: false, requested: false } }
+  operatorProofSessions.set(session, entry)
+  const run = async () => {
+    const done = await runProof($, { proof: id, known: await read($, checkouts), ...proofOptions, operatorStop: entry.stop })
+    entry.result = done.text
+    await $.ui.status(done.stopResult ?? `Read the result with /factory prove status ${id}.`)
+  }
+  void run().catch(() => {
+    entry.result ??= `The plugin lost the result for proof group #${id}. Check CodeBook for recorded checks. Unfinished checks can expire normally.`
+  })
+  return { text: `Starting proof group #${id}. Use /factory prove stop ${id} to stop after the current check or /factory prove status ${id} for the result.` }
+}
 
 async function statusText($: EngineInterface): Promise<{ text: string; context?: string[] }> {
   const known = await read($, checkouts)
@@ -298,6 +339,10 @@ const WAYS_OUT = 'Ways out: the holder finishes the run with complete_work, or i
 /** What to do instead of a command the guard cannot read (#145): one push, pull request or merge per command. */
 const ONE_AT_A_TIME = 'The guard cannot read `for` or `while` loops, `$(…)` or backtick substitutions, subshells, or wrappers such as timeout and xargs: run each `gh pr merge --repo <owner/name> <n>`, each push and each pull request as its own command.'
 
+/** How to post a review comment the guard can read (run 3240), said when a `gh api` call could not be read. */
+const GH_API = /\bgh\b[^\n;&|]*\bapi\b/
+const REVIEW_COMMENTS = 'Post a review comment as its own command, naming the repository in its endpoint: gh api repos/<owner/name>/pulls/<n>/comments -f body=… -f commit_id=… -f path=… -F line=…. A body with backticks or $(…) goes in a JSON file, sent with --input <file.json>.'
+
 /** A worker's runs, with the branch and worktree each declared (#145): where its own pushes go through. */
 function declaredOf(claims: CodebookClaim[]): string {
   return claims
@@ -439,6 +484,37 @@ async function stationRule($: EngineInterface, lease: Extract<Lease, { kind: 'wo
 }
 
 /**
+ * Why a review comment posted through `gh api` is refused, or null when it may be posted (run 3240): it is judged by the
+ * repository its endpoint names, as `gh pr create --repo` is. A worker posts on its runs' repositories only, and there a
+ * review may not approve (an approval counts toward merging, which is the factory's at Done); a loop holding no run
+ * posts anywhere but on a held run's repository.
+ */
+async function commentRefusal($: EngineInterface, lease: Exclude<Lease, { kind: 'free' }>, held: CodebookClaim[], comment: Comment, now: number): Promise<string | null> {
+  const runs = lease.runs.join(', ')
+  const what = comment.review ? 'a pull request review' : 'a review comment'
+  if (!mayReach(lease, comment.repo)) {
+    if (lease.kind === 'bystander') {
+      const blocking = held.filter(one => ownedOf(one).includes(comment.repo))
+      return `CodeBook: gh api ${comment.endpoint} posts ${what} on ${comment.repo}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session. This loop holds no run of its own; only that run's worker posts there while it is held. Held: ${holdersOf(blocking, now)}.`
+    }
+    const may = lease.allowed.length > 0 ? lease.allowed.join(', ') : 'no repository (its brief names none)'
+    return `CodeBook: gh api ${comment.endpoint} posts ${what} on ${comment.repo}. While CodeBook run ${runs} is worked here, review comments go only on the pull requests of ${may}.`
+  }
+  if (lease.kind !== 'worker' || comment.review === null) return null
+  // The event its fields give (null: none), and its --input file's ('' when the file gives none, null when unreadable).
+  const said: Array<string | null> = []
+  if (comment.review.event !== null) said.push(comment.review.event)
+  if (comment.review.input !== null) said.push(await reviewEventOf($, comment.cwd, comment.review.input))
+  if (said.some(event => event !== null && event.toUpperCase() === 'APPROVE')) {
+    return `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: this review approves a pull request of ${comment.repo}, and an approval counts toward merging, which the factory does at Done. Post it with event COMMENT or REQUEST_CHANGES.`
+  }
+  if (said.some(event => event === null || !/^(?:COMMENT|REQUEST_CHANGES)?$/i.test(event))) {
+    return `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: it cannot tell whether this review approves a pull request of ${comment.repo}. Give its event plainly, as -f event=COMMENT or in a JSON file named with --input <file>.`
+  }
+  return null
+}
+
+/**
  * The guard's judgement of one command while runs are held, or null when it may run. A station's own rules (drafts
  * only, no merge) apply to a held run's own repositories only (#327): a merge in a repository no held run works on
  * is not refused for a station reason.
@@ -449,7 +525,7 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
   const reading = readCommand(command)
   const runs = lease.runs.join(', ')
   if (reading === null) {
-    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>. ${ONE_AT_A_TIME}` }
+    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>.${GH_API.test(command) ? ` ${REVIEW_COMMENTS}` : ''} ${ONE_AT_A_TIME}` }
   }
   const say = (why: string) => ({ deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${why}` })
   // The person's own shell aliases and functions (`gp` for `git push fork`), probed once every ten minutes.
@@ -508,16 +584,40 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
       return { deny: `CodeBook: ${what} reaches ${where}. While CodeBook run ${runs} is worked here, the factory allows ${may}. ${declaredOf(own)}` }
     }
   }
+  for (const comment of reading.comments) {
+    const refused = await commentRefusal($, lease, held, comment, now)
+    if (refused !== null) return { deny: refused }
+  }
   return null
 }
 
 export const register: Register = (on, options) => {
-  // The person's own list of hosts a proof run may reach beyond this computer (the `proof_hosts` option; egress.ts).
-  const proofHosts = options?.proof_hosts ?? null
+  const engine = String(options?.proof_container_engine ?? '')
+  const image = String(options?.proof_container_image ?? '')
+  const machine = String(options?.proof_container_machine ?? '')
+  const proofOptions: ProofOptions = {
+    hosts: options?.proof_hosts ?? null,
+    localContainer: engine || image || machine ? { engine, image, machine } : undefined,
+  }
+  const localEvalbook = { origin: options?.evalbook_url, active: new Set<string>(), attempted: new Set<string>() }
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
+  //
+  // Any other tool: a station agent's allow / ask / deny rules (hooks/rules.ts), on the tools of the agent loop holding its
+  // claim. A deny is refused and an ask goes to the person, whatever else would allow it. CodeBook's own tools are left
+  // to CodeBook, which enforces the same rules on them. An allow is not an approval: the call goes on to the person's
+  // own settings.
   on('tool.check', async ($, e, next) => {
+    if (!String(e.tool).startsWith(OWN_TOOLS)) {
+      const { held } = await heldNow($)
+      const loop = (e as { agentId?: string }).agentId || undefined
+      const sets = held.filter(one => (one.agentId || undefined) === loop && one.rules).map(one => one.rules as AgentRules)
+      const verdict = sets.length ? ruleVerdict(sets, String(e.tool), e.input) : undefined
+      if (verdict?.decision === 'deny') return { decision: 'deny', reason: ruleReason(verdict) }
+      if (verdict?.decision === 'ask') return { decision: 'ask', reason: ruleReason(verdict) }
+      return next(e)
+    }
     if (next.origin.plugin === $.plugin.name && e.tool === OWN_TOOLS + 'connect_factory_harness' && await ownsHarnessRegistration($, e.input)) {
       return {decision: 'allow', reason: 'The signed-in subscription is available for the workflow you chose to manage.'}
     }
@@ -544,12 +644,16 @@ export const register: Register = (on, options) => {
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
-    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
+    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown; proof?: unknown; executor?: unknown; where?: unknown } | null
     const guidance = proposalGuidance(name, data)
     if (ran.isError) {
-      if (name !== 'confirm_stories' || !guidance) return ran
+      // A refusal for an argument sent as a string: the session's tool list is older than the server's (SD-392).
+      let stale: string | null = null
+      try { stale = next.origin.plugin === $.plugin.name ? null : staleToolNote(name, e, refusalText(ran)) } catch { /* the refusal stands as it is */ }
+      const notes = stale ? [stale] : []
+      if (name !== 'confirm_stories' || !guidance) return notes.length ? { ...ran, context: [...(ran.context ?? []), ...notes] } : ran
       await adopt($, name, { next: guidance }, generation)
-      return { ...ran, context: [...(ran.context ?? []), guidance] }
+      return { ...ran, context: [...(ran.context ?? []), guidance, ...notes] }
     }
     // Where each repository's code is on this computer, for /factory status.
     const local = checkoutsOf(name, data)
@@ -562,7 +666,8 @@ export const register: Register = (on, options) => {
     // loop that declares (#142: a claim recorded for the wrong loop, or with none, is adopted by the agent doing the
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
-      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($) }
+      const rules = rulesOf((data as { rules?: unknown }).rules)
+      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
     }
     // A renewed lease (#143): a heartbeat_work, run_note or run_artifact answer that carries a later expires_at keeps
@@ -587,10 +692,16 @@ export const register: Register = (on, options) => {
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
-    // A proof the model asked for is run here and now, by the plugin: the commands, the sandbox and the report are
-    // proof.ts's, and the model reads only what CodeBook recorded. A failure to run it never fails the model's call.
-    if (name === 'request_proof') {
-      const asked = (data as { proof?: unknown } | null)?.proof
+    if (['request_proof', 'proof_result'].includes(name) && data?.executor === 'evalbook') {
+      try {
+        const notice = await evalbookHandoff($, data, await read($, checkouts), localEvalbook)
+        if (notice) return { ...ran, context: [...(ran.context ?? []), notice] }
+      } catch { /* The caller still receives the complete local_actions receipt. */ }
+      return ran
+    }
+    // EvalBook owns its receipts even for placement "here". Older CodeBook receipts identify the executor by "where".
+    if (name === 'request_proof' && (data?.executor ?? data?.where ?? 'here') === 'here') {
+      const asked = data?.proof
       if (typeof asked === 'number') {
         let told: string
         try {
@@ -598,15 +709,29 @@ export const register: Register = (on, options) => {
           // where the proof runs, never the person's own checkout on another branch (P1).
           const repository = (data as { repository?: unknown } | null)?.repository
           const hint = hintOf(await readClaims($), (e as { run?: unknown }).run, e.agentId, typeof repository === 'string' ? repository : null)
-          told = (await runProof($, { proof: asked, known: await read($, checkouts), hosts: proofHosts, hint })).text
+          told = (await runProof($, { proof: asked, known: await read($, checkouts), ...proofOptions, hint })).text
         } catch (error) {
-          told = `The CodeBook plugin could not run proof ${asked} here: ${error instanceof Error ? error.message : String(error)}. It is still waiting; /factory prove tries again.`
+          const detail = error instanceof Error ? error.message : String(error)
+          told = proofOptions.localContainer
+            ? `Receipt unconfirmed for proof ${asked}. Check its status in CodeBook before retrying. ${detail}`
+            : `The CodeBook plugin could not run proof ${asked} here: ${detail}. It is still waiting; /factory prove tries again.`
         }
         return { ...ran, context: [...(ran.context ?? []), told] }
       }
     }
     return guidance ? { ...ran, context: [...(ran.context ?? []), guidance] } : ran
   }).catch(($, e, next) => (next.called ? next(e) : String(e.tool) === OWN_CLAIM ? { deny: CLAIM_REFUSED } : next(e)))
+
+  // "Use the factory for this?" (checkout.ts): in a factory's checkout, the person's Yes or No to that exact question is
+  // kept for this session and repository, the latest replacing the earlier, and the model reads the note for it with the
+  // answer. Any other question or answer, a dismissed one, or another folder records nothing. Nothing is sent to CodeBook.
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError) return ran
+    let note: string | null = null
+    try { note = await hearAnswer($, e, ran.result) } catch { note = null }
+    return note === null ? ran : { ...ran, context: [...(ran.context ?? []), note] }
+  }).catch(($, e, next) => next(e))
 
   // The repository guard (G5 decision 6), per run (P2): a run's lease is the agent loop's that claimed it. That loop
   // (the station's worker) pushes and opens pull requests only in the repositories its brief lists; any other loop of
@@ -718,7 +843,7 @@ export const register: Register = (on, options) => {
     $.clock.every(1000, () => {
       // A persisted result can be reported while a pane refresh or a runner recheck is still in flight.
       void flushContinuation($, 'completion')
-      void tick($, proofHosts)
+      void tick($, proofOptions)
     })
     return next(e)
   })
@@ -745,6 +870,12 @@ export const register: Register = (on, options) => {
     if (lower === 'help') return { text: HELP }
 
     if (lower === 'prove') {
+      const action = rest[0]?.toLowerCase()
+      if (action === 'start' || action === 'stop' || action === 'status') {
+        const id = Number(rest[1]?.replace(/^#/, ''))
+        if (rest.length !== 2 || !Number.isSafeInteger(id) || id < 1) return { text: `Use /factory prove ${action} <proof number>.` }
+        return operatorProofCommand($, action, id, proofOptions)
+      }
       const wanted = rest[0] ? Number(rest[0].replace(/^#/, '')) : null
       if (wanted !== null && !Number.isSafeInteger(wanted)) return { text: 'Usage: /factory prove [<proof number>]' }
       if (wanted === null) {
@@ -752,7 +883,7 @@ export const register: Register = (on, options) => {
         if (!peeked.ok) return { text: peeked.message }
         if (peeked.waiting.length === 0) return { text: 'No proof run is waiting for this computer. One is asked for by an agent (request_proof) or with "Try it" under Factory settings → Proof runs.' }
       }
-      const done = await runProof($, { proof: wanted, known: await read($, checkouts), hosts: proofHosts })
+      const done = await runProof($, { proof: wanted, known: await read($, checkouts), ...proofOptions })
       return { text: done.text }
     }
 

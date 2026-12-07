@@ -284,7 +284,7 @@ function milestoneTransport(on: Parameters<Parameters<typeof test>[1]>[1], ids: 
       factory_paused: false, questions: [], money: null, milestones: [{milestone: 1, label: c.scenario, state: states[c.id as keyof typeof states],
         fixes: (r?.recovery?.kind === 'repair' ? [{item_id:r.recovery.item, check_id:r.check, card:{public_id:r.recovery.story}}]
           : c.id === 'F1' ? [{check_id:26, card:{public_id:'fix-one'}}] : []) as {item_id?:number;check_id:number;state?:string;card:{public_id:string}}[],
-        check: {route: r, needs_person: r?.owner === 'person', check_cannot_run: c.id.startsWith('R') ? 'manager_recovery' : 'ask', history: [] as Record<string, unknown>[],
+        check: {route: r, needs_person: r?.owner === 'person', history: [] as Record<string, unknown>[],
           latest: {id: r?.check ?? 70, attempt: 2}}}]}]
   }))
   const owned = Object.fromEntries([...views].map(([id, v]) => [id, {factory, reference: v.work_order.reference, passes: []}]))
@@ -394,7 +394,7 @@ test('Claude wakes follow the exact milestone route', async ($, on) => {
   expect(f.prompts.find(t => t.includes('existing repair work'))).toContain('fix-one (run 71)')
   expect(questions.length).toBe(1)
   expect(questions[0]).toContain('fixtureFactory / WO-36 (wo36), check #43')
-  expect(f.writes).toEqual([{factory: 'fixtureFactory', order: 'wo37', check: 44, authority: 'manager', decision: 'retry', expected_policy: 'ask'}])
+  expect(f.writes).toEqual([{factory: 'fixtureFactory', order: 'wo37', check: 44, authority: 'manager', decision: 'retry'}])
   expect(Object.values(f.ledger('wo37')!.retries)[0]?.state).toBe('confirmed')
   for (const [id, expected] of [['wo32','Repairs in progress'], ['wo33','Waiting for proof'], ['wo34','Held'], ['wo35','Factory rule applied'], ['wo36','Owner review'], ['wo37','Manager retry available'], ['wo38','Check settled']]) {
     const report = await $.command.run(typed('report fixtureFactory ' + id))
@@ -439,7 +439,6 @@ test('repeated milestone wakes cannot replay a decision', async ($, on) => {
     if (changed || retry.route?.action !== 'retry') return
     changed = true
     retry.route = {...original, check: 88, action:'hold', owner:'none'}
-    retry.check_cannot_run = 'hold'
   }
   retry.route = {...original, check:88}
   for (let i = 0; i < 4; i++) await f.clock.advance(35000)
@@ -458,10 +457,7 @@ test('legacy milestone attention must address the current operator and attempt',
   f.legacy = [{...item, on_you:true, check_id:61}]
   await f.clock.advance(35000)
   expect(f.prompts).toEqual([])
-  f.legacy = [{...item, on_you:true, delivery:'board_only'}]
-  await f.clock.advance(65000)
-  expect(f.prompts).toEqual([])
-  f.legacy = [{...item, on_you:true, delivery:'chat'}]
+  f.legacy = [{...item, on_you:true}]
   await f.clock.advance(35000)
   await f.clock.advance(35000)
   expect(f.prompts.length).toBe(1)
@@ -504,7 +500,6 @@ test('Claude and Codex follow the same authorized manager recovery target', asyn
 test('both local managers retry only the authorized current attempt', async ($, on) => {
   const f = milestoneTransport(on, ['F6'])
   const check = f.views.get('wo37')!.milestones[0]!.check
-  check.check_cannot_run = 'manager_recovery'
   const retry = check.route!
   f.afterAttention = () => {
     check.route = {...retry,owner:'none',action:'hold',reason:'Connect the registered executor.'}
@@ -518,7 +513,7 @@ test('both local managers retry only the authorized current attempt', async ($, 
   check.route = retry
   await f.clock.advance(35000)
   await f.clock.advance(35000)
-  expect(f.writes).toEqual([{factory:'fixtureFactory',order:'wo37',check:44,authority:'manager',decision:'retry',expected_policy:'manager_recovery'}])
+  expect(f.writes).toEqual([{factory:'fixtureFactory',order:'wo37',check:44,authority:'manager',decision:'retry'}])
 })
 
 test('manager recovery reconciles duplicate wakes and uncertain responses', async ($, on) => {
@@ -542,18 +537,14 @@ test('manager recovery reconciles duplicate wakes and uncertain responses', asyn
   expect(f.writes).toEqual([])
 })
 
-test('legacy and unknown milestone routes stay safe in both clients', async ($, on) => {
+test('a recovery route that differs from its attention stays safe in both clients', async ($, on) => {
   const f = milestoneTransport(on, ['R1'])
   const check = f.views.get('wo46')!.milestones[0]!.check
   const route = check.route!
-  check.check_cannot_run = 'unrecognized_policy'
+  f.attentionRoute = r => ({...r,recovery:undefined})
   await $.session.start({cwd:'/',surface:'desktop',isInteractive:true})
   await f.clock.advance(35000)
-  for (const policy of ['ask','hold','pass_on_story_tests']) {
-    check.check_cannot_run = policy
-    await f.clock.advance(35000)
-  }
-  check.check_cannot_run = 'manager_recovery'
+  f.attentionRoute = r => r
   check.route = {...route,recovery:undefined}
   await f.clock.advance(35000)
   check.route = route

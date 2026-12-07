@@ -22,18 +22,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paired_git
 import native_usage
 import milestone_routes
+import local_evalbook
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,70}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 STORY = re.compile(r"(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_-]{1,70})")
+DECISION_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 INTERVAL = 30
 RECONCILE = 180
 MAX_ATTEMPTS = 3
 CLAIM_TOOL = "factory_station_claim"
 
 
-class Hold(Exception):
+class Hold(local_evalbook.ConnectorFailure):
     pass
+
+
+class OwnerQuestion(Hold, local_evalbook.OwnerApproval):
+    """A guarded call is the owner's to approve: CodeBook wrote the question; the supervisor never repeats the call."""
 
 
 class ProposalPaused(Hold):
@@ -197,6 +203,10 @@ class Host:
                 route = error.get("goes_alone")
                 if isinstance(route, dict) and route.get("next_action") == "wait_for_resume":
                     raise ProposalPaused("CodeBook paused this proposal. Waiting for resume and current readiness.")
+            if isinstance(error, dict) and error.get("code") == "OWNER_APPROVAL_REQUIRED":
+                asked = error.get("ask_person") if isinstance(error.get("ask_person"), dict) else {}
+                raise OwnerQuestion(f"{name} waits for the owner's answer in chat.", error.get("question"),
+                                    asked.get("proposed_action"))
             raise Hold(f"CodeBook refused {name}; check OAuth access and the selected scope.")
         if not isinstance(data, dict):
             raise Hold(f"CodeBook returned an unsupported response for {name}.")
@@ -243,6 +253,112 @@ def scoped_story_status(host, scope, story, statuses):
             for field, expected in identities.items()
         ) else None
     return statuses[story]
+
+
+def personal_items(needs):
+    if not isinstance(needs, dict):
+        return None
+    rows = needs.get("items") if needs.get("view") == "person" else needs.get("for_person")
+    return rows if isinstance(rows, list) else None
+
+
+def owns_story(card, owned, manage_ready):
+    story = card.get("story") if isinstance(card, dict) else None
+    return isinstance(story, str) and STORY.fullmatch(story) and (
+        manage_ready or story in owned or card.get("reference") in owned)
+
+
+def affected_story(host, scope, item, first, same_workflow, owned, manage_ready, statuses):
+    for member in item.get("affected_stories") or [first]:
+        if not owns_story(member, owned, manage_ready):
+            continue
+        story = member["story"]
+        in_workflow = same_workflow if story == first.get("story") else scoped_story_status(host, scope, story, statuses)
+        if in_workflow:
+            return story
+    return None
+
+
+PROOF_PROJECT_SELECTORS = {
+    "select_evalbook_proof_project": "link_id",
+    "reconnect_evalbook_proof_project": "link_id",
+    "link_evalbook_proof_project": "project_id",
+    "create_evalbook_proof_project": "project_name",
+}
+
+
+def proof_project_question(packet, factory):
+    if not isinstance(packet, dict) or packet.get("factory") != factory:
+        return None
+    revision, question, options = (packet.get(field) for field in ("revision", "question", "choices"))
+    if (not isinstance(revision, str) or not revision.strip() or not isinstance(question, str) or not question.strip()
+            or not isinstance(options, list) or not options):
+        return None
+    seen = set()
+    for option in options:
+        if not isinstance(option, dict) or not isinstance(option.get("tool"), str):
+            return None
+        selector = PROOF_PROJECT_SELECTORS.get(option["tool"])
+        if selector is None:
+            return None
+        value, args = option.get(selector), option.get("arguments")
+        if selector == "link_id":
+            if type(value) is not int or value <= 0:
+                return None
+        elif not isinstance(value, str) or not value.strip():
+            return None
+        identity = (selector, value)
+        if (identity in seen or not isinstance(args, dict) or type(args.get(selector)) is not type(value)
+                or args != {"factory": factory, "revision": revision, selector: value}
+                or any(not isinstance(option.get(k), str) or not option[k].strip() for k in ("project", "effect"))):
+            return None
+        seen.add(identity)
+    return question
+
+
+def declined(item):
+    """An owner question already answered no (or deferred) is never surfaced or retried again."""
+    return (item.get("approved") is False or item.get("approve") is False
+            or item.get("status") in ("declined", "deferred", "answered", "resolved"))
+
+
+def owner_question(item, question, arguments, **fields):
+    """The one record for an owner question: what to ask, and the answer_question call that carries their words."""
+    record = {**fields, "question": question, "answer": {"tool": "answer_question", "arguments": arguments}}
+    action = item.get("proposed_action")
+    if isinstance(action, dict) and isinstance(action.get("tool"), str) and isinstance(action.get("args"), dict):
+        record["proposed_action"] = {"tool": action["tool"], "args": action["args"]}
+    return record
+
+
+def focused_question(host, scope, check, first, story_in_scope, owned, manage_ready, statuses):
+    if not isinstance(check, dict):
+        return None
+    if "members" not in check:
+        criterion, name = check.get("criterion"), check.get("name")
+        if (not story_in_scope or type(criterion) is not int or criterion <= 0 or check.get("evidence") != "command"
+                or not isinstance(name, str) or not name.strip()):
+            return None
+        story = first["story"]
+        return f"focused:{story}:{criterion}", {"story": story, "criterion": criterion,
+            "question": f"Which focused check should verify criterion #{criterion}, {name}?",
+            "review": {"tool": "proof_checks", "arguments": {"factory": scope["factory"], "story": story}}}
+    group, command, repo = check.get("id"), check.get("command"), check.get("repository")
+    if (not isinstance(group, str) or not re.fullmatch(r"focused-[a-f0-9]{64}", group)
+            or not isinstance(command, str) or not command.strip()
+            or not isinstance(repo, str) or not REPOSITORY.fullmatch(repo)
+            or not isinstance(check["members"], list)):
+        return None
+    for member in check["members"]:
+        if not isinstance(member, dict) or member.get("approved") or member.get("continuation"):
+            continue
+        card = member.get("story")
+        if owns_story(card, owned, manage_ready) and scoped_story_status(host, scope, card["story"], statuses):
+            story = card["story"]
+            return group, {"story": story, "group": group,
+                "question": f"Review the focused check for {repo} that runs {command}?",
+                "review": {"tool": "proof_checks", "arguments": {"factory": scope["factory"], "story": story, "repository": repo}}}
+    return None
 
 
 def development_route(config, brief, status, story):
@@ -403,8 +519,8 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         return [], "Observing only; assign a story or opt into manager-ready drawer work."
     snapshot = host.tool("factory_operations", factory=scope["factory"])["snapshot"]
     control = snapshot["control"]
-    if control["paused"] or control.get("autonomy") == "observe":
-        return [], "The factory is paused or its autonomy is set to Observe."
+    if control["paused"]:
+        return [], "The factory is paused."
     tiles = snapshot.get("tiles") or {}
     if tiles.get("max_concurrent_runs") is not None and tiles.get("working", 0) >= tiles["max_concurrent_runs"]:
         return [], "The factory concurrency limit has been reached."
@@ -509,15 +625,19 @@ def prompt(scope, item):
             "verified receipts and investigate only actual gaps, "
             "and finish using complete_work with your valid fence. Follow brief.factory_decisions and the live server response. "
             'When decided_by: "manager", follow the manager route and continue within your fence. '
-            'Use the true reserved reason (e.g. spending), or sign_off with the exact criterion ID. '
+            'Use the true reserved reason (e.g. spending). '
             'An asked: false can be a duplicate. For an ambiguous or lost result read story_status for this story '
             'and match its run/question to needs_you for this factory before retrying or surfacing it. '
             "Only a confirmed personal wait goes to that person. "
-            'Keep an exact wait with delivery: "board_only" on the factory board. Continue independent work. '
-            'For delivery: "chat" or an absent/unknown delivery, preserve the confirmed personal approval or question. '
+            "When the brief supports a draft_publication_blocked blocker and publishing a pushed branch is blocked, "
+            "return complete_work with outcome blocked and that blocker with the full pushed head_sha. "
+            'Preserve the confirmed personal approval or question, and continue independent work. '
+            "If a call answers OWNER_APPROVAL_REQUIRED, CodeBook has written the owner's question: report the story, "
+            "its question id and proposed_action for the interactive manager, who asks the owner with ask_person and passes "
+            "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
             "Respect the approved scope, proof and human gates. "
-            "For a delegated check, request proof through the registered runner once your work is committed and published: request_proof "
-            "with story, repository, commands, run, fence and executor \"runner\"; then read proof_result. A request or a pending "
+            "For a delegated check, use request_proof once your work is committed and published: "
+            "with story, repository, commands, run and fence. Use the saved EvalBook placement, or executor \"runner\" for a native runner. Then read proof_result. A request or a pending "
             "ID is not a completed proof, and you never report a verified result yourself. "
             "Project knowledge is CodeBook's: start from the frozen brief and make no knowledge call when it answers. "
             "For one missing fact, read one authorized reference by its handle with retrieve_run_knowledge in pages of "
@@ -525,6 +645,10 @@ def prompt(scope, item):
             "guidance with report_knowledge_gap when this session advertises it. When a knowledge tool is absent, name it, "
             "record the gap with run_note and continue. MadeBook supplies only configured policy and approvals, EvalBook "
             "measures, and private manager memory is not worker guidance. "
+            "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
+            "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
+            "After complete_work, read story_status and report that run's evalbook_trace line (its station in stations); "
+            "never ask the person to look at EvalBook to confirm it. "
             "Do not run another station or manager, self-QA, merge or change settings.")
 
 
@@ -579,9 +703,24 @@ def operator_hold_ended(status, held):
     return bool(exact) and all(station_run_ended(run) for run in exact)
 
 
+def notify_manager_question(message="Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it."):
+    if sys.platform == "darwin":
+        command = ["osascript", "-e", 'display notification "' + message + '" with title "CodeBook"']
+    elif sys.platform.startswith("linux"):
+        command = ["notify-send", "CodeBook", message]
+    else:
+        return
+    try:
+        subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # A headless host still delivers the question through manager status.
+
+
 class Manager:
-    def __init__(self, folder, config, host):
+    def __init__(self, folder, config, host, notify_question=None):
         self.folder, self.config, self.host = folder, config, host
+        self.notify_question = notify_question
         self.state = read(folder / "status.json", {"cursor": 0, "notices": {}})
         self.state.setdefault("adopted", [])
         self.state.setdefault("lease_events", {})
@@ -593,6 +732,10 @@ class Manager:
                 parts = key.split(":")
                 if entry.get("confirmation") == "confirmed" and len(parts) == 3 and re.fullmatch(r"wo[1-9]\d*", parts[1]):
                     self.state["milestone_orders"].setdefault(parts[1], milestone_routes.journal())
+        self.state.setdefault("settings_questions", {})
+        self.next_settings_read = 0
+        self.next_proof_read = 0
+        self.proof_process = None
         self.holds = run_holds(self.state)
         # Preserve trial receipts and uncertain operations from older installations.
         # They apply to the original worker only. A gross total never gates own-plan dispatch.
@@ -603,7 +746,7 @@ class Manager:
                 for meter in turns.values():
                     if meter.get("pending") and meter.get("wake"):
                         self.holds.setdefault(meter["wake"].partition(":expiry:")[0], time.time_ns())
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+        self.refresh_interaction()
         self.next_hold_read = 0
         self.next_milestone_read = 0
         self.last_held_story = ""
@@ -611,6 +754,7 @@ class Manager:
         self.last_scan = 0
         self.immediate = False
         self.supports_harness = False
+        self.supports_approval_questions = False
         self.next_harness_heartbeat = 0
         self.selected_harness = False
         self.worker = None
@@ -618,6 +762,135 @@ class Manager:
         self.usage_thread = None
         self.usage_results = queue.Queue()
         self.capability_holds = self.state.setdefault("development_holds", {})
+
+    def refresh_interaction(self):
+        self.state["interaction_required"] = bool(self.holds or self.state["settings_questions"] or
+                                                  any(o["questions"] for o in self.state["milestone_orders"].values()))
+
+    def observe_local_proofs(self):
+        now = time.monotonic()
+        if now < self.next_proof_read or self.proof_process and self.proof_process.poll() is None:
+            return
+        self.next_proof_read = now + RECONCILE
+        watcher = self.folder / "proof-watcher"
+        if watcher.is_dir() and running(watcher):
+            return
+        scope = {k: self.config[k] for k in ("factory", "workflow")}
+        try:
+            if not local_evalbook.scope_queue(self.host, scope) and not any(
+                    not row.get("finished") for row in read(self.folder / "proofs.json", {}).values()):
+                return
+            self.proof_process = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), "proofs", "--factory", scope["factory"], "--workflow", scope["workflow"]],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/", start_new_session=True)
+        except (OSError, Hold, local_evalbook.Prerequisite):
+            return  # An older connector can still serve the other manager operations.
+
+    def observe_settings_questions(self, needs=None):
+        """Hand current, chat-delivered questions to the interactive manager without answering them."""
+        now = time.monotonic()
+        if needs is None and now < self.next_settings_read:
+            return
+        self.next_settings_read = now + RECONCILE
+        scope = {k: self.config[k] for k in ("factory", "workflow")}
+        if needs is None:
+            try:
+                needs = self.host.tool("needs_you", factory=scope["factory"])
+            except (Hold, OSError):
+                return
+        rows = personal_items(needs)
+        if rows is None:
+            return
+        questions = self.scoped_questions(self.host, scope, rows, set(self.config["stories"]) | set(self.state["adopted"]),
+                                          self.config["manage_ready"], self.state["milestone_orders"])
+        new_question = bool(questions.keys() - self.state["settings_questions"].keys())
+        self.state["settings_questions"] = questions
+        self.refresh_interaction()
+        if new_question and self.notify_question:
+            self.record("The Factory manager has an approval question for you.")
+            watcher = self.folder / "questions"
+            if not watcher.is_dir() or not running(watcher):
+                self.notify_question()
+
+    @staticmethod
+    def scoped_questions(host, scope, rows, owned, manage_ready, milestone_orders):
+        questions, statuses = {}, {}
+        for item in rows:
+            if (not isinstance(item, dict) or not isinstance(item.get("factory"), dict)
+                    or item["factory"].get("factory") != scope["factory"] or item.get("on_you") is not True
+                    or item.get("delivery") != "chat"):
+                continue
+            first = item.get("story") or {}
+            workflow = item.get("workflow")
+            same_workflow = isinstance(workflow, dict) and workflow.get("workflow") == scope["workflow"]
+            if not isinstance(first, dict):
+                continue
+            story = first.get("story")
+            story_in_scope = same_workflow and owns_story(first, owned, manage_ready)
+            answers = item.get("answer_with") or []
+            kind, run = item.get("kind"), item.get("run")
+            binding = item.get("answer_args")
+            if isinstance(binding, dict) and binding.get("kind") in ("run", "escalation"):
+                question_id, question = item.get("question_id"), item.get("question")
+                question_kind = binding["kind"]
+                if (story_in_scope and item.get("for") == "person" and isinstance(story, str) and story
+                        and type(question_id) is int and question_id > 0 and type(binding.get("question")) is int
+                        and binding == {"kind": question_kind, "story": story, "question": question_id}
+                        and (type(run) is int and run == question_id if question_kind == "run" else run is None)
+                        and isinstance(question, str) and question.strip() and not declined(item)):
+                    key = f"question:{story}:{question_kind}:{question_id}"
+                    questions[key] = owner_question(item, question, binding, story=story, question_id=question_id,
+                                                    answer_args=binding)
+                    if item.get("situation") == "manager_blocker":
+                        questions[key]["situation"] = "manager_blocker"
+                continue
+            if kind == "blocked" and "proof_project_choice" in item:
+                packet = item["proof_project_choice"]
+                question = proof_project_question(packet, scope["factory"])
+                if question and isinstance(answers, list) and "list_evalbook_proof_projects" in answers:
+                    story = affected_story(host, scope, item, first, same_workflow, owned, manage_ready, statuses)
+                    if story:
+                        key = f"proof-project:{scope['factory']}:{packet['revision']}"
+                        questions.setdefault(key, {"story": story, "question": question, "review": {
+                            "tool": "list_evalbook_proof_projects", "arguments": {"factory": scope["factory"]}}})
+                continue
+            if kind == "focused_check":
+                receipt = focused_question(host, scope, item.get("focused_check"), first, story_in_scope,
+                                           owned, manage_ready, statuses)
+                if receipt:
+                    questions[receipt[0]] = receipt[1]
+                continue
+            blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
+                item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
+            if kind in ("approval", "person") or blocked:
+                actions = ("start_card", "move_card") if blocked else ("approve_station", "send_back")
+                if story_in_scope and type(run) is int and run > 0 and any(action in answers for action in actions):
+                    question = (item.get("why") or "Which next action do you authorize?") if blocked else (
+                        f"How should {first.get('reference') or story} proceed at {item.get('station') or 'this station'}?")
+                    key = "blocked" if blocked else "station"
+                    questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, "question": question,
+                        "review": {"tool": "story_status", "arguments": {**scope, "story": story, "limit": 1}}}
+                continue
+            if kind != "question":
+                continue
+            # One path for every owner question (CodeBook's ask_person): the interactive manager asks it in chat and
+            # passes the owner's exact words to answer_question; a yes runs its proposed_action as the owner.
+            question_id, question = item.get("question_id"), item.get("question")
+            if (not isinstance(answers, list) or "answer_question" not in answers or type(question_id) is not int
+                    or question_id <= 0 or not isinstance(question, str) or not question.strip() or declined(item)):
+                continue
+            if first:
+                if story_in_scope and isinstance(story, str) and story and (
+                        item.get("for") == "person" or (item.get("for") is None and item.get("reserved"))):
+                    questions[f"question:{story}:{question_id}"] = owner_question(
+                        item, question, {"story": story, "kind": "escalation", "question": question_id},
+                        story=story, question_id=question_id)
+            elif workflow is None or same_workflow:
+                # A factory-wide question (a setting, the factory's own limit) is the owner's whoever's stories these are.
+                questions[f"question:{scope['factory']}:escalation:{question_id}"] = owner_question(
+                    item, question, {"factory": scope["factory"], "kind": "escalation", "question": question_id},
+                    question_id=question_id)
+        return questions
 
     def record(self, reason):
         self.state["reason"] = reason
@@ -891,7 +1164,7 @@ class Manager:
             for key, held in by_story[story]:
                 if operator_hold_ended(status, held):
                     del self.holds[key]
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+        self.refresh_interaction()
 
     def confirm(self, item, entry):
         """Caller holds the control fence; record intent before the single allowed MCP mutation."""
@@ -930,6 +1203,7 @@ class Manager:
         needs = self.host.tool("needs_you", factory=factory)
         if not all(isinstance(needs.get(k), list) for k in ("for_person", "for_manager")):
             raise Hold("Milestone attention is unavailable.")
+        self.observe_settings_questions(needs)
         return view, milestone_routes.decisions(view, needs, factory, order)
 
     def observe_milestone(self):
@@ -975,9 +1249,9 @@ class Manager:
             outcome = milestone_routes.proof_outcome(target, receipt)
             if outcome:
                 record["state"] = outcome
-        ledger["prerequisites"] = {key: route["reason"] for key, (route, _) in actions.items() if route["action"] == "hold"}
+        ledger["prerequisites"] = {key: route["reason"] for key, route in actions.items() if route["action"] == "hold"}
         ledger["questions"] = {key: question for key, question in ledger["questions"].items() if key in actions}
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in orders.values()))
+        self.refresh_interaction()
         if (view.get("work_order") or {}).get("status") in ("done", "cancelled") and not (ledger["retries"] or targets):
             del orders[order]
             return None
@@ -992,7 +1266,7 @@ class Manager:
         targets = ledger["recovery"]
         factory = self.config["factory"]
         try:
-            for key, (route, policy) in actions.items():
+            for key, route in actions.items():
                 question = f"{factory} / {order}, check #{route['check']}: {route['reason']} What would you like to do with this check?"
                 if key in ledger["seen"] and route["action"] == "review":
                     ledger["questions"][key] = question
@@ -1003,7 +1277,7 @@ class Manager:
                 with locked(self.folder / "control.lock"):
                     if read(self.folder / "control.json", {}) != self.config:
                         return candidates
-                    if self.milestone_snapshot(order)[1].get(key) != (route, policy):
+                    if self.milestone_snapshot(order)[1].get(key) != route:
                         continue
                     check = route["check"]
                     if route["action"] == "repair":
@@ -1018,7 +1292,7 @@ class Manager:
                             available, _ = eligible(self.host, self.config, self.state["adopted"], connect=self.connect_harness)
                             for candidate in available:
                                 if candidate["run"] and candidate["story"] == target["story"]:
-                                    candidate["milestone_recovery"] = {"order": order, "key": key, "route": route, "policy": policy}
+                                    candidate["milestone_recovery"] = {"order": order, "key": key, "route": route}
                                     candidates.append(candidate)
                                     targets[key] = dict(target=target, check=check, state="pending", current=True, run=candidate["run"])
                         continue
@@ -1029,13 +1303,19 @@ class Manager:
                     else:
                         record = ledger["retries"][key] = dict(requested=check, state="pending", reason=route["reason"])
                         self.record("Awaiting the server receipt for " + key + ".")
-                        reply = self.host.tool("decide_milestone_check", factory=factory, order=order, check=check,
-                                               authority="manager", decision="retry", **({"expected_policy": policy} if policy else {}))
+                        try:
+                            reply = self.host.tool("decide_milestone_check", factory=factory, order=order, check=check,
+                                                   authority="manager", decision="retry")
+                        except OwnerQuestion as asked:
+                            # The owner's yes runs this exact retry as them; a no ends it. The ledger keeps it from repeating.
+                            record.update(state="owner", question=asked.question)
+                            self.record("The owner's answer decides " + key + ".")
+                            continue
                         if milestone_routes.confirmed(reply, route):
                             record.update(state="confirmed", actor="manager", check=reply["check"]["id"])
         except (Hold, OSError):
             ledger["read_pending"] = True
-        self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+        self.refresh_interaction()
         return candidates
 
     def development_ready(self, item, base):
@@ -1225,6 +1505,12 @@ class Manager:
 
     def connect_harness(self, brief=None):
         if brief is not None:
+            settings = brief.get("settings") or {}
+            self.supports_approval_questions = bool(
+                "answer_question" in (brief.get("tools") or {}).get("people", []) or
+                settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
+            if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+                self.observe_settings_questions()
             contract = (brief.get("you") or {}).get("local_harness")
             if contract is not None:
                 if not isinstance(contract, dict) or contract.get("version") != 1 or contract.get("register") != "connect_factory_harness":
@@ -1262,6 +1548,8 @@ class Manager:
         if changed or now >= self.next_milestone_read:
             self.next_milestone_read = now + RECONCILE
             snapshot = self.observe_milestone()
+        if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+            self.observe_settings_questions()
         if error is not None:
             # Keep independent receipts; the supervisor persists them and reconnects.
             raise error
@@ -1318,7 +1606,7 @@ class Manager:
                     continue
                 del self.holds[held_run]
                 entry.update(attempts=0, next=0)
-                self.state["interaction_required"] = bool(self.holds or any(o["questions"] for o in self.state["milestone_orders"].values()))
+                self.refresh_interaction()
             if entry["attempts"] >= MAX_ATTEMPTS:
                 reason = "Wake retry limit reached for " + item["key"] + "; inspect the dedicated thread."
                 continue
@@ -1336,7 +1624,7 @@ class Manager:
                 if recovery:
                     view, actions = self.milestone_snapshot(recovery["order"])
                     route = recovery["route"]
-                    active = actions.get(recovery["key"]) == (route, recovery["policy"])
+                    active = actions.get(recovery["key"]) == route
                     if not active or not milestone_routes.fix_for(view, route["check"], route["recovery"]):
                         continue
                     eligible_now, _ = eligible(self.host, self.config, self.state["adopted"], only=item, connect=self.connect_harness)
@@ -1394,7 +1682,7 @@ def supervise(folder):
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-    manager = Manager(folder, read(folder / "control.json", {}), None)
+    manager = Manager(folder, read(folder / "control.json", {}), None, notify_question=notify_manager_question)
     failures = 0
     try:
         while not stop.is_set():
@@ -1409,6 +1697,7 @@ def supervise(folder):
                     manager.host.open(config["cwd"])
                     manager.worker = None
                     manager.last_scan = 0
+                manager.observe_local_proofs()
                 manager.tick()
                 manager.approvals()
                 failures = 0
@@ -1442,9 +1731,113 @@ def supervise(folder):
             manager.record("The local manager is stopped.")
 
 
+def start_observer(folder, action, config):
+    # The child inherits the ownership lock before the caller releases the control lock.
+    with (folder / "owner.lock").open("a+") as owner, (folder / "manager.log").open("a") as log:
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        save(folder / "control.json", config)
+        child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), action, str(folder), str(owner.fileno())],
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                 pass_fds=(owner.fileno(),))
+        return child.pid
+
+
+def question_config(folder):
+    config = read(folder / "control.json", {})
+    if (config.get("factory") != folder.parent.name or config.get("workflow") != folder.name
+            or not config.get("cwd") or not Path(config["cwd"]).is_dir()):
+        raise Hold("An existing manager with a valid checkout is required for this factory and workflow.")
+    return config
+
+
+def watch_questions(watcher):
+    folder = watcher.parent
+    scope = {"factory": folder.parent.name, "workflow": folder.name}
+    state = read(watcher / "status.json", {})
+    state.update(pid=os.getpid(), phase="connecting")
+    save(watcher / "status.json", state)
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    host = None
+    try:
+        while not stop.is_set() and read(watcher / "control.json", {}).get("running"):
+            try:
+                config = question_config(folder)
+                if host is None:
+                    host = Host(config["cwd"])
+                    host.open(config["cwd"])
+                needs = host.tool("needs_you", **scope, view="person")
+                rows = personal_items(needs)
+                if rows is None:
+                    raise Hold("CodeBook returned an unsupported personal questions list.")
+                station = read(folder / "status.json", {})
+                owned = set(config.get("stories", [])) | set(station.get("adopted", []))
+                questions = Manager.scoped_questions(host, scope, rows, owned, config.get("manage_ready", False),
+                                                     station.get("milestone_orders", {}))
+                new_questions = questions.keys() - state.get("settings_questions", {}).keys()
+                state.update(phase="watching", settings_questions=questions, last_read=int(time.time()))
+                state.pop("reason", None)
+                save(watcher / "status.json", state)
+                if new_questions:
+                    notify_manager_question()
+            except (OSError, Hold) as error:
+                if host:
+                    host.close()
+                    host = None
+                state.update(phase="waiting", reason=str(error) if isinstance(error, Hold) else "Codex is unavailable.")
+                save(watcher / "status.json", state)
+            for _ in range(RECONCILE):
+                if stop.wait(1) or not read(watcher / "control.json", {}).get("running"):
+                    break
+    finally:
+        if host:
+            host.close()
+        state["phase"] = "stopped"
+        save(watcher / "status.json", state)
+
+
+def collect_proofs(folder, scope, config, retry=False):
+    with (folder / "proofs.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"running": True}
+        path = folder / "proofs.json"
+        host = Host(config["cwd"])
+        try:
+            host.open(config["cwd"])
+            return local_evalbook.drain(host, scope, config, read(path, {}), lambda value: save(path, value),
+                scoped_story_status, retry, lambda: notify_manager_question(
+                    "A local EvalBook check needs attention. Continue your Codex manager chat for the details."))
+        finally:
+            host.close()
+
+
+def watch_proofs(watcher):
+    folder = watcher.parent
+    scope = {"factory": folder.parent.name, "workflow": folder.name}
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    while not stop.is_set() and read(watcher / "control.json", {}).get("running"):
+        try:
+            collect_proofs(folder, scope, question_config(folder))
+            status = {"phase": "watching"}
+        except (OSError, Hold, local_evalbook.Prerequisite) as error:
+            status = {"phase": "held", "reason": str(error) if isinstance(error, (Hold, local_evalbook.Prerequisite))
+                      else "Check the local Codex connection."}
+        save(watcher / "status.json", {**status, "pid": os.getpid()})
+        for _ in range(RECONCILE):
+            if stop.wait(1) or not read(watcher / "control.json", {}).get("running"):
+                break
+    save(watcher / "status.json", {"phase": "stopped"})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["start", "status", "stop", "follow", "retry", "route", "git-enroll", "git-status"])
+    parser.add_argument("action", choices=["start", "status", "stop", "follow", "retry", "route", "git-enroll", "git-status",
+                                          "questions-start", "questions-stop", "proofs", "proofs-start", "proofs-stop"])
     parser.add_argument("--factory", required=True, type=validated)
     parser.add_argument("--workflow", required=True, type=validated)
     parser.add_argument("--cwd", type=Path)
@@ -1454,7 +1847,10 @@ def main():
     parser.add_argument("--config-profile", type=validated)
     parser.add_argument("--manage-ready", action="store_true", help="also manage server-authorized local agent runs and ready drawer items in this workflow")
     parser.add_argument("--story", action="append", type=lambda x: validated(x, STORY), default=[])
+    parser.add_argument("--retry-held", action="store_true", help="retry a previously attempted local proof after fixing its hold")
     args = parser.parse_args()
+    if args.retry_held and args.action != "proofs":
+        parser.error("--retry-held is only valid on proofs")
     if args.action == "route":
         if not (args.repo and args.checkout and args.permissions):
             parser.error("route requires --repo, --checkout and --permissions")
@@ -1475,6 +1871,48 @@ def main():
     state_root = Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state")
     folder = state_root / "codebook/codex-manager" / args.factory / args.workflow
     folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    watcher = folder / "questions"
+    proof_watcher = folder / "proof-watcher"
+    if args.action == "proofs":
+        config = read(folder / "control.json", {"cwd": os.getcwd()})
+        try:
+            result = collect_proofs(folder, {"factory": args.factory, "workflow": args.workflow}, config, args.retry_held)
+        except (Hold, local_evalbook.Prerequisite) as error:
+            parser.error(str(error))
+        print(json.dumps(result, indent=2))
+        return
+    if args.action in ("proofs-start", "proofs-stop"):
+        proof_watcher.mkdir(mode=0o700, exist_ok=True)
+        with locked(proof_watcher / "control.lock"):
+            if args.action == "proofs-stop":
+                save(proof_watcher / "control.json", {"running": False})
+                print("Proof watcher stop recorded. Any current signed proof will finish.")
+            elif running(proof_watcher):
+                print("The proof watcher is already running for this workflow.")
+            else:
+                try:
+                    question_config(folder)
+                except Hold as error:
+                    parser.error(str(error))
+                pid = start_observer(proof_watcher, "_proofs", {"running": True})
+                print(f"Started local EvalBook proof watcher {pid}.")
+        return
+    if args.action in ("questions-start", "questions-stop"):
+        watcher.mkdir(mode=0o700, exist_ok=True)
+        with locked(watcher / "control.lock"):
+            if args.action == "questions-stop":
+                save(watcher / "control.json", {"running": False})
+                print("Question watcher stop recorded. Check status for process exit.")
+                return
+            try:
+                question_config(folder)
+            except Hold as error:
+                parser.error(str(error))
+            if running(watcher):
+                parser.error("a question watcher already owns this workflow")
+            pid = start_observer(watcher, "_questions", {"running": True})
+            print(f"Started CodeBook question watcher {pid}. State: {watcher}")
+        return
     if args.action == "status":
         state = read(folder/"status.json", {})
         config = read(folder/"control.json", {})
@@ -1482,6 +1920,11 @@ def main():
                           "stories": config.get("stories", []), "development_routes": config.get("development_routes", {}),
                           "git_pairings": config.get("git_pairings", {}),
                           "manage_ready": config.get("manage_ready", False),
+                          "local_proofs": read(folder / "proofs.json", {}),
+                          "proof_watcher": {**read(proof_watcher / "status.json", {}), "running": proof_watcher.is_dir() and running(proof_watcher)},
+                          "question_watcher": {**read(watcher / "status.json", {}), "running": watcher.is_dir() and running(watcher)},
+                          "questions_in_chat": {"tool": "needs_you", "arguments": {
+                              "factory": args.factory, "workflow": args.workflow, "view": "person"}},
                           "state_directory": str(folder)}, indent=2))
         return
     with locked(folder/"control.lock"):
@@ -1570,25 +2013,23 @@ def main():
             parser.error("use at most 64 explicitly owned stories per workflow")
         config = {**config, "factory": args.factory, "workflow": args.workflow, "cwd": cwd, "stories": stories, "retries": config.get("retries", {}), "development_routes": config.get("development_routes", {}), "manage_ready": args.manage_ready or config.get("manage_ready", False), "running": True}
         config.pop("local_token_budget", None)  # Upgrade the saved control without changing its scope.
-        owner = (folder/"owner.lock").open("a+")
-        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        save(folder/"control.json", config)
-        # The child inherits the held lock, so two starters cannot race before its initialization.
-        with (folder/"manager.log").open("a") as log:
-            child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_observe", str(folder), str(owner.fileno())],
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                                     pass_fds=(owner.fileno(),))
-        print(f"Started local CodeBook manager {child.pid}. State: {folder}")
+        pid = start_observer(folder, "_observe", config)
+        print(f"Started local CodeBook manager {pid}. State: {folder}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "_observe":
+    if len(sys.argv) == 4 and sys.argv[1] in ("_observe", "_questions", "_proofs"):
         # Holding this inherited descriptor for the process lifetime is the ownership fence.
         fd = int(sys.argv[3])
         folder = Path(sys.argv[2])
         if not os.path.samestat(os.fstat(fd), (folder/"owner.lock").stat()):
             sys.exit("Missing local ownership lock.")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        supervise(folder)
+        if sys.argv[1] == "_questions":
+            watch_questions(folder)
+        elif sys.argv[1] == "_proofs":
+            watch_proofs(folder)
+        else:
+            supervise(folder)
     else:
         main()

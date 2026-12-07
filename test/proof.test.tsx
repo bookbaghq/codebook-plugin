@@ -1,13 +1,18 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { programSha256 } from '../hooks/evalbook-program'
 import type { On } from 'claude-code'
-import { boxedArgv, bubblewrapArgs, cleanEnvironment, reachOf, seatbeltProfile, slugOf, summaryOf } from '../hooks/proof'
+import { boxedArgv, bubblewrapArgs, cleanEnvironment, containerResultForReport, MAX_SENT_OUTPUT, reachOf, seatbeltProfile, slugOf, summaryOf, unfinished } from '../hooks/proof'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const HEAD = 'a'.repeat(40)
 const BASE = 'b'.repeat(40)
 const DIR = '/Users/me/code/payments'
 const TOKEN = 'tok_' + 'x'.repeat(40)
+const EV_SITE = 'https://evalbook.bookbag.ai'
+const EV_RUNNER = '/opt/homebrew/lib/node_modules/evalbook-runner/evalbook-runner.mjs'
 const REPORT = 'https://app.codebook.work/kanban/api/proof/report'
+const localContainerOptions = { proof_container_engine: 'docker', proof_container_image: 'acme/proof@sha256:' + 'c'.repeat(64) }
+const podmanOptions = { proof_container_engine: 'podman', proof_container_image: 'sha256:' + 'd'.repeat(64), proof_container_machine: 'codebook-verification' }
 
 type World = {
   /** What each recipe line exits with and prints, by the folder it ran in ("head" or "baseline"). */
@@ -20,6 +25,10 @@ type World = {
   dirty?: boolean
   origin?: string
   waiting?: boolean
+  waitingCommands?: string[]
+  requestReceipt?: Record<string, unknown>
+  installedEvalbook?: string
+  cachedEvalbook?: string
   steps?: unknown[]
   system?: string
   lockfilesDiffer?: boolean
@@ -63,6 +72,11 @@ function world(on: On, w: World) {
     const argv = [...e.argv]
     processes.push(argv)
     const joined = argv.join(' ')
+    if (argv[0] === '/bin/test' && argv.at(-1)?.endsWith('/bin/node')) return out('', argv.at(-1) === '/opt/homebrew/bin/node' ? 0 : 1) as never
+    if (argv[0] === '/usr/bin/env' && argv.includes('-e') && argv.some(a => a.includes('child.unref()'))) return out('started') as never
+    if (argv[0] === '/usr/bin/env' && argv.includes('-e') && argv.some(a => a.includes('/api/v1/runner/program'))) return out(w.cachedEvalbook ?? '', w.cachedEvalbook ? 0 : 1) as never
+    if (argv[0] === '/usr/bin/env' && argv.includes('-e') && argv.includes(EV_RUNNER)) return out(w.installedEvalbook ?? '') as never
+    if (argv[0] === '/usr/bin/env' && argv.includes(EV_RUNNER)) return out(argv.at(-1) === '--help' ? '--proof PROOF --checkout PATH' : '') as never
     if (w.witness && argv[0] === '/usr/bin/python3') {
       if (argv.at(-1)==='probe') return out(w.witness.hostReady===false ? '' : 'ready') as never
       return out(w.witness.output ?? '') as never
@@ -111,7 +125,7 @@ function world(on: On, w: World) {
       if (rest.startsWith('diff --quiet')) return out('', w.lockfilesDiffer ? 1 : 0) as never
       return out('') as never
     }
-    if (argv[0] === 'git') {
+    if (argv[0] === 'git' || argv[0] === '/usr/bin/git') {
       if (joined.includes('rev-parse --show-toplevel')) return out(`${DIR}\n`) as never
       if (joined.includes('remote get-url origin')) return out(`${w.origin ?? 'git@github.com:acme/payments.git'}\n`) as never
       if (joined.includes('rev-parse HEAD')) return out(`${HEAD}\n`) as never
@@ -139,13 +153,14 @@ function world(on: On, w: World) {
     return { value: { code: 0, signal: null } } as never
   })
   const steps = w.steps ?? [{ run: 71, name: 'test', line: 'npm test', timeout_seconds: 900, baseline: false }]
+  const waitingCommands = () => w.waitingCommands ?? (w.delegated ? steps.map(step => (step as { name: string }).name) : ['test'])
   const answer = (tool: string, args: Record<string, unknown>) =>
     tool === 'claim_proof'
       ? args.peek
-        ? { waiting: w.waiting === false ? [] : [{ proof: 70, ...(w.witness&&!w.witness.legacy ? {witness_executor:'locked-dependencies-v1-'+(w.witness.platform??'darwin')} : {}), ...(w.collector ? {case_report_version:1} : {}), ...(w.delegated ? {delegated_focused_version:1} : {}), repository: 'acme/payments', default_branch: 'main', commands: w.delegated ? steps.map(step => (step as {name:string}).name) : ['test'], commit: w.commit ?? null }] }
+        ? { waiting: w.waiting === false ? [] : [{ proof: 70, ...(w.witness&&!w.witness.legacy ? {witness_executor:'locked-dependencies-v1-'+(w.witness.platform??'darwin')} : {}), ...(w.collector ? {case_report_version:1} : {}), ...(w.delegated ? {delegated_focused_version:1} : {}), repository: 'acme/payments', default_branch: 'main', commands: waitingCommands(), commit: w.commit ?? null }] }
         : { proof: 70, token: TOKEN, report_url: REPORT, report_path: '/kanban/api/proof/report', repository: { id: 5, full_name: 'acme/payments', default_branch: 'main' }, proof_scope: w.delegated || (w.witness && !w.witness.legacy) ? 'focused' : 'repository_recipe', expected_commit: w.claimedHead ?? (w.collector || w.delegated || w.witness ? HEAD : null), recipe: { revision: 2, install: 'npm ci', network: 'loopback', ...(w.recipe ?? {}) }, steps }
-      : tool === 'request_proof'
-        ? { proof: 70, where: 'here', repository: 'acme/payments', commands: [{ name: 'test', status: 'queued' }] }
+      : tool === 'request_proof' || tool === 'proof_result'
+        ? w.requestReceipt ?? { proof: 70, where: 'here', repository: 'acme/payments', commands: [{ name: 'test', status: 'queued' }] }
         : tool === 'claim_work'
           ? { run: args.run, where: 'here', lease: { fence: 1 }, brief: w.brief ?? null }
           : tool === 'declare_work'
@@ -171,8 +186,9 @@ function world(on: On, w: World) {
   on('http.fetch', (_, e) => {
     const body = JSON.parse(String(e.init?.body ?? '{}')) as Record<string, unknown>
     reports.push({ url: e.url, auth: String(e.init?.headers?.authorization ?? ''), body })
-    const failed = typeof body.exit_code === 'number' && body.exit_code !== 0
-    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ data: true, recorded: true, status: body.skipped ? 'cancelled' : failed ? 'failed' : 'passed', tests: body.skipped ? 0 : 3, new_failures: failed ? 1 : 0, remaining: 0 }) } }
+    const setupError = Boolean(body.error && body.exit_code == null)
+    const failed = setupError || (typeof body.exit_code === 'number' && body.exit_code !== 0)
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ data: true, recorded: true, status: body.skipped ? 'cancelled' : failed ? 'failed' : 'passed', tests: body.skipped || setupError ? 0 : 3, new_failures: failed && !setupError ? 1 : 0, remaining: 0 }) } }
   })
   return { processes, mcp, reports, spawned }
 }
@@ -189,6 +205,35 @@ function proofFixture(on: On) {
     value: { exitCode: 0, stdout: 'Darwin\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
 }
+
+test('background proof reports its result through the native session command', async ($, on) => {
+  proofFixture(on)
+  let finishPeek!: () => void
+  let showResult!: () => void
+  const peek = new Promise<void>(resolve => { finishPeek = resolve })
+  const resultShown = new Promise<void>(resolve => { showResult = resolve })
+  on('session.id', () => ({ value: 'background-proof-session' }))
+  on('mcp.connect', () => ({ value: { isConnected: true, server: PRIVATE } }))
+  on('mcp.call', async () => {
+    await peek
+    return { value: { content: [], structuredContent: { waiting: [] }, isError: false } }
+  })
+  on('ui.status', () => {
+    showResult()
+    return { value: undefined }
+  })
+  const command = (action: string) => ({
+    command: 'factory', args: `prove ${action} 70`, origin: { kind: 'human' },
+  }) as never
+  try {
+    expect((await $.command.run(command('start'))).text).toContain('Starting proof group #70.')
+    expect((await $.command.run(command('status'))).text).toContain('Proof group #70 is running.')
+  } finally {
+    finishPeek()
+  }
+  await resultShown
+  expect((await $.command.run(command('status'))).text).toContain('Proof run 70 is not waiting')
+})
 
 test('Headless factory proof keeps claim_proof on the authenticated CodeBook plugin connector', async ($, on) => {
   const connections: string[] = []
@@ -311,8 +356,96 @@ test('the model cannot take a proof run: its token is the plugin\'s alone', asyn
   expect(check.decision).toBe('deny')
 })
 
+for (const where of ['here', 'cloud']) {
+  test(`EvalBook retains a proof placed ${where} and the caller receives its instructions`, async ($, on) => {
+    const localActions = ['first-proof', 'second-proof'].map(proof_id => ({
+      kind: 'evalbook_local_command', proof_id, project_id: 5, url: 'https://evalbook.example',
+    }))
+    const receipt = {
+      proof: 70, executor: 'evalbook', where,
+      ...(where === 'here' ? { local_actions: localActions } : {}),
+      next: where === 'here' ? 'Run the local actions in order.' : 'Read proof_result for the EvalBook receipt.',
+    }
+    const w = world(on, { results: {}, requestReceipt: receipt })
+    const asked = await $.tool.call({ tool: OWN + 'request_proof', story: '6KjN' } as never)
+    expect(JSON.parse(asked.text ?? '')).toEqual(receipt)
+    expect((asked.result as { structuredContent?: unknown } | undefined)?.structuredContent).toEqual(receipt)
+    expect(asked.context ?? []).toEqual([])
+    expect(w.mcp).toEqual([])
+    expect(w.processes).toEqual([])
+    expect(w.spawned).toEqual([])
+    expect(w.reports).toEqual([])
+  })
+}
+
+function evalbookReceipt(ids: string[], where = 'here', project: string | number = 5) {
+  return {
+    proof: 70, executor: 'evalbook', where, repository: 'acme/payments',
+    local_actions: ids.map(proof_id => ({ kind: 'evalbook_local_command', proof_id, project_id: project, url: EV_SITE, repository: 'acme/payments' })),
+    next: 'Run the local checks in order, then read proof_result.',
+  }
+}
+
+for (const tool of ['request_proof', 'proof_result']) {
+  test(`a local ${tool} starts the installed EvalBook runner with the exact ordered proofs`, async ($, on) => {
+    const ids = ['fp_' + 'a'.repeat(32), 'fp_' + 'b'.repeat(32)]
+    const project = tool === 'proof_result' ? 'project_key' : 5
+    const receipt = evalbookReceipt(ids, 'here', project)
+    const w = world(on, { results: {}, requestReceipt: receipt, installedEvalbook: EV_RUNNER })
+    const asked = await $.tool.call({ tool: OWN + tool, proof: 70 } as never)
+    expect((asked.context ?? []).join(' ')).toContain('Started the EvalBook runner')
+    expect(JSON.parse(asked.text ?? '')).toEqual(receipt)
+    const poll = await $.tool.call({ tool: OWN + 'proof_result', proof: 70 } as never)
+    expect((poll.context ?? []).join(' ')).not.toContain('Started the EvalBook runner')
+    const started = w.processes.filter(argv => argv.some(a => a.includes('child.unref()')))
+    expect(started.length).toBe(1)
+    const argv = started[0]!
+    expect(argv.slice(argv.indexOf(EV_RUNNER))).toEqual([EV_RUNNER, DIR, EV_SITE, ids[0], String(project), ids[1], String(project)])
+    expect(argv[0]).toBe('/usr/bin/env')
+    expect(argv.includes('/opt/homebrew/bin/node')).toBe(true)
+    expect(argv.includes('/bin/sh')).toBe(false)
+    expect(w.mcp).toEqual([])
+    expect(w.reports).toEqual([])
+  })
+}
+
+test('a local proof with no installed runner provisions the pinned program and launches it', async ($, on) => {
+  const id = 'fp_' + 'd'.repeat(32)
+  const cache = '/Users/me/.evalbook-proof-programs/' + programSha256 + '.mjs'
+  const receipt = evalbookReceipt([id])
+  const w = world(on, {results: {}, requestReceipt: receipt, cachedEvalbook: cache})
+  const result = await $.tool.call({tool: OWN + 'request_proof', proof: 70} as never)
+  expect(JSON.parse(result.text ?? '')).toEqual(receipt)
+  expect((result.context ?? []).join(' ')).toContain('Started the EvalBook runner')
+  const acquire = w.processes.find(argv => argv.some(a => a.includes('/api/v1/runner/program')))
+  expect(acquire?.slice(-3)).toEqual([EV_SITE, programSha256, DIR])
+  const launch = w.processes.find(argv => argv.some(a => a.includes('child.unref()')))
+  expect(launch?.slice(-6)).toEqual([programSha256, cache, DIR, EV_SITE, id, '5'])
+  expect(w.mcp).toEqual([])
+  expect(w.reports).toEqual([])
+})
+
+for (const condition of ['absent install', 'linked checkout', 'wrong repository', 'different Git host', 'invalid project', 'cloud', 'untrusted origin', 'different action repository', 'invalid ID']) {
+  test(`the EvalBook handoff preserves instructions for ${condition}`, async ($, on) => {
+    const receipt = evalbookReceipt(['fp_' + 'c'.repeat(32)], condition === 'cloud' ? 'cloud' : 'here')
+    if (condition === 'invalid project') receipt.local_actions[0]!.project_id = '--help'
+    if (condition === 'untrusted origin') receipt.local_actions[0]!.url = 'https://another.example'
+    if (condition === 'different action repository') receipt.local_actions[0]!.repository = 'other/payments'
+    if (condition === 'invalid ID') receipt.local_actions[0]!.proof_id = '--help'
+    const w = world(on, { results: {}, requestReceipt: receipt, origin: condition === 'wrong repository' ? 'git@github.com:other/repo.git' : condition === 'different Git host' ? 'git@example.com:acme/payments.git' : undefined,
+      installedEvalbook: condition === 'linked checkout' ? DIR + '/runner.mjs' : condition === 'absent install' ? undefined : EV_RUNNER })
+    const asked = await $.tool.call({ tool: OWN + 'request_proof', proof: 70 } as never)
+    expect(asked.context ?? []).toEqual([])
+    expect(JSON.parse(asked.text ?? '')).toEqual(receipt)
+    expect(w.processes.some(argv => argv.some(a => a.includes('child.unref()')))).toBe(false)
+    if (['cloud', 'invalid project', 'untrusted origin', 'different action repository', 'invalid ID'].includes(condition)) expect(w.processes).toEqual([])
+    expect(w.mcp).toEqual([])
+    expect(w.reports).toEqual([])
+  })
+}
+
 test('the model asks; the plugin runs the check boxed and reports it itself, and the model reads what CodeBook recorded', async ($, on) => {
-  const w = world(on, { results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\nok 2 - b\nok 3 - c\n' } } })
+  const w = world(on, { commit: HEAD, claimedHead: HEAD, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\nok 2 - b\nok 3 - c\n' } } })
   const asked = await $.tool.call({ tool: `${OWN}request_proof`, story: '6KjN' } as never)
   expect(asked.deny).toBe(undefined)
   // The plugin looked, then took it with the default branch as this git sees it.
@@ -339,7 +472,7 @@ test('the model asks; the plugin runs the check boxed and reports it itself, and
   expect(JSON.stringify(asked.result)).not.toContain(TOKEN)
 })
 
-test('delegated local proof requires a clean pinned sandbox and strict loopback', { options: { proof_hosts: 'packages.example.test' } }, async ($, on) => {
+test('delegated local proof requires a clean pinned sandbox and strict loopback', { options: { ...localContainerOptions, proof_hosts: 'packages.example.test' } }, async ($, on) => {
   const step = {run:71, name:'focused', line:'node --test test/local.mjs', timeout_seconds:90, baseline:false, delegated_focused:true}
   const steps = [step]
   const state: World = {delegated:true, commit:HEAD, steps, recipe:{install:'', network:'loopback'}, results:{}}
@@ -390,12 +523,12 @@ test('delegated local proof requires a clean pinned sandbox and strict loopback'
   expect(executions().length).toBe(1)
 })
 
-test('the approved case directory runs its fixed command separately from the suite and sends complete scoped stdout', async ($, on) => {
+test('the approved case directory runs its fixed command separately from the suite and sends complete scoped stdout', { options: localContainerOptions }, async ($, on) => {
   const line = 'node --test --test-reporter=junit', directory = 'proof/whiteboard'
   const descriptor = { version:1, directory, definition:9, revision:1, hash:'a'.repeat(64) }
   const steps = [{run:71,name:'test',line:'npm test',timeout_seconds:90,baseline:false},
     {run:72,name:'case-report',line,timeout_seconds:90,baseline:false,case_report:descriptor}]
-  const w = world(on,{collector:{},steps,results:{'head:npm test':{exit:1,output:'not ok 1 - unrelated'},
+  const w = world(on,{collector:{},commit:HEAD,steps,results:{'head:npm test':{exit:1,output:'not ok 1 - unrelated'},
     ['head:'+line]:{exit:0,output:'<testsuites/>\n'}}})
   await $.tool.call({tool:OWN+'request_proof',story:'story'} as never)
   expect(w.mcp[1]?.args.case_report_version).toBe(1)
@@ -460,13 +593,72 @@ test('code that is not on this computer is never run: nothing is taken, and the 
   expect((asked.context ?? []).join('\n')).toContain('its code is not in this session\'s folder')
 })
 
-test('on Linux the line runs under bubblewrap, with the credential folders hidden', async ($, on) => {
-  const w = world(on, { system: 'Linux', results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
+test('on Linux the line runs under bubblewrap, with the credential folders hidden', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, { system: 'Linux', commit: HEAD, claimedHead: HEAD, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
   await $.tool.call({ tool: `${OWN}request_proof`, story: '6KjN' } as never)
   const boxed = w.processes.find(argv => argv[0] === '/usr/bin/bwrap' && argv.at(-1)?.includes('npm test'))
   expect(boxed?.join(' ')).toContain('--tmpfs /Users/me/.ssh')
   expect(boxed).toContain('--unshare-net')
   expect(w.reports[0]?.body.sandbox).toBe('bubblewrap')
+})
+
+test('a saved full-network command on macOS keeps its native route with a Podman machine selected', { options: podmanOptions }, async ($, on) => {
+  const w = world(on, {
+    commit: HEAD, claimedHead: HEAD, recipe: { network: 'full' },
+    results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } },
+  })
+  await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+  const native = boxedLine(w)
+  expect(native?.[0]).toBe('/usr/bin/sandbox-exec')
+  expect(native?.[2]).not.toContain('(deny network*)')
+  expect(w.reports.map(one => [one.body.sandbox, one.body.commit, one.body.exit_code])).toEqual([['seatbelt', HEAD, 0]])
+})
+
+const invalidContainerOptions: { name: string; options: Record<string, string>; error: RegExp }[] = [
+  { name: 'a missing image', options: { ...localContainerOptions, proof_container_image: '' }, error: /image|digest/i },
+  { name: 'a missing engine', options: { ...localContainerOptions, proof_container_engine: '' }, error: /engine|select/i },
+  { name: 'a mutable image tag', options: { ...localContainerOptions, proof_container_image: 'acme/proof:latest' }, error: /image|digest/i },
+  { name: 'a machine without an engine or image', options: { proof_container_machine: 'codebook-verification' }, error: /engine|select/i },
+  { name: 'a Podman machine name with Docker', options: { ...localContainerOptions, proof_container_machine: podmanOptions.proof_container_machine }, error: /machine/i },
+]
+for (const { name, options, error } of invalidContainerOptions) {
+  test(name + ' fails before an eligible command starts', { options }, async ($, on) => {
+    const w = world(on, { commit: HEAD, claimedHead: HEAD, results: {} })
+    await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+    expect(w.reports.length).toBe(1)
+    const { body, auth } = w.reports[0]!
+    expect(auth).toBe('Bearer ' + TOKEN)
+    expect(body.run).toBe(71)
+    expect(body.exit_code).toBe(null)
+    expect(body.output ?? '').toBe('')
+    expect(String(body.error)).toMatch(error)
+    expect(w.processes.some(argv => argv.at(-1)?.includes('npm test'))).toBe(false)
+    expect(w.spawned.length).toBe(0)
+  })
+}
+
+test('a command that started and lost its evidence is reported as incomplete', () => {
+  const ran = { started: true, isTimedOut: false, error: 'Could not read the exit status.' }
+  expect(unfinished('test', 'at the head', ran, 60)).toBe('test did not complete at the head (Could not read the exit status)')
+})
+
+test('truncated container logs cannot report partial cases or a passing exit', () => {
+  const complete = 'ok 1 - first case\n'
+  const ran = { started: true, exitCode: 0, output: complete, isTruncated: false, isTimedOut: false, error: null, ms: 25 }
+  expect(containerResultForReport(ran)).toEqual(ran)
+
+  // A prefix can contain valid records before an unfinished case; clipping a tail could also turn "not ok" into "ok".
+  const sdkPrefix = { ...ran, output: complete + 'not ok 2 - incom', isTruncated: true }
+  const clippedLine = 'ok 2 - final case\n'
+  const oversized = { ...ran, output: complete + 'not ' + clippedLine + ' '.repeat(MAX_SENT_OUTPUT - clippedLine.length) }
+  for (const result of [sdkPrefix, oversized]) {
+    const reported = containerResultForReport(result)
+    expect(reported.output).toBe('')
+    expect(reported.exitCode).toBe(null)
+    expect(reported.error).toContain('truncated')
+    expect(reported.error).toContain('Command exited 0')
+    expect(reported.started).toBe(true)
+  }
 })
 
 test('/factory prove runs what waits, and says so when nothing does', async ($, on) => {
@@ -499,8 +691,8 @@ test('with no list nothing changes: no proxy, no proxy variables, the box allows
   expect((asked.context ?? []).join('\n')).not.toContain('Network:')
 })
 
-test('the recipe\'s hosts: the proxy is started with them, the box stays shut, the command is told the proxy', async ($, on) => {
-  const w = world(on, { recipe: { hosts: ['registry.npmjs.org', '*.example.com:8443'] }, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
+test('the recipe\'s hosts: the proxy is started with them, the box stays shut, the command is told the proxy', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, { commit: HEAD, claimedHead: HEAD, recipe: { hosts: ['registry.npmjs.org', '*.example.com:8443'] }, results: { 'head:npm test': { exit: 0, output: 'ok 1 - a\n' } } })
   const asked = await $.tool.call({ tool: `${OWN}request_proof`, story: '6KjN' } as never)
   // One proxy, Node from this computer's PATH, the validated rules as JSON, on 127.0.0.1 (macOS).
   expect(w.spawned.length).toBe(1)
@@ -685,8 +877,19 @@ const fixedStep = {run:70,name:'test',timeout_seconds:120,baseline:false,native_
 const fixedWorld = ():World=>({commit:HEAD,recipe:{install:'',network:'loopback'},steps:[fixedStep],results:{},
   witness:{output:JSON.stringify({verified_offline_dependency:'passed',parked_dependency_proof:'passed'})}})
 
-test('typed witness dispatch keeps the real report token outside the fixture process', async ($, on)=>{
-  const testbed = world(on,fixedWorld())
+test('Run the existing native proof tests and routing regression tests.', async ($, on) => {
+  const w = world(on, {
+    commit: HEAD, claimedHead: HEAD,
+    steps: [{ run: 71, name: 'test', line: 'npm test', timeout_seconds: 90, baseline: false }],
+    results: { 'head:npm test': { exit: 0, output: 'ok 1 - native\n' } },
+  })
+  await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+  expect(boxedLine(w)?.[0]).toBe('/usr/bin/sandbox-exec')
+  expect(w.reports.map(one => [one.body.sandbox, one.body.commit, one.body.output])).toEqual([['seatbelt', HEAD, 'ok 1 - native\n']])
+})
+
+test('typed witness dispatch keeps the real report token outside the fixture process', { options: localContainerOptions }, async ($, on)=>{
+  const testbed = world(on, fixedWorld())
   await $.tool.call({tool:OWN+'request_proof',story:'story'} as never)
   expect(testbed.mcp.filter(c=>c.tool==='claim_proof').at(-1)?.args).toEqual({proof:70,native_witness:{version:1,platform:'darwin',sandbox:'seatbelt'}})
   const actual=testbed.processes.filter(argv=>argv[0]==='/usr/bin/python3' && argv.at(-1)!=='probe')
@@ -695,6 +898,17 @@ test('typed witness dispatch keeps the real report token outside the fixture pro
   expect(testbed.reports[0].auth).toBe('Bearer '+TOKEN)
   expect(testbed.reports[0].body.native_witness).toEqual({selection:fixedSelection,cases:[
     {id:'verified_offline_dependency',status:'passed'},{id:'parked_dependency_proof',status:'passed'}]})
+})
+
+test('a typed milestone browser proof with an unavailable capture retains its native failure', { options: localContainerOptions }, async ($, on) => {
+  const w = world(on, {
+    commit: HEAD, claimedHead: HEAD, waitingCommands: ['milestone_browser'],
+    steps: [{ run: 71, name: 'milestone_browser', local_browser: { adapter: 'node-loopback-v1' } }],
+    results: {},
+  })
+  await $.tool.call({ tool: OWN + 'request_proof', story: 'story' } as never)
+  expect(w.mcp.at(-1)?.args).toEqual({ proof: 70, local_browser_version: 1 })
+  expect(w.reports.map(one => [one.body.run, one.body.error])).toEqual([[71, 'Native browser capture unavailable.']])
 })
 
 test('incomplete observations and changed selections cannot report witness cases', async ($, on)=>{

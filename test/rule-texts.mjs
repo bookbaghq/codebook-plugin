@@ -6,27 +6,31 @@
 //   node --test test/rule-texts.mjs
 //
 // RULES below are the sentences CodeBook's server says to every assistant (bookbaghq/codebook-app,
-// components/kanban/app/service/managerGuide.js: DECIDES, ASK_ONLY, GOES_ALONE, LOCAL_TESTING, FINISH_WITHOUT,
+// components/kanban/app/service/managerGuide.js: DECIDES, ASK_WHEN_BLOCKED, ASK_ONLY, GOES_ALONE, LOCAL_TESTING, FINISH_WITHOUT,
 // MANAGER_LOCAL_TESTING, MANAGER_FINISH_WITHOUT, NO_RECIPE, SETTINGS_TOGGLE, SETTINGS_ON, SETTINGS_OFF, SETTINGS_RULE,
 // BACKLOG_LOOK, PROOF_REUSE, SELF_FIX_PARK).
 // (SELF_FIX there is SELF_FIX_MANAGER here.) Change one here only together with that file.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-// The knowledge contract's checks for both clients (SD-189) run with this file's command.
-import './knowledge-contract.mjs'
+import { registerKnowledgeContractTests } from './knowledge-contract.mjs'
+import { passingTestFile } from './support/passing-test-file.mjs'
+
+const cases = []
+const test = (name, run) => cases.push({ name, run })
+registerKnowledgeContractTests(test)
 
 export const RULES = {
-  DECIDES: 'You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station, and whether to retry a failed run.',
-  ASK_ONLY: 'Ask a person only for these: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person\'s station. Everything else about delivering the work you decide yourself.',
+  DECIDES: "You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits. To change a saved station assignment or setting, propose the exact change and wait for the person’s answer.",
+  ASK_WHEN_BLOCKED: "When work needs a decision or information only the person can provide, ask the question in this conversation even if the blocker has no matching action. Use their reply to continue that work. Get explicit approval for decisions involving spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station.",
+  // ASK_ONLY as bookbaghq/codebook-app#669 (7 Dec 2026) left it: no reserved sign-off any more.
+  ASK_ONLY: "Ask the owner (ask_person) before a call that changes a saved factory, workflow or station setting, spends, touches production data, deletes, or uses secrets or a real outside account: such a call answers OWNER_APPROVAL_REQUIRED with the exact proposed_action to ask with, and the owner's yes runs it. Also ask for a merge where the factory keeps a person's station. Everything else about delivering the work you decide and do yourself.",
   NEW_STORIES: 'New stories follow the factory\'s own setting for how far you go alone. Where it says to ask, show the person each new story and ask "proceed?" before it starts. Where it lets you, confirm the stories you wrote yourself, say so in one line, and start the next ready story when one finishes.',
   GOES_ALONE: {
     suggest: { name: 'Ask before every new story', rule: 'Before a new story starts, show it to the person with its acceptance criteria and ask "proceed?". Start it only after their yes.', next: 'When a story finishes, say which story is ready next and ask "proceed?".' },
-    approved_order: { name: 'Its own stories, in a work order you approved', rule: 'In a work order the person has said yes to once, confirm the stories you wrote yourself and say so in one line. For a new work order, or for a story a person wrote, show it and ask "proceed?" first.', next: 'When a story finishes, start the next ready story yourself, up to the factory\'s limits, and keep going until nothing is ready.' },
     full: { name: 'Any story it wrote', rule: 'Confirm the stories you wrote yourself, in any work order, and say so in one line. For a story a person wrote, show it and ask "proceed?" first.', next: 'When a story finishes, start the next ready story yourself, up to the factory\'s limits, and keep going until nothing is ready.' },
   },
   LOCAL_TESTING: [
@@ -54,20 +58,15 @@ export const RULES = {
   ],
   MEMORY_READ: 'Read manager_brief.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
   MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it with save_manager_memory { standing: true } without being asked, and say so in one line.',
-  STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.", "Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names.", "MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win."],
-  CHECK_CANNOT_RUN: {
-    ask: 'Use the current check route for person review.',
-    hold: 'Hold the unavailable check and continue independent work.',
-    pass_on_story_tests: 'Use the recorded story-test rule and its decision owner.',
-  },
-  SETTINGS_TOGGLE: 'Let the manager change this factory\'s settings. It still asks you before each change.',
-  SETTINGS_ON: 'This factory lets you change its settings, and you still ask first. Say in the chat which setting you would change and what that does, and change it only after the person\'s yes.',
-  SETTINGS_OFF: 'This factory does not let you change its settings. Tell the person where the setting is, and change nothing.',
-  SETTINGS_RULE: 'A factory\'s settings are changed only where the factory lets you, by its own switch, and only after the person\'s yes each time. Where it does not, tell the person where the setting is, and change nothing.',
+  STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.","Bring the manager any blocker the station cannot resolve. The person decides on spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station.","Follow factory_rules for policies, approvals and evidence. Read the instructions from connected services to learn where to send work and how to read its results."],
+  SETTINGS_TOGGLE: 'Let the manager save routine proof definitions you delegated without asking each time. Every other setting it changes only after your yes.',
+  SETTINGS_ON: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
+  SETTINGS_OFF: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
+  SETTINGS_RULE: 'A factory\'s settings change only after the owner\'s yes to the exact call (ask_person with proposed_action, then answer_question approve: true), or under the exact saved routine-proof authority returned by the preview.',
   BACKLOG_LOOK: 'After each finished story, look at the Backlog too. Start the stories that are ready, as the factory\'s setting for new stories allows, and tell the person which ones are parked and on what.',
   NO_RECIPE: 'When a check or a proof cannot run because the repository has no recipe, do not stop there. Read the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by hand is the last resort.',
 }
-/** The fixed list, as ASK_ONLY names its six things. */
+/** The fixed list, as ASK_WHEN_BLOCKED names its six things. */
 const SIX = ['spending money', 'touching production data', 'deleting things', 'secrets and keys', 'a real outside account that no stand-in can replace', 'a merge where the factory keeps a person\'s station']
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -96,11 +95,11 @@ const carries = (text, name, sentences) => {
   for (const sentence of [sentences].flat()) assert.ok(text.includes(sentence), `${name} does not carry: ${sentence}`)
 }
 
-test('the list in these checks is the six things of ASK_ONLY, in its order', () => {
+test('the list in these checks is the protected decisions of ASK_WHEN_BLOCKED, in its order', () => {
   let from = 0
   for (const thing of SIX) {
-    const at = RULES.ASK_ONLY.indexOf(thing, from)
-    assert.ok(at >= from, `ASK_ONLY does not name "${thing}" in order`)
+    const at = RULES.ASK_WHEN_BLOCKED.indexOf(thing, from)
+    assert.ok(at >= from, `ASK_WHEN_BLOCKED does not name "${thing}" in order`)
     from = at + thing.length
   }
 })
@@ -148,11 +147,11 @@ test('the manager skill: nothing tells it to ask a person about a split, an orde
   assert.ok(seen >= 3, 'the check found no sentence about asking: it is reading the skill wrongly')
 })
 
-test('the fixed list of what goes to a person is the same six things everywhere (Q3)', () => {
-  carries(skill, 'The manager skill', RULES.ASK_ONLY)
+test('protected decisions still require approval on every surface (Q3)', () => {
+  carries(skill, 'The manager skill', RULES.ASK_WHEN_BLOCKED)
   for (const [name, text] of [['The factory-worker agent', worker], ['The README', readme]]) {
     const list = SIX.slice(0, 5).join(', ')
-    assert.ok(text.includes(list), `${name} does not name the six things in ASK_ONLY's words and order: ${list}`)
+    assert.ok(text.includes(list), `${name} does not name the six things in ASK_WHEN_BLOCKED's words and order: ${list}`)
     assert.ok(text.includes(SIX[5]), `${name} does not name: ${SIX[5]}`)
   }
   // The skill explains each of the six under its own name.
@@ -186,6 +185,45 @@ test('a missing recipe is proposed from the repository (Q5)', () => {
   assert.ok(worker.includes('`run_recipe_change { run, fence, step, value, reason }`'))
 })
 
+// One owner question path (#391): CodeBook (#615) has no review_* tools, approval cards or decision modes any more.
+const OLD_QUESTION_PATH = [/\breview_[a-z_]+/, /\bapproval cards?\b/i, /\bconfirmation cards?\b/i, /\bevalbook_consent\b/,
+  /settings\.decision_mode|(?<!\()decision_mode=/, // approve_proof_definition's own `decision_mode: "delegated"` argument and the rule `allow approve_proof_definition(decision_mode=delegated)` stay
+  /In `(?:off|ask|delegated)` mode/]
+const oldPathIn = (text) => OLD_QUESTION_PATH.filter((pattern) => pattern.test(text)).map(String)
+
+test('factory-manager skill describes one question path and mentions no review_ tools', () => {
+  const entry = plain(readFileSync(join(root, 'skills/factory-manager/SKILL.md'), 'utf8'))
+  for (const step of ['One owner question path.', 'ask_person { question, proposed_action }', 'OWNER_APPROVAL_REQUIRED',
+    'answer_question { approve }', '`approve: true` for a yes, `approve: false` for a no', 'Never answer for the owner.',
+    'On a yes CodeBook runs the proposed action as the owner', 'do not retry that action']) {
+    assert.ok(entry.includes(step), `the manager skill does not say: ${step}`)
+  }
+  assert.deepEqual(oldPathIn(entry), [], 'the manager skill still names the old question path')
+  // The person's own decisions stay theirs.
+  for (const kept of ['`approve_station` or `send_back`', 'preview_proof_definition']) assert.ok(entry.includes(kept), kept)
+})
+
+test('factory-manager references mention no review_evalbook_permission, review_factory_change or review_command_request', () => {
+  const folder = join(root, 'skills/factory-manager/references')
+  const files = readdirSync(folder).filter((name) => name.endsWith('.md')).map((name) => join(folder, name))
+  files.push(join(root, 'docs/codex-local-manager.md'))
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8')
+    for (const tool of ['review_evalbook_permission', 'review_factory_change', 'review_command_request']) {
+      assert.ok(!text.includes(tool), `${relative(root, file)} still names ${tool}`)
+    }
+    assert.deepEqual(oldPathIn(text), [], `${relative(root, file)} still names the old question path`)
+  }
+  const policy = plain(readFileSync(join(folder, 'operating-policy.md'), 'utf8'))
+  for (const step of ['ask_person with its proposed_action', 'answer_question { approve }', 'that action is not retried']) {
+    assert.ok(policy.includes(step), `the operating policy does not say: ${step}`)
+  }
+  const codex = plain(readFileSync(join(root, 'docs/codex-local-manager.md'), 'utf8'))
+  for (const step of ['ask_person { question, proposed_action }', 'answer_question { approve }', 'without retrying that action']) {
+    assert.ok(codex.includes(step), `the Codex manager guide does not say: ${step}`)
+  }
+})
+
 test('a story is finished with a stand-in, and the card says what was not checked (Q6)', () => {
   carries(skill, 'The manager skill', RULES.MANAGER_FINISH_WITHOUT)
   carries(worker, 'The factory-worker agent', RULES.FINISH_WITHOUT)
@@ -194,19 +232,38 @@ test('a story is finished with a stand-in, and the card says what was not checke
 
 test('the factory\'s settings change only where its switch lets the manager, after the person\'s yes (Q9)', () => {
   carries(skill, 'The manager skill', [RULES.SETTINGS_RULE, RULES.SETTINGS_TOGGLE, RULES.SETTINGS_ON, RULES.SETTINGS_OFF])
-  for (const part of ['`manager_brief.settings`', '`{ manager_may_change, switch, rule, where, now, change_with?, never }`', '`manager_may_change: true`', '`manager_may_change: false`',
-    '`change_factory_setting { factory, setting, value, reason }`', '`goes_alone`', '`check_cannot_run`', '`merge_outside_pull_requests`', '`pending: true`', '`manager_brief.settings.manager_may_change`']) {
+  for (const part of ['`manager_brief.settings`', '`{ manager_rules, manager_may_change, switch, rule, where, now, change_with?, never }`', '`manager_may_change: true`', '`manager_may_change: false`',
+    '`change_factory_setting { factory, setting, value, reason }`', '`send_to_evalbook`', '`merge_mode`', '`set_agent_rules`', '`allow confirm_stories(decided_by=manager)`', '`allow approve_proof_definition(decision_mode=delegated)`', '`allow approve_proof_definition(definition.executor=locked_dependencies_v1_darwin)`', '`pending: true`', '`manager_brief.settings.manager_may_change`']) {
     assert.ok(skill.includes(part), `the skill does not say: ${part}`)
   }
   // The server's principle no longer forbids changing a setting outright: neither does the skill.
   for (const old of ['change a setting', 'Controls; you never do']) assert.ok(!skill.includes(old), `The manager skill still says: ${old}`)
+  for (const current of ['ask_person { question, proposed_action }', 'answer_question { approve }',
+    'that action is not retried']) assert.ok(skill.includes(current), current)
+  assert.ok(!skill.includes('In `off` mode the owner changes settings on the website.'))
   carries(readme, 'The README', RULES.SETTINGS_TOGGLE)
   assert.ok(readme.includes('`change_factory_setting`'))
 })
 
-test('the manager skill: it carries the server\'s sentence for each check-cannot-run choice (ask, hold, pass on story tests)', () => {
-  carries(skill, 'The manager skill', Object.values(RULES.CHECK_CANNOT_RUN))
-  for (const choice of Object.keys(RULES.CHECK_CANNOT_RUN)) assert.ok(skill.includes('`' + choice + '`'), `the skill does not name: ${choice}`)
+test('the manager skill carries ASK_ONLY word for word, with no reserved sign-off', () => {
+  carries(plain(readFileSync(join(root, 'skills/factory-manager/SKILL.md'), 'utf8')), 'The manager skill', RULES.ASK_ONLY)
+  assert.ok(!RULES.ASK_ONLY.includes('sign-off'))
+  assert.ok(skill.includes('When a milestone check cannot run, it is yours: there is no factory setting for it.'))
+})
+
+// bookbaghq/codebook-app#669 (7 Dec 2026): Controls became Pause plus the manager agent's rules. Nothing the plugin
+// ships, or the Codex supervisor sends, names a removed tool, input or setting.
+const REMOVED = ['preview_criterion_signoff', 'approve_criterion_signoff', 'settle_criterion_signoff', 'reserved: "sign_off"',
+  'check_cannot_run', 'milestone_reruns', 'agent_approval_delivery', 'merge_outside_pull_requests', 'board_only',
+  'manager_recovery', 'expected_policy', 'planner_autonomy', 'approved_order', 'low_risk', 'reduce_autonomy', 'autonomy level',
+  'Agent approval requests in chat', 'human sign-off', 'owner step']
+test('no shipped file names a tool, input or setting CodeBook removed', () => {
+  const shipped = (dir) => readdirSync(join(root, dir), { recursive: true }).map(String)
+    .filter((name) => /\.(md|ts|tsx|mjs|py|json)$/.test(name)).map((name) => join(dir, name))
+  for (const file of ['README.md', 'AGENTS.md', ...shipped('skills'), ...shipped('agents'), ...shipped('hooks'), ...shipped('scripts'), ...shipped('docs'), ...shipped('types')]) {
+    const text = readFileSync(join(root, file), 'utf8')
+    for (const gone of REMOVED) assert.ok(!text.includes(gone), `${file} still names ${gone}`)
+  }
 })
 
 test('the skill and the worker carry the self-fixing sentence: a tool problem becomes a fix story and the session keeps working (Q12)', () => {
@@ -240,8 +297,25 @@ test('after each finished story the manager looks at the Backlog and says what i
   assert.ok(readme.includes('tells you which ones are parked and on what'))
 })
 
+test('a proof device is asked for, never approved by the agent: request_proof_device_approval, then the owner\'s words', () => {
+  const raw = (path) => readFileSync(join(root, path), 'utf8')
+  for (const [name, text] of [['The manager skill', raw('skills/factory-manager/SKILL.md')], ['The factory worker', raw('agents/factory-worker.md')]]) {
+    const flat = text.replace(/\s+/g, ' ')
+    assert.ok(/`request_proof_device_approval[` ]/.test(flat), `${name} does not name request_proof_device_approval`)
+    assert.ok(/approves? nothing/.test(flat), `${name} does not say the request approves nothing`)
+    assert.ok(/Never call `authorize_proof_host` yourself: that is the call the owner's yes runs\./.test(flat), `${name} does not forbid its own authorize_proof_host call`)
+    assert.ok(/exact words to `answer_question`/.test(flat), `${name} does not pass the owner's exact words to answer_question`)
+    assert.ok(flat.includes('`asked: false` with `approved_by`'), `${name} does not read a standing yes`)
+    // Every mention of authorize_proof_host is the one telling it not to call it.
+    for (const m of flat.matchAll(/[^.]*authorize_proof_host[^.]*\./g)) assert.match(m[0], /Never call/, `${name}: ${m[0]}`)
+  }
+  const readme = raw('README.md').replace(/\s+/g, ' ')
+  assert.ok(readme.includes('Approving this computer for a local EvalBook check needs no rule.'))
+  assert.ok(!/"mcp__plugin_codebook_codebook__(?:authorize_proof_host|request_proof_device_approval)"/.test(raw('README.md')), 'the README asks for no allow rule for either')
+})
+
 test('the README tells the owner the same rules', () => {
-  for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station, and whether to retry a failed run', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
+  for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
     assert.ok(readme.includes(said), `The README does not say: ${said}`)
   }
 })
@@ -363,12 +437,28 @@ test('local workers obey the live response to a decision request', () => {
   }
 })
 
-test('local manager and worker guidance use the recorded delivery for capability reminders', () => {
-  for (const relative of ['agents/factory-worker.md','skills/factory-manager/references/factory-tools.md','skills/factory-manager/references/review-and-recovery.md','scripts/codex-manager.py']) {
-    const text = readFileSync(join(root,relative),'utf8')
-    assert.ok(text.includes('board_only'),relative)
-    assert.ok(text.includes('chat'),relative)
+test('local manager and worker guidance ask every approval request in chat', () => {
+  for (const relative of ['agents/factory-worker.md','skills/factory-manager/references/review-and-recovery.md','skills/factory-manager/references/station-dispatch.md']) {
+    assert.ok(readFileSync(join(root,relative),'utf8').includes('in chat'),relative)
   }
+})
+
+// SD-392: a call refused because an object or boolean arrived as a string means the session's tool list is old. An owner
+// approval goes through the guard's own question (answer_question with approve); the manager never forks or sends a click.
+test('factory-manager skill describes refreshing a stale tool list without asking the person', () => {
+  const raw = readFileSync(join(root, 'skills/factory-manager/SKILL.md'), 'utf8')
+  const start = raw.indexOf('## 4c. A call refused for a stale tool list')
+  assert.ok(start > -1, 'the skill has no section for a stale tool list')
+  const end = raw.indexOf('\n## ', start + 1)
+  const section = plain(raw.slice(start, end === -1 ? undefined : end))
+  for (const words of ['tool list is older than the server', 'answer_question', 'approve', 'OWNER_APPROVAL_REQUIRED', 'new app process']) {
+    assert.ok(section.includes(words), `the stale tool list section does not say: ${words}`)
+  }
+  assert.ok(section.toLowerCase().includes('never ask the person to click'), 'the section does not forbid asking the person to click')
+  // A fork is named only to say it does not help.
+  assert.ok(section.includes('A fork of this conversation does not refresh it') && section.includes('do not start a fork'), 'the section does not rule out a fork')
+  assert.ok(!/\b(?:repeat|retry|run)\b[^.]*\bfrom a fork\b/i.test(section) && !/start_session/.test(section), 'the section tells the manager to fork')
+  assert.ok(!/(?<!never )\b(?:ask|tell) the person to (?:run \/mcp|reconnect|click)/i.test(section), 'the section sends the person to reconnect by hand')
 })
 
 test('the release carries one version everywhere and a changelog entry', () => {
@@ -385,3 +475,5 @@ test('the release carries one version everywhere and a changelog entry', () => {
   }
   assert.ok(new RegExp(`^## ${manifest.version.replace(/\./g, '\\.')} \\(`, 'm').test(changelog), `CHANGELOG.md has a ${manifest.version} section`)
 })
+
+passingTestFile('test/rule-texts.mjs', cases)

@@ -99,14 +99,16 @@ sentence, and `evidence` says what will show it:
 | `command` | a step of the repository's recipe: `test`, `build`, `lint` or `typecheck` | anywhere a proof runs, here included |
 | `browser` | the page's path, such as `/settings` | a browser check on the factory's own runner |
 | `http` | the call and its status, such as `GET /api/health 200` | CodeBook's hosted sandbox only |
-| `sign_off` | what the person checks (optional) | the person, on the story's card on the website |
 
 - These stories run here, so prefer a named test or a recipe step: that is what `request_proof` can show on this
-  computer. Use `http` or `browser` only when the factory can run them, and `sign_off` only where nothing can be run.
+  computer. Use `http` or `browser` only when the factory can run them.
 - A criterion nobody can check by running the code is a wish. Have the story writer rewrite it until something can
-  show it, or make it a sign-off and say so.
+  show it. A criterion is never a person's sign-off: write what must be true, and a QA station sets how it is shown.
+  A person who must look at the work is a person's station in the workflow; spending money, production data,
+  deleting things, secrets and keys, and a real outside account you ask the owner for with `ask_person` when the
+  work needs them. Since 7 Dec 2026 CodeBook saves a `sign_off` criterion as not set, with a warning.
 - CodeBook marks a criterion met only from a verified run of the code at the pull request's head commit. No tool of
-  yours marks one, a worker's own account does not, and you never sign one off for the person.
+  yours marks one, and a worker's own account does not.
 - CodeBook refuses a list it cannot read (`INVALID_INPUT`, with the sentence that says what to fix: no evidence, no
   spec, a page that is not a path). Fix it and propose again.
 - An older CodeBook does not know `criteria`: its answer has no `stories[].criteria`. Then say that the criteria were
@@ -120,15 +122,13 @@ wrote yourself, say so in one line, and start the next ready story when one fini
 
 `manager_brief.goes_alone` answers the factory's level: `{ level, name, alone, rule, next }`. Its `rule` and
 `next` describe the factory default. Use the proposal-specific route below to decide who acts. A `held` level
-describes a current limit. A person changes the setting under Factory settings →
-Controls; you change it only where the factory lets you, after their yes (`change_factory_setting { factory, setting:
-"goes_alone", value }`, "The factory's settings" above). The levels:
+describes a current limit. How far you go alone is your own manager agent's rules, not a factory setting: the level
+is `full` when every manager agent of the factory holds the rule `allow confirm_stories(decided_by=manager)`, and
+`suggest` without it. To change it, propose the change to your own rules with `set_agent_rules`, which runs only on the
+owner's yes ("The factory's settings" in the operating policy). The levels:
 
-- **Ask before every new story** (`suggest`, the default, and how the older `low_risk` reads): Before a new story
+- **Ask before every new story** (`suggest`, where every manager agent starts): Before a new story
   starts, show it to the person with its acceptance criteria and ask "proceed?". Start it only after their yes.
-- **Its own stories, in a work order you approved** (`approved_order`): In a work order the person has said yes to
-  once, confirm the stories you wrote yourself and say so in one line. For a new work order, or for a story a person
-  wrote, show it and ask "proceed?" first.
 - **Any story it wrote** (`full`): Confirm the stories you wrote yourself, in any work order, and say so in one line.
   For a story a person wrote, show it and ask "proceed?" first.
 
@@ -162,7 +162,7 @@ the same selector reads the tool’s JSON payload on standard input: run `node s
 propose_stories` from this skill’s directory (use `confirm_stories` for a refusal). It makes no connector calls.
 A story the story writer wrote for you counts as one you wrote.
 
-Whatever the level, a proposal that needs one of the six things (it spends money, touches production data, deletes
+Whatever the level, a proposal that needs explicit approval (it spends money, touches production data, deletes
 something) asks for that thing first. And "proceed?" covers only the IDs assigned to the person. Never ask about a delivery split,
 an order or an agent beside it.
 

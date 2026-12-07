@@ -2,7 +2,7 @@
 
 When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding proof or review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
-The **Agent approval requests in chat** setting in **Factory settings → Controls** applies to each factory. CodeBook returns `board_only` for optional capability requests that belong on the board. The local manager continues other eligible work and surfaces the details when asked. Choose **Keep these requests on the board** for that factory. The default is **Ask**. Unknown settings, required person approvals and reserved decisions retain their usual delivery.
+An agent's approval request is always asked in chat (since 7 Dec 2026 there is no setting to keep it on the board). The local manager continues other eligible work while it waits and surfaces the details when asked.
 
 
 On macOS or Linux, use Python 3 and the signed-in Codex CLI with a connected CodeBook OAuth server named `codebook`. The installed CLI must support `app-server`, `mcpServer/tool/call` and `thread/turns/list`. Commands run as your local user. The computer must stay awake and connected.
@@ -13,6 +13,17 @@ Start in your dedicated checkout. Substitute the factory and workflow IDs return
 python3 scripts/codex-manager.py start --factory FACTORY_ID --workflow wf22 --cwd /absolute/path/to/manager-checkout
 python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 ```
+
+The active supervisor reads `local_proofs` for its signed-in person and workflow. It rechecks the local receipt, repository and container engine, then runs the EvalBook program the proof declares, after checking its SHA-256, with its device authorization. Signing and the final result belong to EvalBook. An approval in ChatGPT, Codex or the native board reaches this same queue. The host uses an available Podman or Docker engine. An approved local check can start the existing Podman VM selected by a loopback connection. If startup fails, the manager records one hold for that proof and offers a retry. Hosts without a configured EvalBook credential present a proof-specific device question in CodeBook. Your manager in Codex or ChatGPT shows the proof and device fingerprint. On approval the local host resumes the same proof with its saved key. Declining leaves that proof unclaimed.
+
+An older running supervisor can keep supervising while the installed plugin watches for approved proofs. Run `proofs-start` once for that workflow. This companion uses the signed-in connector and EvalBook, starts zero model turns, and takes no station assignments. `proofs-stop` stops polling after the current proof. The questions-only watcher continues to read questions only.
+
+```sh
+python3 scripts/codex-manager.py proofs-start --factory FACTORY_ID --workflow wf22
+python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
+```
+
+For a one-time discovery and execution from the connected Codex manager chat, run `proofs --factory FACTORY_ID --workflow wf22`. Read `local_proofs` in the status for host prerequisites. Once a failed device or program issue is resolved, run `proofs --retry-held --factory FACTORY_ID --workflow wf22` to retry the existing authorized receipt. New signed work is created through CodeBook only.
 
 Run here workers use the signed-in local subscription. CodeBook records actual native usage as receipts arrive. The `local_tokens_used` status field counts acknowledged gross tokens. Pending measurements can arrive while other workers are running. The provider's subscription limits, access permissions, factory pause and configured concurrency still apply.
 
@@ -28,9 +39,24 @@ python3 scripts/codex-manager.py follow --factory FACTORY_ID --workflow wf22 --s
 
 To manage the whole local workflow, add `--manage-ready` when starting the supervisor. It rechecks CodeBook’s current Run here assignments for this account and dispatches an unclaimed agent station even when another signed-in client confirmed the story. It also confirms manager-ready local backlog items after checking the approval and dependency rules. The confirmation journal records which stories this supervisor created. Each station worker still needs its own live claim. Human decisions, existing leases and repository capability holds stay visible in their normal locations. Subsequent starts preserve the saved workflow opt-in. With explicit story assignments alone, the supervisor limits dispatch to those stories and its previously adopted work.
 
+The supervisor lists pending station decisions, focused checks, command reviews, budget and governance holds, EvalBook permission, proof device approvals, draft publication, milestone retry and personal story questions for followed stories or the managed workflow under `settings_questions` in `status`. It refreshes these from CodeBook, even while a station is waiting for an execution connection. On a macOS or Linux desktop with notifications enabled, the notification tells you that a decision is waiting. The question itself appears in your chat. Continue your CodeBook-connected Factory manager chat in Codex or ChatGPT as usual. On its next Factory turn the manager reads addressed questions, shows what each one would authorize and asks for your answer. An idle chat stays idle until its next turn. The `questions_in_chat` field in `status` gives the exact connector call for this workflow and works with the supervisor stopped.
+
+To receive notifications alongside an older supervisor, run these commands from the updated plugin package. The watcher uses the saved manager checkout and follows its current story and workflow ownership. It reads the signed-in person’s questions every three minutes. Starting and stopping the watcher leaves station controls and workers alone.
+
+```sh
+python3 scripts/codex-manager.py questions-start --factory FACTORY_ID --workflow wf22
+python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
+python3 scripts/codex-manager.py questions-stop --factory FACTORY_ID --workflow wf22
+```
+
+The `question_watcher` status shows its process, last successful read and pending questions. On a headless desktop, use status or ask the connected chat to show the decisions.
+
+
+In chat, the manager reads the current question. Every question that needs your yes takes one path: the manager asks with `ask_person { question, proposed_action }` and says the question in the chat (a guarded call that answers `OWNER_APPROVAL_REQUIRED` supplies the proposed action and may already have written the question). It passes your exact words to `answer_question { approve }`. On a yes CodeBook runs that exact action as you and the manager continues from the result; on a no nothing changes, and the manager reads your answer and decides without retrying that action. This covers a factory setting, a higher per-story run limit, an EvalBook project or permission, this computer's device for a local proof, a draft publication and a milestone retry alike. When signed checks need an EvalBook project, the manager first shows each available project by name and explains what choosing it does. For a station decision, the manager shows the run and what approving it would do. For a missing focused check, it shows you a preview of the definition and asks before saving it. The manager never answers for you.
+
 For an order this supervisor confirmed, `status` lists current operator questions under `milestone_orders`. It asks once per check when CodeBook routes the decision to you. Pending proof, held checks and existing repairs let independent work continue. An authorized manager retry is journaled before dispatch. After a disconnect, the supervisor reconciles the original attempt against its recorded history. It never waives a check on your behalf.
 
-With the **manager_recovery** factory setting, a matching work-order route and attention entry name the member story, repository, exact commit and its queued proof or repair. The supervisor dispatches eligible local repair stations through their ordinary claim. Its status records the exact proof ID and executor. A registered runner consumes its own queue. A proof assigned to Claude’s local executor requires the signed-in Claude plugin and its `/factory prove <id>` command. The supervisor reconciles the verified own-test receipt at the original commit and keeps other work moving while a prerequisite is outstanding.
+A milestone check that cannot run goes to the manager (no factory setting since 7 Dec 2026). A matching work-order route and attention entry name the member story, repository, exact commit and its queued proof or repair. The supervisor dispatches eligible local repair stations through their ordinary claim. Its status records the exact proof ID and executor. A registered runner consumes its own queue. A proof assigned to Claude’s local executor requires the signed-in Claude plugin and its `/factory prove <id>` command. The supervisor reconciles the verified own-test receipt at the original commit and keeps other work moving while a prerequisite is outstanding.
 
 For Development, select an existing isolated HTTPS clone for each approved GitHub repository and a named Codex permissions profile. If you keep that profile in a separate Codex config overlay, also supply its name. This option requires Python 3.11+ and reads only the selected filesystem and domain permission table. A direct story-to-repository assignment is optional when CodeBook already reports an unambiguous repository. Passing `--story` here selects its repository and does not transfer ownership.
 
@@ -90,10 +116,12 @@ python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 
 `codex mcp list` must show the signed-in `codebook` server. In a Codex session, `/mcp` lists the tools that connection really offers: look for `run_knowledge_index`, `retrieve_run_knowledge` and `report_knowledge_gap`. `status` reports the running supervisor, whose version is the `version` in the `.claude-plugin/plugin.json` of the package it was started from. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. The contract and the station prompt above are in package source from 0.34.0. A running supervisor uses them only after you stop it and start it again from that package.
 
-**The contract as a Codex skill.** From the package, `node skills/factory-manager/scripts/read-knowledge-guidance.mjs project codex` prints the file for `.agents/skills/codebook-knowledge-contract/SKILL.md`. It writes nothing: you place the file, and never over one you already have. The file enables no connector and gives no identity, permission or tool. Codex has no plugin, so the pane, `/factory` and the question before a push stay in Claude Code.
+**The contract as a Codex skill.** From the package, `node skills/factory-manager/scripts/read-knowledge-guidance.mjs project codex` prints the file for `.agents/skills/codebook-knowledge-contract/SKILL.md`. You place the file yourself, never over one you already have. The file enables no connector and gives no identity, permission or tool. The connected manager in Codex or ChatGPT presents pending owner questions and applies your answer to the change you reviewed. Claude Code provides the Factory pane, `/factory` commands and a shell hook for direct Git publication.
 
 ## Station usage
 
 The supervisor reads the final native counters for its assigned turn and sends one fenced receipt through CodeBook. It exports counts only to EvalBook projects whose trace sharing was on when the run finished. An unmeasured run stays unknown. Delivery retries and idle observation run in the supervisor process. The private supervisor status shows outstanding receipts under `usage_pending`. Interactive chats outside an assigned station have separate usage.
 
 Each new station starts a fresh thread with a 64,000-token automatic compaction threshold. This applies only to supervisor-created threads. Store the task checkpoint, repository revision and evidence on the story so the next station can retrieve what it needs.
+
+A personal question carries the affected story and an exact question ID. The supervisor delivers it to the owning chat even when its blocker has no matching action. The interactive manager records the person’s words and follows their guidance there. A refusal or deferral keeps the story on hold.

@@ -4,11 +4,11 @@ export type { Recovery, RecoveryRecord, MilestoneJournal, RetryRecord } from '..
 export type Route = { factory: string; order: string; check: number; owner: string; action: string; reason: string; recovery?: Recovery }
 type Attempt = { id?: number; attempt?: number; status?: string; decision?: string; decided_at?: string | number;
   decided_by_user_id?: number | null; retry_note?: string; reason?: string }
-export type Check = { needs_person?: boolean; latest?: Attempt | null; route?: Route | null; history?: Attempt[]; check_cannot_run?: string }
+export type Check = { needs_person?: boolean; latest?: Attempt | null; route?: Route | null; history?: Attempt[] }
 export type OrderView = { order?: string; work_order?: { reference?: string; status?: string; paused?: boolean;
   execution_limits?: { deadline_reached?: boolean; last_refusal?: string } | null }; factory_paused?: boolean;
   milestones?: { milestone: number; state?: string; check?: Check | null; fixes?: { item_id?: number; state?: string; check_id?: number; card?: {public_id?: string} | null }[] }[] }
-type Attention = { delivery?: string; kind?: string; route?: Route; factory?: string | {factory?: string}; order?: string;
+type Attention = { kind?: string; route?: Route; factory?: string | {factory?: string}; order?: string;
   check?: number; check_id?: number; why?: string; on_you?: boolean }
 export type Needs = { for_manager?: Attention[]; for_person?: Attention[] }
 
@@ -36,8 +36,9 @@ export function currentRoute(check: Check, factory: string, order: string): Rout
   return r
 }
 
+// The route alone decides: since 7 Dec 2026 a check that cannot run always goes to the manager (no factory setting).
 export function decisions(view: OrderView, needs: Needs, factory: string, order: string) {
-  const out = new Map<string, { route: Route; policy?: string }>()
+  const out = new Map<string, { route: Route }>()
   if (view.order !== order || !Array.isArray(needs?.for_manager) || !Array.isArray(needs.for_person)
       || !view.work_order || ['cancelled', 'done'].includes(view.work_order.status ?? '')) return out
   const attention = [...needs.for_person.map(row => ({row, owner: 'person'})), ...needs.for_manager.map(row => ({row, owner: 'manager'}))]
@@ -47,26 +48,23 @@ export function decisions(view: OrderView, needs: Needs, factory: string, order:
     const rows = attention.filter(({row}) => row?.kind === 'milestone_check'
       && (row.route ? row.route.check === id && row.route.order === order && row.route.factory === factory
         : (row.check_id ?? row.check) === id && row.order === order && (typeof row.factory === 'string' ? row.factory : row.factory?.factory) === factory))
-    if (check.check_cannot_run !== undefined && !['ask', 'hold', 'pass_on_story_tests', 'manager_recovery'].includes(check.check_cannot_run)) continue
-    const optedIn = check.check_cannot_run === 'manager_recovery'
     let route = currentRoute(check, factory, order)
-    if (!rows.length && optedIn && route?.action === 'hold' && !route.recovery) {
-      out.set(keyOf(route), {route, policy: check.check_cannot_run})
+    if (!rows.length && route?.action === 'hold' && !route.recovery) {
+      out.set(keyOf(route), {route})
       continue
     }
     if (rows.length !== 1) continue
     const {row, owner} = rows[0]!
-    const target = targetKey(route?.recovery)
-    if (optedIn && route?.action === 'repair') {
+    if (route?.action === 'repair' && route.recovery !== undefined) {
+      const target = targetKey(route.recovery)
       if (!target || target !== targetKey(row.route?.recovery)) continue
-    } else if (route?.recovery !== undefined || row.route?.recovery !== undefined || (optedIn && !route)) continue
+    } else if (route?.recovery !== undefined || row.route?.recovery !== undefined) continue
     if (!route && check.route == null && !row.route && check.needs_person === true && owner === 'person' && row.on_you === true && typeof row.why === 'string' && row.why.trim()) {
       route = {factory, order, check: id, owner, action: 'review', reason: row.why}
     } else if (!route || row.route?.owner !== route.owner || row.route.action !== route.action || row.route.reason !== route.reason) continue
-    if (route.action === 'review' && row.delivery === 'board_only') continue
     if (route.owner !== owner || (route.action === 'review' && row.on_you !== true)) continue
     if (route.owner === 'manager' && (view.factory_paused || view.work_order.paused || view.work_order.execution_limits?.deadline_reached)) continue
-    if (['retry', 'repair', 'review'].includes(route.action)) out.set(keyOf(route), { route, policy: check.check_cannot_run })
+    if (['retry', 'repair', 'review'].includes(route.action)) out.set(keyOf(route), { route })
   }
   return out
 }

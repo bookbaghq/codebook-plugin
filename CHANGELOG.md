@@ -5,6 +5,82 @@ not yet in a released version.
 
 ## Unreleased
 
+- Factory Controls are now Pause plus the manager agent's rules, as in CodeBook (bookbaghq/codebook-app#669). The manager skill, its references, the factory worker, the README and the Codex manager no longer name sign-off criteria, `preview_criterion_signoff`, `approve_criterion_signoff`, `settle_criterion_signoff`, the `criterion` input, the autonomy ladder or the settings `check_cannot_run`, `milestone_reruns`, `agent_approval_delivery` and `merge_outside_pull_requests`. Going alone is the manager agent's rule `allow confirm_stories(decided_by=manager)`, and the proof delegations are the owner's `allow approve_proof_definition(…)` rules, proposed with `set_agent_rules` on the owner's yes. A person who must look at the work is a person's station. The milestone hooks follow the check's route alone: a check that cannot run is the manager's, and `decide_milestone_check` is sent without `expected_policy`. Every approval request is asked in chat, so the `board_only` handling is gone. The skill carries CodeBook's ASK_ONLY sentence word for word. Needs CodeBook with #669.
+
+- An agent's allow / ask / deny rules hold in this session. When this session holds a run, `claim_work` returns the agent's rules, and the plugin checks every tool call the run's loop makes outside CodeBook's own tools against them: a deny refuses the call with the rule named, an ask asks you before it runs, and deny wins over ask over allow. CodeBook enforces the same rules on its own tools. Rules are set per agent on CodeBook's agent page (Rules), shipped with catalog agents, and changed by the manager only after your yes. Needs CodeBook with agent rules.
+- The factory confirms review findings reached EvalBook itself. After a run whose worker reported review comments finishes, the factory worker (and the Codex worker) reads `story_status` and reports the run's `evalbook_trace` line: queued, accepted with how many findings EvalBook recorded on Code Review Quality, refused with the code, retrying, or not sent and why. The manager's dispatch guide relays the same line. Nobody is asked to open EvalBook to check. Needs CodeBook with `evalbook_trace` on `story_status`.
+- Approving this computer for a local EvalBook check is asked, not granted. The manager skill and the factory worker pass what `evalbook-runner --device-challenge` printed to CodeBook's new `request_proof_device_approval`, which approves nothing: CodeBook writes your yes/no question, Claude asks it in the chat, and your yes (passed with `answer_question`) approves the computer, or your yes of the last 30 days in that factory already covers it. They no longer call `authorize_proof_host` themselves, which Claude Code's auto mode refused as "Undermining Oversight" and which made you add a permission rule by hand. No allow rule is needed. Needs CodeBook with `request_proof_device_approval`.
+- While a run is worked here, the repository guard lets its worker post review comments on the run's own repository's pull requests: `gh api repos/<owner>/<name>/pulls/<n>/comments`, `…/pulls/<n>/reviews`, `…/issues/<n>/comments` and `…/pulls/comments/<id>/replies`, with `-f`/`-F` fields, `-X POST` or `--input <file>`. It refused all of them before, as a push it could not attribute. A comment on any other repository is refused with that repository named, a loop that holds no run may not comment on a held run's repository, and a review that approves (or whose event the guard cannot read) is refused, since an approval counts toward merging. `gh pr merge`, pushes, pull requests and every other write through `gh api` are judged as before.
+- Review comments reach EvalBook. When a run's brief says the factory sends its runs to EvalBook, the factory worker (and the Codex worker) reports each inline pull request comment it posts with `run_note`, the finding as text plus the comment's pull request, link, file and line; the manager's dispatch guide says to ask for it. CodeBook sends these with the run's trace to EvalBook's Code Review Quality. Needs CodeBook with `run_note`'s review comment report.
+- In a factory's checkout, Claude asks "Use the factory for this?" (Yes/No) at the start of every new coding job instead of putting every code change through the factory. Yes runs that job through the factory, as before; No works as usual for that job, with no question before its push, pull request or merge. The next new job is asked again. Your latest answer is kept for the session and repository, and `/factory status` shows it. `/factory outside` still turns the factory off for the session, and `/factory inside` turns the question back on and counts as Yes. Your saved "I work outside the factory here" is unchanged.
+- One question path for everything that needs your yes. The manager skill, its references and the Codex manager ask with `ask_person` (a guarded call's `OWNER_APPROVAL_REQUIRED` supplies the exact action), pass your exact words to `answer_question`, and let CodeBook run the action on your yes. A no is read and never retried. The retired `review_*` tools, approval cards and decision modes are gone from the guidance, and the Codex manager's local proof host allows this computer's device through `authorize_proof_host` once per key.
+
+## 0.38.15 (6 December 2026)
+
+- Local EvalBook checks run the runner each proof declares (its URL and SHA-256), in Claude Code and in Codex, instead of the one release built into the plugin. The downloaded runner must match that SHA-256 before it runs, so a new EvalBook runner no longer needs a plugin update. A proof that declares no runner uses EvalBook runner 1.4.0.
+
+## 0.38.14 (6 December 2026)
+
+- When CodeBook refuses a call because an object or boolean arrived as a string, the plugin tells the manager that the session's tool list is older than the server's and to repeat the step from a fork of its conversation, never asking you to click or reconnect.
+
+## 0.38.13 (5 December 2026)
+
+- The manager can ask for your decision in chat when it encounters an unfamiliar blocker, then continue with your answer or keep the story on hold.
+
+## 0.38.12 (5 December 2026)
+
+- When a factory first needs a proof project, the Codex manager can ask you to link an available EvalBook project or create one in chat.
+
+## 0.38.11 (5 December 2026)
+
+- The Codex manager brings available EvalBook proof projects to the person when a signed check needs a project selection or reconnection.
+
+## 0.38.10 (5 December 2026)
+
+- When a factory requires independent review of a settings change, its manager can bring the proposal to an eligible reviewer in chat.
+
+## 0.38.9 (5 December 2026)
+
+- When a story reaches its run limit, the Codex manager can show the owner CodeBook's proposed factory-wide limit in chat. Stories waiting on the same change share one question.
+
+## 0.38.8 (5 December 2026)
+
+- The Codex manager asks in chat before enrolling this computer for a specific local EvalBook proof. Approval resumes the same proof and key. A decline leaves the check unclaimed.
+
+## 0.38.7 (4 December 2026)
+
+- Codex now discovers approved local checks for its signed-in person and runs the pinned EvalBook container client, including when the owner answered in ChatGPT. A proof-only watcher adds this behavior alongside an older supervisor.
+
+## 0.38.6 (4 December 2026)
+
+- The Codex manager and questions-only watcher now surface station decisions, missing focused checks, budget and governance holds, and pending command reviews addressed to the signed-in person.
+
+## 0.38.5 (4 December 2026)
+
+- An existing Codex manager can now receive desktop notifications for its workflow’s pending decisions through a separate questions-only watcher. The watcher uses the signed-in CodeBook connection without starting workers or model turns.
+
+## 0.38.4 (4 December 2026)
+
+- Codex notifies the owner about milestone retries and individual criteria waiting for their sign-off. Opening a notification uses the workflow’s connector review.
+
+## 0.38.3 (4 December 2026)
+
+- Desktop notifications tell you how to review a waiting decision in Codex or ChatGPT. Manager status includes the CodeBook connector call for your workflow, including when the supervisor is stopped.
+
+## 0.38.2 (4 December 2026)
+
+- Codex also notifies the owner when a followed story asks a personal question such as a spending decision. The manager checks that the question is still open before asking for the answer in chat.
+
+## 0.38.1 (4 December 2026)
+
+- The Codex supervisor now hands blocked draft publications to the interactive manager. The owner can review each draft in chat, alongside any pending EvalBook permission.
+
+## 0.38.0 (4 December 2026)
+
+- The interactive manager presents CodeBook’s settings questions in chat, including a separate first-use grant. The Codex supervisor records pending EvalBook permission questions for followed stories without starting a model turn.
+- Local checks assigned to EvalBook use its verified runner. The plugin also supports approved Chromium checks in a local Linux container on macOS and story browser checks against a pinned loopback fixture.
+- Background native proof checks load in the plugin and recover when their process group is confirmed stopped.
+
 ## 0.37.0 (29 November 2026)
 
 - The manager skill and the worker agent carry the server's three proof-reuse sentences: reuse a verified proof at the pull request's head, after a failure ask again with `retry_of` so only what failed runs, and leave the whole suite to the milestone check (codebook-app #300).

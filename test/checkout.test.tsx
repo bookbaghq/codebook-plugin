@@ -40,12 +40,14 @@ type World = {
   ran: string[]
   clock: ReturnType<typeof mock.clock>
   below: 'allow' | 'ask' | 'deny'
+  /** What the person picks (or types under Other) in an AskUserQuestion dialog; null dismisses it. */
+  said: string | null
 }
 
 function world(on: On, start: Partial<World> = {}): World {
   forgetCheckouts()
   forgetShell()
-  const w = { cwd: '/work/shop', session: 'session-a', answers: (args: Answer) => (String(args.repository).toLowerCase() === 'acme/shop' ? factoryAnswer() : noFactory(String(args.repository))), connected: true, asked: [], gitRuns: [], ran: [], below: 'allow', ...start } as World
+  const w = { cwd: '/work/shop', session: 'session-a', answers: (args: Answer) => (String(args.repository).toLowerCase() === 'acme/shop' ? factoryAnswer() : noFactory(String(args.repository))), connected: true, asked: [], gitRuns: [], ran: [], below: 'allow', said: 'Yes', ...start } as World
   mock.store(on)
   w.clock = mock.clock(on, { now: 1_000_000 })
   on('session.cwd', () => ({ value: w.cwd }))
@@ -85,6 +87,12 @@ function world(on: On, start: Partial<World> = {}): World {
       w.ran.push(String((e as { command?: unknown }).command))
       return { result: { stdout: '', stderr: '', interrupted: false } as never }
     }
+    // The person's answer in the AskUserQuestion dialog (w.said); a dismissed dialog is the engine's refusal.
+    if (tool === 'AskUserQuestion') {
+      const questions = ((e as { questions?: { question: string }[] }).questions ?? [])
+      if (w.said === null) return { deny: 'The user dismissed the question.' }
+      return { result: { questions, answers: Object.fromEntries(questions.map(one => [one.question, w.said])) } as never, text: `answered ${w.said}` }
+    }
     const data = tool === OWN + 'claim_work' ? { run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repository: { name: 'acme/shop' } } } }
       : tool === OWN + 'checkout_factory' ? factoryAnswer()
         : tool === OWN + 'work_outside_factory' ? { repository: 'acme/shop', outside: true }
@@ -99,6 +107,18 @@ function world(on: On, start: Partial<World> = {}): World {
 const blockOf = async ($: Engine) => (await $.prompt.context({ blocks: [{ name: 'currentDate', text: 'today' }] })).blocks.find((b: { name: string }) => b.name === 'codebookFactory')?.text ?? null
 const noteOf = async ($: Engine, text = 'add a refund button') => ((await $.prompt.submit({ text } as never)) as { context?: string[] }).context ?? []
 const check = async ($: Engine, command: string) => $.tool.check({ tool: 'Bash', input: { command } } as never)
+
+const QUESTION = 'Use the factory for this?'
+const YES_LINE = 'The person said Yes: this job goes through the factory. At the next new coding job, ask "Use the factory for this?" again.'
+const NO_NOTE = 'CodeBook: the person said No: this job works as usual, not through the factory. At the next new coding job, ask "Use the factory for this?" again.'
+const MANAGER = 'In this session you are that factory\'s manager for every request that changes code'
+/** The model asks with AskUserQuestion, as the note words it, and the person answers `said` (null dismisses it). */
+const ask = async ($: Engine, w: World, said: string | null, question = QUESTION) => {
+  w.said = said
+  const options = [{ label: 'Yes', description: 'Run this job through the factory: story, proceed?, stations' }, { label: 'No', description: 'Work as usual for this job' }]
+  return (await $.tool.call({ tool: 'AskUserQuestion', questions: [{ question, header: 'Factory', options, multiSelect: false }] } as never)) as { deny?: string; context?: readonly string[] }
+}
+const status = async ($: Engine) => String((await $.command.run({ command: 'factory', args: 'status' } as never)).text ?? '')
 
 test('an origin is read as a host and a name, whatever its spelling, and never keeps a user name or a token', async () => {
   expect(remoteOf('https://github.com/Acme/Shop.git')).toEqual({ host: 'github.com', name: 'Acme/Shop' })
@@ -122,6 +142,8 @@ test('in a factory\'s checkout the conversation is given the manager\'s instruct
   await $.session.start({ cwd: '/work/shop' } as never)
   const text = await blockOf($)
   expect(text).toContain('this folder (/work/shop) is a checkout of acme/shop, which the CodeBook factory "Shop" works on')
+  // With no answer yet the note asks "Use the factory for this?" first; the manager's skill is for a Yes (or nobody to ask).
+  expect(text).toContain(`ask the person with the AskUserQuestion tool: question "${QUESTION}"`)
   expect(text).toContain('use the codebook:factory-manager skill')
   expect(text).toContain(INSTRUCTIONS)
   expect(text).toContain('/factory outside')
@@ -303,9 +325,12 @@ test('/factory outside turns the factory off for this session only, and /factory
   expect((await check($, 'git push origin main')).decision).toBe('ask')
   w.session = 'session-a'
   const on2 = await $.command.run({ command: 'factory', args: 'inside' } as never)
-  expect(on2.text).toBe('This session works through the factory "Shop" in acme/shop again.')
+  expect(on2.text).toBe('This session works through the factory "Shop" in acme/shop again: this job goes through the factory, and the next new job asks "Use the factory for this?".')
   expect((await check($, 'git push origin main')).decision).toBe('ask')
-  expect((await noteOf($, 'back inside'))[0]).toContain(INSTRUCTIONS)
+  // Back inside counts as Yes for the job at hand: the manager's note, and the question again at the next new job.
+  const back = (await noteOf($, 'back inside'))[0]
+  expect(back).toContain(INSTRUCTIONS)
+  expect(back).toContain('The person said Yes: this job goes through the factory.')
   // In a folder no factory works on there is nothing to turn off.
   w.cwd = '/tmp/notes'
   expect((await $.command.run({ command: 'factory', args: 'outside' } as never)).text).toContain('not a git checkout with an origin')
@@ -317,6 +342,13 @@ test('the person\'s own "I work outside the factory here" is respected: nothing 
   expect(await noteOf($)).toEqual([])
   expect((await check($, 'git push origin main')).decision).toBe('allow')
   expect((await $.command.run({ command: 'factory', args: 'outside' } as never)).text).toContain('You already work outside the factory in acme/shop, in every assistant')
+  // No "Use the factory for this?" either: the note never asks it here, and an answer to it changes nothing.
+  const answered = await ask($, w, 'Yes')
+  expect(answered.context ?? []).toEqual([])
+  expect(await blockOf($)).toBeNull()
+  expect(await noteOf($, 'after a Yes')).toEqual([])
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+  expect(await status($)).toContain('you work outside the factory here, in every assistant')
   expect(w.asked.length).toBe(1)
 })
 
@@ -374,4 +406,165 @@ test('the note says what only Claude Code does, and falls back to the tool when 
   expect(bare).toContain('the CodeBook factory "Shop", "Billing" works on')
   expect(bare).toContain('Call the CodeBook connector\'s checkout_factory tool (repository "Acme/Shop", host "github.com")')
   expect(bare).toContain('A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.')
+})
+
+// ── "Use the factory for this?" at the start of every new coding job (SD-402) ──
+
+test('the note asks "Use the factory for this?" at the start of every new coding job and still carries CodeBook\'s instructions', async ($, on) => {
+  world(on)
+  await $.session.start({ cwd: '/work/shop' } as never)
+  const text = await blockOf($)
+  expect(text).toContain('CodeBook: this folder (/work/shop) is a checkout of acme/shop, which the CodeBook factory "Shop" works on. At the start of each new coding job here, before you do anything for it, ask the person with the AskUserQuestion tool: question "Use the factory for this?", header "Factory", options "Yes" and "No".')
+  expect(text).toContain('A new coding job is a request that would change code, open a pull request or merge one, and is not a continuation, correction or follow-up of the job you are already working on.')
+  expect(text).toContain('Do not ask for a question, an explanation or a read, and do not ask again within the same job.')
+  expect(text).toContain('An explicit request for the factory (/factory run, manage or follow, or "run this in the factory") is a Yes: do not ask.')
+  expect(text).toContain('If nobody can be asked (you have no AskUserQuestion tool), work through the factory as the instructions below say: you are its manager for the request, use the codebook:factory-manager skill, and do not make the change yourself.')
+  // CodeBook's own words follow unchanged, then what only Claude Code adds, then the standing decisions.
+  expect(text).toContain(INSTRUCTIONS)
+  expect(text).toContain('In Claude Code:')
+  expect(text).toContain('Standing decisions:')
+  // No answer yet: the manager's own sentence is not given, and a push is still put to the person as today.
+  expect(text).not.toContain(MANAGER)
+  expect((await check($, 'git push origin main')).decision).toBe('ask')
+  expect(await noteOf($)).toEqual([])
+})
+
+test('answering Yes runs this job through the factory and the next new job is asked again', async ($, on) => {
+  const w = world(on)
+  await $.session.start({ cwd: '/work/shop' } as never)
+  await blockOf($)
+  const answered = await ask($, w, 'Yes')
+  expect(answered.context?.length).toBe(1)
+  const yes = answered.context?.[0] ?? ''
+  expect(yes).toContain(MANAGER)
+  expect(yes).toContain('use the codebook:factory-manager skill')
+  expect(yes).toContain(YES_LINE)
+  expect(yes).toContain(INSTRUCTIONS)
+  expect(yes).toContain('Standing decisions:')
+  // Within the job answered Yes, the question is not offered again.
+  expect(yes).not.toContain('ask the person with the AskUserQuestion tool')
+  // The next prompt does not repeat it; after a compaction the conversation gets the same Yes note again.
+  expect(await noteOf($, 'and a test for it')).toEqual([])
+  await w.clock.advance(6000)
+  expect(await blockOf($)).toBe(yes)
+  // A push, a pull request and a merge in the checkout are still put to the person.
+  for (const command of ['git push origin main', 'gh pr create --draft --title x', 'gh pr merge 12 --squash']) expect((await check($, command)).decision).toBe('ask')
+})
+
+test('answering No works as usual for this job, no question before a push, and the next new job is asked again', async ($, on) => {
+  const w = world(on)
+  await $.session.start({ cwd: '/work/shop' } as never)
+  await blockOf($)
+  const answered = await ask($, w, 'No')
+  expect(answered.context).toEqual([NO_NOTE])
+  // No manager instructions, and nothing asked before a push, a pull request or a merge.
+  for (const command of ['git push origin main', 'gh pr create --draft --title x', 'gh pr merge 12 --squash']) expect((await check($, command)).decision).toBe('allow')
+  expect(await noteOf($, 'go on')).toEqual([])
+  await w.clock.advance(6000)
+  const after = await blockOf($)
+  expect(after).toBe(NO_NOTE)
+  expect(after).not.toContain(INSTRUCTIONS)
+  // Another session in the same folder is unaffected: it is asked, and its push is put to the person.
+  w.session = 'session-b'
+  expect(await blockOf($)).toContain(`question "${QUESTION}"`)
+  expect((await check($, 'git push origin main')).decision).toBe('ask')
+})
+
+test('the latest answer to "Use the factory for this?" decides the current job', async ($, on) => {
+  const w = world(on)
+  await blockOf($)
+  expect((await ask($, w, 'No')).context).toEqual([NO_NOTE])
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+  // No, then Yes: back in the factory, with the push question.
+  const yes = await ask($, w, 'Yes')
+  expect(yes.context?.[0]).toContain(MANAGER)
+  expect(yes.context?.[0]).toContain(YES_LINE)
+  expect((await check($, 'git push origin main')).decision).toBe('ask')
+  expect(await status($)).toContain('This job goes through the factory (you said Yes). The next new job asks again.')
+  // Yes, then No: out again.
+  expect((await ask($, w, 'No')).context).toEqual([NO_NOTE])
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+  expect(await status($)).toContain('This job works as usual (you said No). The next new job asks again.')
+})
+
+test('only a Yes or No to "Use the factory for this?" in a factory\'s checkout is recorded', async ($, on) => {
+  const w = world(on)
+  await blockOf($)
+  const nothing = async () => {
+    expect(await status($)).toContain('Not asked yet: the next new coding job here asks "Use the factory for this?".')
+    expect((await check($, 'git push origin main')).decision).toBe('ask')
+  }
+  // An answer typed under Other.
+  expect((await ask($, w, 'No, just the tests')).context ?? []).toEqual([])
+  await nothing()
+  // A dismissed question.
+  const dismissed = await ask($, w, null)
+  expect(dismissed.deny).toBe('The user dismissed the question.')
+  await nothing()
+  // Another question, answered No.
+  expect((await ask($, w, 'No', 'Use the factory for the tests?')).context ?? []).toEqual([])
+  expect((await ask($, w, 'No', 'Which library should we use?')).context ?? []).toEqual([])
+  await nothing()
+  // The question asked outside a factory's checkout.
+  w.cwd = '/work/other'
+  w.answers = args => (args.repository === 'Acme/Shop' ? factoryAnswer() : noFactory(String(args.repository)))
+  expect((await ask($, w, 'No')).context ?? []).toEqual([])
+  w.cwd = '/work/shop'
+  await nothing()
+  // The same question in the checkout is heard.
+  expect((await ask($, w, 'No')).context).toEqual([NO_NOTE])
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+})
+
+test('/factory outside, /factory inside and /factory status follow the per-job answer', async ($, on) => {
+  const w = world(on)
+  await $.session.start({ cwd: '/work/shop' } as never)
+  await blockOf($)
+  expect(await status($)).toContain('This folder: a checkout of acme/shop, worked by the factory "Shop". Not asked yet: the next new coding job here asks "Use the factory for this?".')
+  await ask($, w, 'Yes')
+  expect(await status($)).toContain('This folder: a checkout of acme/shop, worked by the factory "Shop". This job goes through the factory (you said Yes). The next new job asks again.')
+  await ask($, w, 'No')
+  expect(await status($)).toContain('This job works as usual (you said No). The next new job asks again.')
+  // Outside for the session: no note, no question, no push question; an answer then changes nothing.
+  const off = await $.command.run({ command: 'factory', args: 'outside' } as never)
+  expect(off.text).toContain('does not ask "Use the factory for this?"')
+  expect(await status($)).toContain('Outside the factory for this session (/factory outside). /factory inside turns the question back on.')
+  expect(await blockOf($)).toBeNull()
+  expect((await ask($, w, 'Yes')).context ?? []).toEqual([])
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+  expect(await status($)).toContain('Outside the factory for this session')
+  // Inside again: the question is back on, and this job counts as Yes.
+  await $.command.run({ command: 'factory', args: 'inside' } as never)
+  expect(await status($)).toContain('This job goes through the factory (you said Yes). The next new job asks again.')
+  expect((await check($, 'git push origin main')).decision).toBe('ask')
+  const note = (await noteOf($, 'inside again'))[0] ?? ''
+  expect(note).toContain(MANAGER)
+  expect(note).toContain(YES_LINE)
+})
+
+test('a session\'s factory answer is swept after thirty days like its other checkout state', async ($, on) => {
+  const w = world(on)
+  // (No session starts until the end: a started session ticks every second, which a month's advance cannot carry.)
+  const day = 24 * 3600 * 1000
+  await blockOf($)
+  await ask($, w, 'No')                         // session-a, on day 0
+  w.session = 'session-b'
+  await ask($, w, 'No')                         // session-b, on day 0
+  await w.clock.advance(21 * day)
+  w.session = 'session-d'
+  await blockOf($)
+  await ask($, w, 'No')                         // session-d, on day 21
+  await w.clock.advance(10 * day)
+  // Day 31: session-b starts. session-a's answer is past thirty days and goes; session-d's (ten days old) stays, and so
+  // does the starting session's own, however old.
+  w.session = 'session-b'
+  await $.session.start({ cwd: '/work/shop' } as never)
+  expect(await status($)).toContain('This job works as usual (you said No).')
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+  w.session = 'session-d'
+  expect(await status($)).toContain('This job works as usual (you said No).')
+  expect((await check($, 'git push origin main')).decision).toBe('allow')
+  w.session = 'session-a'
+  expect(await status($)).toContain('Not asked yet: the next new coding job here asks "Use the factory for this?".')
+  expect((await check($, 'git push origin main')).decision).toBe('ask')
 })

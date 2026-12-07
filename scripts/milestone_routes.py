@@ -44,8 +44,6 @@ def decisions(view, attention, factory, order):
         if not isinstance(milestone, dict) or not isinstance(milestone.get("check"), dict):
             continue
         check = milestone["check"]
-        if check.get("check_cannot_run") is not None and check["check_cannot_run"] not in ("ask", "hold", "pass_on_story_tests", "manager_recovery"):
-            continue
         attempt = (check.get("latest") or {}).get("id")
         if type(attempt) is not int or attempt <= 0:
             continue
@@ -62,26 +60,23 @@ def decisions(view, attention, factory, order):
                 number = target.get("check", target.get("check_id"))
                 if room == factory and target.get("order") == order and type(number) is int and number == attempt:
                     rows.append((owner, row))
-        policy = check.get("check_cannot_run")
         route = check.get("route")
-        if policy == "manager_recovery" and not rows and isinstance(route, dict) and (
+        if not rows and isinstance(route, dict) and (
                 route.get("factory") == factory and route.get("order") == order and route.get("check") == attempt
                 and route.get("owner") == "none" and route.get("action") == "hold" and not route.get("recovery")
                 and check.get("needs_person") is not True and isinstance(route.get("reason"), str) and route["reason"].strip()):
-            out[f"{factory}:{order}:{attempt}:hold"] = (route, policy)
+            out[f"{factory}:{order}:{attempt}:hold"] = route
             continue
         if len(rows) != 1:
             continue
         owner, row = rows[0]
-        if policy != "manager_recovery" and route is None and row.get("route") is None and owner == "person" and check.get("needs_person") is True and row.get("why"):
+        if route is None and row.get("route") is None and owner == "person" and check.get("needs_person") is True and row.get("why"):
             route = dict(factory=factory, order=order, check=attempt, owner=owner, action="review", reason=row["why"])
         elif not isinstance(route, dict) or route != row.get("route"):
             continue
         action = route.get("action")
-        if action == "review" and row.get("delivery") == "board_only":
-            continue
         target = recovery_id(route.get("recovery"))
-        recovery = policy == "manager_recovery" and action == "repair" and target
+        recovery = action == "repair" and target
         if ("recovery" in route and not recovery) or (action == "repair" and not recovery):
             continue
         if (route.get("owner") != owner or action not in ("retry", "review", "repair") or OWNERS.get(action) != owner
@@ -92,7 +87,7 @@ def decisions(view, attention, factory, order):
         if action in ("retry", "repair") and (view.get("factory_paused") or work.get("paused") or (work.get("execution_limits") or {}).get("deadline_reached")):
             continue
         key = f"{factory}:{order}:{attempt}:{action}"
-        out[key + (":" + target if target else "")] = (route, policy)
+        out[key + (":" + target if target else "")] = route
     return out
 
 

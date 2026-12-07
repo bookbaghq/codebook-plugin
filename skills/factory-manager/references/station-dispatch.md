@@ -1,6 +1,6 @@
 # Dispatch ordinary stations
 
-For a missing capability, record the hold and read the delivery on the matching request from CodeBook. If it is `board_only`, keep it on the board and continue other eligible station work. Wait for the capability, the setting or the decision to change. This also applies to a pending recipe or proof preview whose owner is the person. Keep existing personal approvals when delivery is `chat`, absent or unknown.
+For a missing capability, record the hold, ask the matching request from CodeBook in chat once, and continue other eligible station work. Wait for the capability, the setting or the decision to change. This also applies to a pending recipe or proof preview whose owner is the person.
 
 
 Read the relevant model, capacity, overlap or recipe case when dispatch needs it; the ordinary loop is in the main skill.
@@ -16,12 +16,12 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
   working #58 at Build, spawned here."
   - **Proof.** A station whose pass needs a proof run says so in its brief (`brief.proof.required`). The worker first checks for relevant verified evidence already at the exact head. When it is absent, the worker requests only the required approved command/selection allowed by the user's test scope; an authorized executor runs and reports it. Neither you nor the worker reports a verified proof. If only a disallowed broad recipe is available, report the missing supported selection without executing it. If CodeBook records a pass as blocked for
     "NO PROOF RUN", the checks did not run at the pull request's head commit: say so and identify the missing executor or check. Do not repeat development when only proof capability is missing; finish the station truthfully blocked and resume after that capability or evidence changes.
-  - **No recipe.** First check the delivery on any recorded approval for this capability. Leave a `board_only` request pending on the board. For chat delivery or a legacy server, apply the recipe rule below.
+  - **No recipe.** First match any recorded approval for this capability, then apply the recipe rule below.
 
     When a check or a proof cannot run because the repository has no recipe, do not stop there. Read
     the repository (its package scripts, CLAUDE.md and Dockerfile) and propose the recipe yourself. Where the factory
     lets you go alone it is saved and the check runs again; otherwise ask the person to save it. Passing a check by
-    hand is the last resort. This does not authorize self-verification or overriding a required proof or human sign-off. How: `run_recipe_change { factory, repository?, step, value, reason }`, one call a step
+    hand is the last resort. This does not authorize self-verification or overriding a required proof or a person's station. How: `run_recipe_change { factory, repository?, step, value, reason }`, one call a step
     (`install`, `build`, `test`, `lint`, `typecheck`, `start`, `health_url`, `seed`), each one line as it is run from
     the repository's root. With no `run` it is your own proposal: its answer says whether the step was saved or
     waits for the person under Factory settings → Proof runs, and which checks were asked for again. A step of a
@@ -33,8 +33,8 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     and the proof run that decided it. When a pass is recorded blocked or failed and the card names acceptance criteria
     ("did not produce verified evidence for…", or "The story's acceptance criteria wait on it"), read them out with
     each `why`, and route only the actual gap: a missing named test or failing code needs a fix; missing execution capability needs that capability. Existing passing exact-head evidence is reused, not rerun merely for a new station. A push puts every run-shown criterion back to `none` until a
-    proof runs on the new commit. A `sign_off` criterion waits for the person on the story's card on the website: tell
-    them which, with the story's link; you cannot sign it.
+    proof runs on the new commit. No criterion waits for a person's sign-off: a person who must look at the work is
+    a person's station in the workflow.
   - **The model.** CodeBook picks it: `manager_brief.stations[].model.here` (the same as the run's
     `brief.run_here.model.here`). Pass `here.claude` (`haiku`, `sonnet`, `opus` or `fable`) as `model`; when it is
     null, leave `model` out (the session's own model: a station that writes code, or a crew). When the person names a
@@ -68,9 +68,9 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     cards_at_once }`. Or several agents sharing it, `set_parallel { factory, station, agents: ["Maya", "Priya"] }`
     (after `install_agent` if the second is not installed), which is worth it when they should differ in skill or model;
     more runs of the same agent go just as fast. Each is an offer: carry on meanwhile, and change it on the person's
-    yes. A station's limit and its agents are factory settings: change them only where
-    `manager_brief.settings.manager_may_change` is true, and otherwise tell the person they are in the station's own
-    settings (click the station on the board). A computer running many test suites
+    yes. A station's limit and its agents are factory settings. For a requested change, follow the in-chat
+    permission and confirmation procedure in [operating policy](operating-policy.md). On older servers, follow
+    `manager_brief.settings.manager_may_change` and the documented legacy rule. A computer running many test suites
     at once slows down, and tests that share a port or database can fail each other: if that happens, offer a lower number.
   - **Two cards touching the same files.** Workers say what they expect to change (`declare_work`), and CodeBook compares
     it with open pull requests. `manager_brief.working_on`, `story_status.working_on` and a `run.overlap` event say which
@@ -80,6 +80,8 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     to (a changelog, a list of routes), let both carry on. Say which in one line: "#29 waits for #26: both change
     `billing/invoice.js`, and #26 is already in QA." Never ask the person which goes first.
 - **A QA station** (`kind: "qa"`, or `run_here.testing`): delegate an independent review of the change and acceptance criteria. Reuse relevant exact-head evidence and run checks for uncovered behavior or findings, following [evidence and handoffs](evidence-and-handoffs.md). The station's required checks and proof gate still apply.
+- **Review comments**: when the brief says the factory sends its runs to EvalBook, tell the worker to report each inline pull request comment it posts with `run_note`, as the factory-worker's step 3 says. A comment posted with `gh` and not reported never reaches EvalBook's Code Review Quality.
+- **Confirming they reached EvalBook**: after such a run finishes, read `story_status` and relay the run's `evalbook_trace.line` from its station in `stations` (queued, accepted with how many findings EvalBook recorded on Code Review Quality, refused with the code, retrying, or not sent and why). Still queued: read it again a minute later. Refused or failed: say so with the code. Never tell the person to open EvalBook to check.
 - **A running app**: follow [local testing](local-testing.md) only when a criterion requires it. Tests run on a local copy of the app, never on production. The station's agent builds it from the checkout, starts it on free ports with a throwaway database, seeds it, and creates its own test accounts and organisations there, with stand-ins for sign-in and outside services. Here the checkout is the worker's own worktree: never the person's checkout, running app, ports or database.
 - **Proofs**: Before you ask for a proof, read the story's proofs: when a verified passing proof exists at the pull request's head commit, use it and do not run it again. After a failed proof, ask again with retry_of set to that proof, so only the test files that failed or did not load run. The whole suite is the milestone check's job after the stories merge.
 - Before a story waits for a person, try the local route first. If it can be finished with a stand-in, a recorded response or a contract test, have it finished that way, with what was not checked written on the card. A story that still waits says in one sentence what only the person can give. A stand-in cannot satisfy a criterion that specifically requires the real service or actual browser behavior.

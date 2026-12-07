@@ -1,6 +1,7 @@
 """One disposable local host lifecycle. No network, account, model or actual factory."""
 import json
 import os
+import re
 import runpy
 import shutil
 import threading
@@ -35,6 +36,15 @@ def fake_server():
         method, params = msg["method"], msg["params"]
         cfg = json.loads((root/"factory.json").read_text())
         turns = json.loads((root/"turns.json").read_text())
+        if cfg.get("questions_only"):
+            assert method in ("initialize", "account/read", "thread/start", "mcpServer/tool/call")
+            if method == "thread/start":
+                assert params["ephemeral"] is True and params["sandbox"] == "read-only"
+            if method == "mcpServer/tool/call":
+                assert params["server"] == "codebook" and params["tool"] == "needs_you"
+                assert params["arguments"] == {**SCOPE, "view": "person"}
+                with (root/"question_reads").open("a") as log:
+                    log.write("read\n")
         value = {}
         if method == "account/read":
             value = {"account": {"type": "chatgpt"}}
@@ -53,6 +63,9 @@ def fake_server():
                 assert params["threadId"] == "observe"
             if tool == "factory_events":
                 data = {"last_event": cfg["cursor"], "events": cfg.get("events", [])}
+            elif tool == "local_proofs":
+                assert args == SCOPE
+                data = {"proofs": []}
             elif tool == "manager_brief":
                 rows = [{"ready": ready, "workflow": "Software", "story": story,
                          "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}], decided_by: "manager" }}',
@@ -85,7 +98,13 @@ def fake_server():
             elif tool == "work_orders":
                 data = {"order": args["order"], "work_order": {"status": "open"}, "milestones": []}
             elif tool == "needs_you":
-                data = {"for_person": [], "for_manager": []}
+                rows = cfg.get("questions", [])
+                counts = {"for_person": len(rows), "for_manager": 0, "by_kind": {}}
+                data = {"view": args.get("view", "manager"), "items": rows, "total": len(rows),
+                        "on_you": sum(row.get("on_you") is True for row in rows), "counts": counts,
+                        "digest": {}, "next": ""}
+                if args.get("view") != "person":
+                    data.update(for_person=rows, for_manager=[])
             elif tool == "factory_operations":
                 data = {"snapshot": {"control": {"paused": cfg["paused"]}, "tiles": cfg.get("tiles", {}), "status": cfg.get("status", {}), "holds": []}}
             elif tool == "list_my_work":
@@ -691,11 +710,350 @@ def signed_out_hold():
         assert "thread/start" not in calls and "turn/start" not in calls
 
 
+def owner_question_handoff():
+    """codex manager uses ask_person and answer_question for every owner question"""
+    api = runpy.run_path(str(SCRIPT))
+    scope = dict(SCOPE)
+    config = dict(scope, stories=["#372"], manage_ready=False)
+    grouped = dict(story="owned", reference="#372")
+    primary = dict(story="primary", reference="#371")
+    setting = {"tool": "change_factory_setting", "args": {"factory": scope["factory"], "setting": "max_runs_per_card",
+                                                          "value": "2", "reason": "Raise the per-story limit to 2."}}
+    calls = []
+
+    class ReadHost:
+        def tool(self, name, **args):
+            calls.append(name)
+            raise AssertionError(f"unexpected unattended action {name}")
+
+    def question(**changes):
+        return {**dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]}, story=grouped,
+                       kind="question", reserved="spending", answer_with=["answer_question"], question_id=51,
+                       question="Raise the limit from 1 to 2 runs per story?", on_you=True, delivery="chat",
+                       proposed_action=setting, yes_no=True), **changes}
+
+    with tempfile.TemporaryDirectory() as scratch:
+        manager = api["Manager"](Path(scratch), config, ReadHost())
+        alerts = []
+        manager.notify_question = lambda: alerts.append(True)
+        story_question = question()
+        manager.observe_settings_questions({"for_person": [story_question, story_question]})
+        manager.observe_settings_questions({"for_person": [story_question]})
+        assert alerts == [True] and manager.state["interaction_required"] is True
+        assert manager.state["settings_questions"] == {"question:owned:51": {
+            "story": "owned", "question_id": 51, "question": story_question["question"],
+            "answer": {"tool": "answer_question", "arguments": {"story": "owned", "kind": "escalation", "question": 51}},
+            "proposed_action": setting}}
+
+        # A factory-wide question (a setting asked on the factory) reaches its owner whatever stories are assigned.
+        manager.config = dict(scope, stories=[], manage_ready=False)
+        factory_question = question(story=None, workflow=None, question_id=60, reserved="settings",
+                                    question="Turn on Send to EvalBook for this factory?")
+        manager.observe_settings_questions({"for_person": [factory_question]})
+        assert manager.state["settings_questions"] == {f"question:{scope['factory']}:escalation:60": {
+            "question_id": 60, "question": factory_question["question"],
+            "answer": {"tool": "answer_question", "arguments": {"factory": scope["factory"], "kind": "escalation", "question": 60}},
+            "proposed_action": setting}}
+        manager.config = config
+
+        # The run and escalation bindings CodeBook returns are what answer_question receives, unchanged.
+        binding = {"kind": "escalation", "story": "owned", "question": 52}
+        unfamiliar = question(kind="new_blocker", reserved=None, answer_with=None, answer_args=binding, question_id=52,
+                              situation="manager_blocker", question="Which launch window?", proposed_action=None,
+                              **{"for": "person"})
+        manager.observe_settings_questions({"for_person": [unfamiliar]})
+        record = manager.state["settings_questions"]["question:owned:escalation:52"]
+        assert record["answer"] == {"tool": "answer_question", "arguments": binding} and record["answer_args"] == binding
+        assert record["situation"] == "manager_blocker" and "proposed_action" not in record
+
+        # Out of scope, or already answered no: nothing to ask.
+        excluded = [question(on_you=False), question(delivery=None), question(factory={"factory": "other"}),
+                    question(story=primary), question(workflow={"workflow": "otherWorkflow"}), question(question_id=0),
+                    question(answer_with=[]), question(reserved=None), question(question=" "),
+                    question(status="declined"), question(approved=False),
+                    question(story=None, workflow={"workflow": "otherWorkflow"}, question_id=61)]
+        manager.observe_settings_questions({"for_person": excluded})
+        assert manager.state["settings_questions"] == {} and not manager.state["interaction_required"]
+
+        # The old per-kind review packets are not questions any more: CodeBook asks each of them with ask_person.
+        base = dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]}, story=grouped,
+                    on_you=True, delivery="chat")
+        retired = [
+            dict(base, evalbook_consent=dict(status="pending", can_answer=True, question_id="q42", question="Allow?")),
+            dict(base, draft_publication=dict(id=23, status="pending", can_answer=True, question="Publish?"),
+                 review_args={"story": "owned", "decision": 23}),
+            dict(base, kind="proof_host", proof_host=dict(decision=15, status="pending", can_answer=True, question="Allow?"),
+                 review_args={**scope, "decision": 15}, answer_with=["review_proof_host"]),
+            dict(base, story=None, workflow=None, kind="factory_change", decision="fe844cab-aaec-495a-9502-34f7f15b1c53",
+                 status="pending", can_answer=True, reserved="person_approval", answer_with=["review_factory_change"],
+                 question="Approve?", review_args={"factory": scope["factory"], "change": "fe844cab-aaec-495a-9502-34f7f15b1c53"}),
+            dict(base, kind="command", command_run_id=7, answer_with=[]),
+            dict(base, story=None, kind="milestone_check", answer_with=["review_milestone_retry"],
+                 route=dict(factory=scope["factory"], order="wo73", check=97, owner="person", action="review"),
+                 review_args=dict(scope, order="wo73", check=97), milestone_retry={"question": "Start attempt six?"}),
+            dict(base, kind="blocked", run=4, reserved="person_approval", answer_with=["change_factory_setting"],
+                 blocked_on={"missing": "evalbook_policy"}, question="Allow external runtimes?",
+                 review_args={"factory": scope["factory"], "setting": "allow_external_runtimes", "value": "on", "reason": "r"}),
+        ]
+        manager.config = dict(config, manage_ready=True)
+        manager.observe_settings_questions({"for_person": retired})
+        assert manager.state["settings_questions"] == {} and not calls
+
+
+    source = SCRIPT.read_text()
+    assert not re.search(r"\breview_[a-z_]+", source) and "evalbook_consent" not in source
+    text = api["prompt"](dict(SCOPE), dict(key="story:1", story="story", run=1, station="Development", agent="Alex"))
+    assert "OWNER_APPROVAL_REQUIRED" in text and "ask_person" in text and "answer_question" in text
+    assert "Never answer for the owner" in text and "never repeat a declined call" in text
+
+
+def owner_declined_not_retried():
+    """codex manager does not retry an action the owner declined"""
+    api = runpy.run_path(str(SCRIPT))
+    # A guarded refusal becomes the owner's question, carrying CodeBook's question id and the exact call.
+    action = {"tool": "decide_milestone_check", "args": {"factory": SCOPE["factory"], "order": "wo7", "check": 84}}
+    host = object.__new__(api["Host"])
+    host.call = lambda method, params: {"isError": True, "structuredContent": {"error": {
+        "code": "OWNER_APPROVAL_REQUIRED", "message": "Asked the owner.", "question": 61, "asked": True,
+        "ask_person": {"proposed_action": action}}}}
+    try:
+        host.tool_in("thread", "decide_milestone_check", **action["args"])
+        raise AssertionError("an OWNER_APPROVAL_REQUIRED answer must stop the call")
+    except api["OwnerQuestion"] as asked:
+        assert asked.question == 61 and asked.proposed_action == action
+        assert isinstance(asked, api["Hold"]) and isinstance(asked, api["local_evalbook"].OwnerApproval)
+    # The milestone retry it guarded is handed over once and never re-issued, across ticks and a restart.
+    sys.dont_write_bytecode = True
+    from milestone_manager import declined_retry_not_repeated
+    declined_retry_not_repeated()
+    # A question already answered no is not surfaced for another answer.
+    rows = [{"factory": {"factory": SCOPE["factory"]}, "workflow": {"workflow": SCOPE["workflow"]},
+             "story": {"story": "owned"}, "kind": "question", "reserved": "spending", "answer_with": ["answer_question"],
+             "question_id": 9, "question": "Approve the quoted cost?", "on_you": True, "delivery": "chat", **changes}
+            for changes in ({"status": "declined"}, {"approved": False}, {"status": "deferred"})]
+    assert api["Manager"].scoped_questions(None, SCOPE, rows, {"owned"}, False, {}) == {}
+
+
+def station_question_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    scope = dict(SCOPE)
+    card = {"story": "owned", "reference": "#375"}
+    base = dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]},
+                story=card, on_you=True, delivery="chat")
+    station = dict(base, kind="approval", run=5, station="QA", answer_with=["approve_station", "send_back"])
+    blocked = dict(base, kind="blocked", run=6, reserved="spending", failure_code="crew_budget",
+                   why="The local limit is reached.", answer_with=["start_card", "move_card"])
+    single = dict(base, kind="focused_check", focused_check={"criterion": 8, "name": "smoke", "evidence": "command"})
+    group = dict(id="focused-" + "a" * 64, repository="o/r", command="npm test", members=[
+        {"story": {"story": "done"}, "approved": {"id": 1}}, {"story": {"story": "continuing"}, "continuation": {"action": "wait"}},
+        {"story": {"story": "elsewhere"}}, {"story": card}])
+    grouped = dict(base, kind="focused_check", workflow=None, story=None, focused_check=group)
+
+    class ReadHost:
+        def __init__(self):
+            self.reads = []
+
+        def tool(self, name, **args):
+            assert name == "story_status" and args == dict(scope, story=args["story"], limit=1)
+            self.reads.append(args["story"])
+            workflow = "different" if args["story"] == "elsewhere" else scope["workflow"]
+            return {"story": {"story": args["story"]}, "factory": base["factory"], "workflow": {"workflow": workflow}}
+
+    def collect(rows, manage_ready=False):
+        host = ReadHost()
+        items = api["personal_items"]({"view": "person", "items": rows})
+        receipts = api["Manager"].scoped_questions(host, scope, items, {"#375"}, manage_ready, {})
+        return receipts, host.reads
+
+    rows = [station, dict(station, kind="person", run=9), single, grouped, blocked,
+            dict(blocked, failure_code="governance_review", run=10, reserved="person_approval")]
+    ignored = [dict(station, story={"story": "unowned"}), dict(station, delivery=None),
+               dict(blocked, failure_code="timeout"), dict(single, focused_check={"criterion": 8, "name": "x"}),
+               dict(grouped, focused_check=dict(group, members=group["members"][:3]))]
+    receipts, reads = collect(ignored)
+    assert not receipts and not reads
+    receipts, reads = collect(rows + rows)
+    assert set(receipts) == {"station:owned:5", "station:owned:9", "focused:owned:8", group["id"],
+                             "blocked:owned:6", "blocked:owned:10"} and reads == ["owned"]
+    assert receipts["station:owned:5"]["run"] == 5 and receipts["station:owned:5"]["review"] == {
+        "tool": "story_status", "arguments": dict(scope, story="owned", limit=1)}
+    assert receipts["focused:owned:8"]["review"]["arguments"] == {"factory": scope["factory"], "story": "owned"}
+    assert receipts[group["id"]]["review"] == {"tool": "proof_checks", "arguments": {
+        "factory": scope["factory"], "repository": "o/r", "story": "owned"}}
+    receipts, reads = collect(rows, manage_ready=True)
+    assert reads == ["elsewhere", "owned"]
+
+
+def project_choice_row(story="adopted"):
+    factory = SCOPE["factory"]
+    choices = [{"project": name, "effect": effect, "tool": tool, "link_id": link,
+                "arguments": {"factory": factory, "link_id": link, "revision": "snapshot1"}}
+               for name, effect, tool, link in (("Bookbag", "Use this project", "select_evalbook_proof_project", 3),
+                    ("Archive", "Reconnect first", "reconnect_evalbook_proof_project", 4))]
+    return {"factory": {"factory": factory}, "workflow": {"workflow": SCOPE["workflow"]}, "story": {"story": story},
+            "kind": "blocked", "on_you": True, "delivery": "chat", "answer_with": ["list_evalbook_proof_projects"],
+            "proof_project_choice": {"factory": factory, "revision": "snapshot1", "question": "Choose a proof project.", "choices": choices}}
+
+
+def first_project_choice_row(story="adopted"):
+    row = project_choice_row(story)
+    packet = row["proof_project_choice"]
+    packet.update(revision="first-snapshot", question="Which EvalBook project should this factory use?", choices=[])
+    for tool, field, value, name, effect in (
+        ("link_evalbook_proof_project", "project_id", "customer-project", "Customer checks", "Link the existing project."),
+        ("create_evalbook_proof_project", "project_name", "Bookbag checks", "Bookbag checks", "Create and link a new project."),
+    ):
+        packet["choices"].append({"tool": tool, field: value, "project": name, "effect": effect,
+                                  "arguments": {"factory": packet["factory"], "revision": packet["revision"], field: value}})
+    return row
+
+
+def project_selection_handoff():
+    api = runpy.run_path(str(SCRIPT))
+    status_calls = []
+    class Reader:
+        def tool(self, tool, **args):
+            status_calls.append((tool, args))
+            return {field: {field: args[field]} for field in ("factory", "workflow", "story")}
+    def collect(rows):
+        return api["Manager"].scoped_questions(Reader(), SCOPE, rows, {"owned"}, False, {})
+    row = project_choice_row("owned")
+    packet = row["proof_project_choice"]
+    first = packet["choices"][0]
+    key = "proof-project:factoryA:snapshot1"
+    expected = {"story": "owned", "question": packet["question"], "review": {
+        "tool": "list_evalbook_proof_projects", "arguments": {"factory": SCOPE["factory"]}}}
+    assert collect([row, row]) == {key: expected} and not status_calls
+    grouped = dict(project_choice_row("outside"), workflow={"workflow": "other"},
+                   affected_stories=[{"story": "outside"}, {"story": "owned"}])
+    assert collect([grouped, grouped]) == {key: expected}
+    assert status_calls == [("story_status", {**SCOPE, "story": "owned", "limit": 1})]
+    assert not collect([dict(row, **change) for change in ({"on_you": False}, {"delivery": None},
+        {"answer_with": []}, {"factory": {"factory": "other"}}, {"workflow": {"workflow": "other"}})])
+    assert not collect([dict(row, proof_project_choice=dict(packet, **change)) for change in (
+        {"factory": "other"}, {"choices": []}, {"choices": [first, first]}, {"choices": [dict(first, tool="set_workspace_flow")]},
+        {"choices": [dict(first, arguments=dict(first["arguments"], revision="old"))]},
+        {"choices": [dict(first, arguments=dict(first["arguments"], factory="other"))]},
+        {"choices": [dict(first, link_id=True, arguments=dict(first["arguments"], link_id=True))]})])
+
+    new_row = first_project_choice_row("owned")
+    new_packet = new_row["proof_project_choice"]
+    new_key = "proof-project:factoryA:first-snapshot"
+    expected_first_review = {**expected, "question": new_packet["question"]}
+    def collect_options(options):
+        return collect([dict(new_row, proof_project_choice=dict(new_packet, choices=options))])
+    assert collect([new_row, new_row]) == {new_key: expected_first_review}
+    for option in new_packet["choices"]:
+        assert collect_options([option]) == {new_key: expected_first_review}
+        field = "project_id" if option["tool"] == "link_evalbook_proof_project" else "project_name"
+        args = option["arguments"]
+        assert not collect_options([option, option])
+        for change in ({"tool": "set_workspace_flow"}, {"tool": []}, {"project": ""}, {"effect": " "},
+                       {"arguments": dict(args, revision="older")}, {"arguments": dict(args, factory="other")},
+                       {"arguments": dict(args, link_id=77)}, {"arguments": dict(args, **{field: "different"})}):
+            assert not collect_options([dict(option, **change)])
+        for value in (" ", 1, True, None, []):
+            assert not collect_options([dict(option, **{field: value}, arguments=dict(args, **{field: value}))])
+    assert not collect([dict(new_row, delivery=None), dict(new_row, on_you=False)])
+
+
+def interactive_question_entry():
+    api = runpy.run_path(str(SCRIPT))
+    for platform, executable in [("darwin", "osascript"), ("linux", "notify-send")]:
+        with patch.object(sys, "platform", platform), patch.object(subprocess, "run") as notify:
+            api["notify_manager_question"]()
+            notify.assert_called_once()
+            command = notify.call_args.args[0]
+            assert command[0] == executable
+            assert "Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it." in command[-1]
+    with tempfile.TemporaryDirectory() as folder:
+        result = subprocess.run([sys.executable, str(SCRIPT), "status", "--factory", SCOPE["factory"],
+                                 "--workflow", SCOPE["workflow"]], capture_output=True, text=True, check=True,
+                                env={**os.environ, "XDG_STATE_HOME": folder, "PATH": ""})
+        status = json.loads(result.stdout)
+        assert not status["running"] and not status["enabled"]
+        assert status["questions_in_chat"] == {"tool": "needs_you", "arguments": {**SCOPE, "view": "person"}}
+
+
+def question_watcher_lifecycle():
+    import fcntl
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        folder = root / "state/codebook/codex-manager/factoryA/wf9"
+        folder.mkdir(parents=True)
+        codex = root / "codex"
+        codex.write_text("#!" + sys.executable + "\nimport runpy, sys\nsys.argv=['fixture','--host-fixture']\nrunpy.run_path("
+                         + repr(str(Path(__file__).resolve())) + ", run_name='__main__')\n")
+        codex.chmod(0o700)
+        for binary in ("osascript", "notify-send"):
+            executable = root / binary
+            executable.write_text("#!/bin/sh\necho notice >> \"$CODEBOOK_TEST_FIXTURE/notices\"\n")
+            executable.chmod(0o700)
+        env = {**os.environ, "PATH": str(root), "CODEBOOK_TEST_FIXTURE": scratch, "XDG_STATE_HOME": str(root / "state")}
+        def cli(action, check=True):
+            return subprocess.run([sys.executable, str(SCRIPT), action, "--factory", SCOPE["factory"],
+                                   "--workflow", SCOPE["workflow"]], capture_output=True, text=True,
+                                  check=check, timeout=8, env=env)
+        def status():
+            return json.loads(cli("status").stdout)["question_watcher"]
+        def stop():
+            cli("questions-stop")
+            until(lambda: not status()["running"])
+        row = {"kind": "question", "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"},
+               "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
+               "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
+        factory_wide = {**row, "story": None, "workflow": None, "question_id": 12, "reserved": "settings",
+                        "question": "Turn on Send to EvalBook for this factory?"}
+        first_project = first_project_choice_row()
+        cfg = {"questions_only": True, "questions": [row, factory_wide, project_choice_row(), project_choice_row(),
+                first_project, first_project,
+                {**factory_wide, "delivery": None, "question_id": 13}, {**row, "on_you": False, "question_id": 8},
+                {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
+                {**row, "story": {"story": "unowned"}, "question_id": 10}]}
+        write(root / "factory.json", cfg)
+        write(root / "turns.json", [])
+        # An already running legacy manager holds its own lock. Its controls and journal stay byte-for-byte intact.
+        with (folder / "owner.lock").open("a+") as station:
+            fcntl.flock(station, fcntl.LOCK_EX)
+            assert cli("questions-start", check=False).returncode
+            write(folder / "control.json", {**SCOPE, "running": True, "cwd": scratch, "stories": ["assigned"]})
+            write(folder / "status.json", {"adopted": ["adopted"], "cursor": 35})
+            saved = {p: p.read_bytes() for p in (folder / "control.json", folder / "status.json")}
+            try:
+                cli("questions-start")
+                until(lambda: (root / "notices").exists())
+                first = status()
+                assert first["running"] and first["phase"] == "watching" and first["last_read"] > 0
+                first_project_key = "proof-project:factoryA:first-snapshot"
+                questions = first["settings_questions"]
+                assert set(questions) == {"question:adopted:7", "proof-project:factoryA:snapshot1", first_project_key,
+                                          "question:factoryA:escalation:12"}
+                assert questions["question:adopted:7"]["answer"] == {"tool": "answer_question", "arguments": {
+                    "story": "adopted", "kind": "escalation", "question": 7}}
+                assert questions[first_project_key] == {
+                    "story": "adopted", "question": first_project["proof_project_choice"]["question"],
+                    "review": {"tool": "list_evalbook_proof_projects", "arguments": {"factory": SCOPE["factory"]}}}
+                assert cli("questions-start", check=False).returncode
+                stop()
+                cli("questions-start")
+                until(lambda: status().get("phase") == "watching")
+                assert status()["settings_questions"] == questions
+                assert (root / "notices").read_text().splitlines() == ["notice"]
+                assert (root / "question_reads").read_text().splitlines() == ["read", "read"]
+                assert all(p.read_bytes() == content for p, content in saved.items())
+                assert json.loads((root / "turns.json").read_text()) == []
+            finally:
+                stop()
+            assert status()["phase"] == "stopped"
+            assert json.loads(cli("status").stdout)["running"]
+
+
 def runner_proof_prompt():
     api = runpy.run_path(str(SCRIPT))
     item = dict(key="story:1", story="story", run=1, station="Development", agent="Alex")
     text = api["prompt"](dict(SCOPE), item)
     assert "request_proof" in text and 'executor "runner"' in text
+    assert "OWNER_APPROVAL_REQUIRED" in text and "saved EvalBook placement" in text
     assert "you never report a verified result yourself" in text and "proof_result" in text
 
 
@@ -718,9 +1076,9 @@ if __name__ == "__main__":
         from milestone_manager import exercise as milestone_wakes
         milestone_wakes()
         print("ok 6 - Codex wakes follow the exact milestone route")
-        from milestone_manager import manager_recovery
-        manager_recovery()
-        print("ok 7 - Codex follows typed recovery targets, verifies receipts and preserves the old policies")
+        from milestone_manager import member_recovery
+        member_recovery()
+        print("ok 7 - Codex follows typed recovery targets and verifies receipts")
         from milestone_manager import held_observation
         held_observation()
         print("ok 8 - held and pending supervisors observe existing receipts without starting work")
@@ -730,4 +1088,16 @@ if __name__ == "__main__":
         print("ok 10 - codex manager holds as signed out and never starts a turn without a chatgpt account")
         runner_proof_prompt()
         print("ok 11 - codex run requests runner proof for a delegated check")
-        print("1..11")
+        owner_question_handoff()
+        print("ok 12 - codex manager uses ask_person and answer_question for every owner question")
+        interactive_question_entry()
+        print("ok 13 - desktop notifications and stopped manager status point to the connected chat")
+        question_watcher_lifecycle()
+        print("ok 14 - question watcher coexists with a legacy supervisor and deduplicates across restarts without dispatch")
+        station_question_handoff()
+        print("ok 15 - scoped station, check and budget questions reach chat through read-only reviews")
+        owner_declined_not_retried()
+        print("ok 16 - codex manager does not retry an action the owner declined")
+        project_selection_handoff()
+        print("ok 17 - proof project choices are scoped and deduplicated for the connected person")
+        print("1..17")

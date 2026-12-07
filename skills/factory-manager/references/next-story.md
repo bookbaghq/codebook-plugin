@@ -8,7 +8,7 @@ milestone can wake it. Duplicate observations stay quiet; `/factory stop` stops 
 
 Check current proposal routing before applying these factory defaults (`manager_brief.goes_alone.next`, section 3):
 
-- **Where it lets you go alone** (`approved_order`, `full`): When a story finishes, start the next ready story
+- **Where it lets you go alone** (`full`: your manager agent holds `allow confirm_stories(decided_by=manager)`): When a story finishes, start the next ready story
   yourself, up to the factory's limits, and keep going until nothing is ready. Do not wait to be asked, and do not end
   the turn while a ready story has a free slot. CodeBook also starts the next ready story of a work order itself when
   one of its stories finishes: such a story then waits in `list_my_work`, so look there first and never start one

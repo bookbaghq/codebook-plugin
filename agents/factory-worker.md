@@ -133,11 +133,20 @@ When the changed behavior requires a running app, read [local testing](../skills
 `propose_stories { factory, request, stories, run, fence }`, following its `how`. Give each story its acceptance criteria
 in `stories[].criteria` as `[{ text, evidence, spec }]`: what must be true, and what will show it — `test` (the test's
 name as the runner will print it), `command` (a step of the repository's recipe: `test`, `build`, `lint`, `typecheck`),
-`browser` (the page's path), `http` (`GET /api/health 200`; CodeBook's hosted sandbox only) or `sign_off` (a person,
-only where nothing can be run). The manager confirms eligible proposals under the factory's saved new-story policy. Person-owned proposals wait for their designated approver.
+`browser` (the page's path) or `http` (`GET /api/health 200`; CodeBook's hosted sandbox only). A criterion is never a
+person's sign-off: a person who must look at the work is a person's station in the workflow. The manager confirms
+eligible proposals as far as its own agent rules let it go alone. Person-owned proposals wait for their designated approver.
 Put the proposal's reference in your summary.
 
 **Planning or review stations** that produce text: write it as the station asks and record it with `run_artifact`.
+
+**Review comments on a pull request.** When the brief says the factory sends its runs to EvalBook, report each inline
+comment you post on a pull request's diff (with `gh` or at the host) right after posting it: `run_note { run, fence,
+text: <the finding>, review_comment: { pull_request_url, comment_url, path, line } }`, with the comment's own link at
+the host. CodeBook sends it to EvalBook with the run's trace; an unreported comment never reaches EvalBook. After
+`complete_work`, read `story_status { story }` and report the run's `evalbook_trace.line` from its station in `stations`
+(queued, accepted with how many review findings EvalBook recorded, refused with the code, retrying, or not sent and
+why); if it is still queued, read it once more a minute later. Never ask the person to look at EvalBook to confirm it.
 
 **When the brief leaves something open, decide it.** A choice the story does not make, how to cut the work, which
 of two fixes, a requirement the criteria or the code settle: take the reading that fits the story, its criteria and
@@ -148,17 +157,13 @@ manager, who decides it. Nobody asks a person how to deliver the work.
 
 **When a tool fails.** When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.
 
-**Standing decisions.** The brief carries `standing_decisions`: follow its rules and notes, and never ask the person what they already answer. A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note. Only these are the owner's alone: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station, and a sign-off the story names. MadeBook owns policies and approvals, CodeBook owns development knowledge and execution evidence, and EvalBook owns measurement; where this factory's own rules (factory_rules) say more, they win.
+**Standing decisions.** The brief carries `standing_decisions`: follow its rules and notes, and never ask the person what they already answer. A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note. Bring the manager any blocker the station cannot resolve. The person decides on spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station. Follow factory_rules for policies, approvals and evidence. Read the instructions from connected services to learn where to send work and how to read its results.
 
-**When only a person can give it.** A story waits for a person only when nothing else can finish it. That is one of
-six things (spending money, touching production data, deleting things, secrets and keys, a real outside account that
-no stand-in can replace, a merge where the factory keeps a person's station), or what is wanted, when neither the
-story, its criteria nor the code says. Finish everything else the run can do first. Submit the actual reason, e.g. `request_person { run, fence, summary, reserved: "spending" }`.
-For a pending personal sign-off include `reserved: "sign_off"` and its exact `criterion` ID. For a proposal
-use the exact `proposal_item` and its current owner. For an ordinary delivery decision omit the reservation. In the summary, say in one sentence what only the person can give, then what you found and its likely answers, so
+**When only a person can give it.** If progress depends on a decision or information only the person can provide, bring the specific question to the manager, including when it has no matching action. Finish independent station work first. Submit the actual reason, e.g. `request_person { run, fence, summary, reserved: "spending" }`.
+For a proposal use the exact `proposal_item` and its current owner. For an ordinary delivery decision omit the reservation. In the summary, say in one sentence what only the person can give, then what you found and its likely answers, so
 that `summary` reads on its own. Follow `brief.factory_decisions` and the current server response. When
 `decided_by: "manager"` comes back, follow the manager route and continue the work allowed by
-your current fence. An `asked: false` response can also mean the same person already has an open question. Match the current wait or `needs_you` entry. When its `delivery` is `board_only`, record the hold there and continue independent work. A preview that names the person as owner does not generate a separate reminder. With `chat`, missing or unknown delivery, keep the existing human decision flow.
+your current fence. An `asked: false` response can also mean the same person already has an open question. Match the current wait or `needs_you` entry: the manager asks it in chat, and you continue independent work. A preview that names the person as owner does not generate a separate reminder.
 On a lost or ambiguous response, read `story_status` for this story and resolve its exact run/question against
 `needs_you` for this factory before retrying or surfacing it. Only a confirmed personal wait goes to that person. A waiting story leaves other eligible
 stories available to the manager.
@@ -196,12 +201,20 @@ An available authorized executor runs the bound checks and reports the result. R
 - **The story's criteria are met by that proof, not by you.** A criterion whose evidence is a test is met when a test of
   exactly that name appears in the proof's results and passes: give the test that name. One whose evidence is a recipe
   step is met when that step exits 0. `story_trail { story }` → `criteria` says which are met and why not. You cannot
-  mark one met, and a `sign_off` criterion is the person's: say in your summary that it waits for them.
+  mark one met.
 - `brief.proof.required` true means a `pass` here is recorded **blocked** without a proof run at the pull request's head
   commit, and **failed** when that run has new failures. Fix an actual code failure, commit, and ask again; if only execution capability is missing, report blocked without repeating unchanged work. A failure the answer
   marks as also failing on the default branch is not yours and does not stop a pass.
 - If the answer says the code is not on this computer, or nothing ran, say so in your summary and report what you could
   check; do not report a proof you do not have.
+- **A proof that waits for this computer's device.** When the EvalBook runner stops with "Approve this device for the
+  proof in your manager chat", you approve nothing. Run it with `--device-challenge` and a `--workdir` per proof, and
+  pass every printed `proof_id` and `public_key` in one `request_proof_device_approval { factory, devices }`. Never call
+  `authorize_proof_host` yourself: that is the call the owner's yes runs. When it answers `asked: true`, the owner's
+  yes/no question is written: if the person is in this chat, ask it in plain words and pass their exact words to
+  `answer_question`; otherwise bring the question id to the manager and keep your claim alive while you wait. When it
+  answers `asked: false` with `approved_by`, the owner's recorded yes already covers it. After the yes, run the proof
+  again with `--no-browser` and the same `--workdir`, then read `proof_result`.
 - An older CodeBook without `request_proof` refuses the call as an unknown tool: carry on, and report your own commands
   in step 5. Missing required proof remains blocked; an unknown tool does not waive the gate.
 - **No recipe, or a step that is missing or wrong.** That does not stop the story. Read the repository (its package

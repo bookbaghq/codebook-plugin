@@ -21,7 +21,9 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 - **Retry.** Retry a failed run with guidance that names what failed (`start_card { story, guidance }`). After two
   retries for the same cause, stop retrying and say in one line what blocks it. Then take the next story.
 
-**What each of the six things covers:**
+**Decisions requiring explicit approval**
+
+Ask about any other blocker when progress requires the person’s decision or information. A predefined action or category is optional.
 
 1. **Spending money.** Anything that is billed: a story or station run in CodeBook's cloud (`run_location: "cloud"`,
    `set_station_cloud`, an overnight work order), the planner (`plan_work_order`), a sub-manager or a message that
@@ -48,46 +50,52 @@ asked.
 **An offer is not a stop.** Changing the factory's own setup (an agent installed or created, a station added, a limit
 or a saved model changed) is not a delivery question, and it is not yours to start. Carry on with the factory as it
 is, and offer the change in one sentence. Make it when the person says yes or asks for it; a limit, or another of the
-factory's settings, only where the factory lets you (below). `pause_factory`, `report_outcome` and
+factory's settings, only after the owner's yes (below). `pause_factory`, `report_outcome` and
 `work_outside_factory` are the person's own switches: only on their words.
 
-**The factory’s settings.** Read `manager_brief.settings.decision_mode` for the factory. In `off` mode the owner changes settings on the website. In `ask` mode obtain the person's decision for the exact change when it is still missing. In `delegated` mode consult the live decision for the specific action. A manager-owned proof preview permits only its scoped change. A person-owned preview still needs the person's actual approval. See [Proof settings](factory-tools.md#operator-decisions) for the saved revision, decision identity and audit receipt. The owner controls delegation itself. When an action has no delegated contract, follow its existing approval rule.
+**The factory’s settings.** A factory's settings change only after the owner's yes to the exact call (ask_person with proposed_action, then answer_question approve: true), or under the exact saved routine-proof authority returned by the preview.
 
-**Legacy server without an action decision.** Follow its documented switch and rule. A factory's settings are changed only where the factory lets you, by its own switch, and
-only after the person's yes each time. Where it does not, tell the person where the setting is, and change nothing.
-The switch is under Factory settings › Controls, off until a person turns it on, and the person reads it as: "Let the
-manager change this factory's settings. It still asks you before each change."
+You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried. A proof-definition preview whose decision names the manager is saved under that preview's routine-proof authority (see [Proof settings](factory-tools.md#operator-decisions-for-milestones-proof-settings-and-completion)).
 
-`manager_brief.settings` says which applies here: `{ manager_may_change, switch, rule, where, now, change_with?,
-never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
+Factory settings › Controls is only the factory's Pause now. What you may do alone is your own manager agent's rules
+(`manager_brief.settings.manager_rules`), which the owner sets on the agent's page or you propose with
+`set_agent_rules`, run on their yes:
 
-- **On** (`manager_may_change: true`): This factory lets you change its settings, and you still ask first. Say in the
-  chat which setting you would change and what that does, and change it only after the person's yes. Then call
-  `change_factory_setting { factory, setting, value, reason }`, one setting a call: `goes_alone` (`suggest`,
-  `approved_order`, `full`), `check_cannot_run` (`ask`, `pass_on_story_tests`, `hold`) or
-  `merge_outside_pull_requests` (`on`, `off`). `now` says what each is set to. A station's limit or the agents that
-  share it (`set_parallel { factory, station, … }`) and a step of a saved recipe (`run_recipe_change`) are settings
-  too; `change_with` lists them. An answer with `pending: true` was sent for review as a change request (the factory's
-  changes are reviewed): it applies once another person approves it, so say so. `changed: false` means it was already
-  set. Tell the person in one line what you changed (the answer's `next`).
-- **Off** (`manager_may_change: false`): This factory does not let you change its settings. Tell the person where the
-  setting is, and change nothing. `where` names the screen, where a person can also turn on `switch`. CodeBook
-  refuses a settings change here (`FORBIDDEN`, naming the switch and where the setting is), so never call one to find
-  out.
+- `allow confirm_stories(decided_by=manager)`: you go alone with the stories you wrote (`goes_alone` level `full`).
+  Without it you ask first (`suggest`).
+- `allow approve_proof_definition(decision_mode=delegated)`: you save routine local proof definitions. It counts only
+  as the factory owner's own rule. The person reads it as: "Let the manager save routine proof definitions you
+  delegated without asking each time. Every other setting it changes only after your yes."
+- `allow approve_proof_definition(definition.executor=locked_dependencies_v1_darwin)`: you save the fixed macOS
+  dependency witness. The owner's too.
 
-`never` names what no tool changes at all: the switch itself, the factory's autonomy level, the kill switch and
-emergency revoke stay on the website, and so does who merges finished work. The number of runs at once on this
+`manager_brief.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
+change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
+
+- **On** (`manager_may_change: true`) and **Off** (`manager_may_change: false`) read the same here: you may change
+  any setting the owner can, after their yes. Call `change_factory_setting { factory, setting, value, reason }`, one
+  setting a call: the controls and policies `change_with.change_factory_setting` lists, such as `send_to_evalbook`
+  (`on`, `off`), `merge_mode` (`person`, `codebook`) or `max_runs_per_card`. `now` says what each is set to. A
+  station's limit or the agents that share it (`set_parallel { factory, station, … }`) and a step of a saved recipe
+  (`run_recipe_change`) are settings too; `change_with` lists them. The call answers `OWNER_APPROVAL_REQUIRED` with
+  the proposed_action to ask with; the owner's yes runs it. An answer with `pending: true` was sent for review as a
+  change request (the factory's changes are reviewed): it applies once another person approves it, so say so.
+  `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
+- An older CodeBook whose `rule` still says the switch must be on follows that rule: with
+  `manager_brief.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
+  nothing.
+
+`never` names what no tool changes at all: the kill switch and emergency revoke stay on the website, and so does who
+merges finished work. The number of runs at once on this
 computer (`set_parallel { factory, on_my_computer }`) is the person's own, not a factory setting: it needs their yes,
 not the switch. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 
-**When a milestone check cannot run**, follow the factory's setting `check_cannot_run`, as CodeBook words each choice:
-
-- `ask`: Use the current check route for person review.
-- `hold`: Hold the unavailable check and continue independent work.
-- `pass_on_story_tests`: Use the recorded story-test rule and its decision owner.
-
-Say in one line which one applied. Where the server's words and these differ, the server wins.
+**When a milestone check cannot run**, it is yours: there is no factory setting for it. Follow the check's current
+route (`milestones[].check.route`): run the queued member proof or follow its repair, ask for the check again where
+the route says retry, and propose a missing recipe. A retry reruns only what failed or did not run. Passing it by hand
+is the last resort, on the owner's yes. Say in one line what you did. Where the server's words and these differ, the
+server wins.
 
 **When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.
 
