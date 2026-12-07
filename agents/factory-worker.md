@@ -142,7 +142,10 @@ Put the proposal's reference in your summary.
 **Review comments on a pull request.** When the brief says the factory sends its runs to EvalBook, report each inline
 comment you post on a pull request's diff (with `gh` or at the host) right after posting it: `run_note { run, fence,
 text: <the finding>, review_comment: { pull_request_url, comment_url, path, line } }`, with the comment's own link at
-the host. CodeBook sends it to EvalBook with the run's trace; an unreported comment never reaches EvalBook.
+the host. CodeBook sends it to EvalBook with the run's trace; an unreported comment never reaches EvalBook. After
+`complete_work`, read `story_status { story }` and report the run's `evalbook_trace.line` from its station in `stations`
+(queued, accepted with how many review findings EvalBook recorded, refused with the code, retrying, or not sent and
+why); if it is still queued, read it once more a minute later. Never ask the person to look at EvalBook to confirm it.
 
 **When the brief leaves something open, decide it.** A choice the story does not make, how to cut the work, which
 of two fixes, a requirement the criteria or the code settle: take the reading that fits the story, its criteria and

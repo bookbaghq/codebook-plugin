@@ -648,6 +648,8 @@ def prompt(scope, item):
             "measures, and private manager memory is not worker guidance. "
             "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
             "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
+            "After complete_work, read story_status and report that run's evalbook_trace line (its station in stations); "
+            "never ask the person to look at EvalBook to confirm it. "
             "Do not run another station or manager, self-QA, merge or change settings.")
 
 
