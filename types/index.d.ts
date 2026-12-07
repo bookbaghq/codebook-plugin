@@ -129,7 +129,7 @@ export type CodebookClaim = {
   rules?: { agent?: string; allow: string[]; ask: string[]; deny: string[] }
 }
 
-/** A repository's checkout on this computer, as CodeBook last answered it (`you.local_code`, a claim's `local`). */
+/** A repository's build folder on this computer, as the plugin keeps it in ~/.codebook/your-computer.json (hooks/local.ts). */
 export type CodebookCheckout = {
   /** `owner/name`. */
   repository: string
@@ -197,7 +197,6 @@ declare module 'claude-code' {
       startVersion: string | null
       /** The running version the session was last told about, so the notice is given once per change. */
       noticedVersion: string | null
-      checkouts: Shaped<CodebookCheckout[]>
       trail: Shaped<CodebookTrail | null>
       watched: Shaped<CodebookWatch[]>
       continuation: Shaped<CodebookContinuation>

@@ -4,15 +4,21 @@ Read once when establishing a repository checkout, or when its validation fails.
 
 Before any research or station (once a session, and again when a check fails), the code must be on this computer and
 git connected. This setup is not factory work: no story. Cloning and adding a remote need the person's yes; using the
-folder this session is already in does not. For each of `manager_brief.you.local_code.repositories`, one line each
+folder this session is already in does not.
+
+Where each repository is on this computer is the person's own and is kept by the CodeBook plugin on this computer only
+(`~/.codebook/your-computer.json`), never by CodeBook: CodeBook's answers carry no folder. The plugin adds a note
+"Build folders on this computer" to every `manager_brief` and `claim_work` answer, one line per repository of
+`manager_brief.repositories` ("acme/payments: checkout_path "~/code/payments" (mode existing)"). Say one line each
 ("payments: ~/code/payments, connected."):
-1. **No `checkout_path`**: if this session's folder is a checkout of it (its `origin` is the same owner/name as
-   `clone_url` or `html_url`, ssh or https, with or without `.git`), use it and say so ("payments: using this
-   folder."). Else ask for the folder of an existing checkout, or a folder to clone it into (for example `~/code`).
-   Save it with
-   `set_local_checkout { factory, repository, path, mode }` (`existing` or `clone_into`); use the `checkout_path` it
-   answers. Quote every path and address in a command (`"<checkout_path>"`, `"<clone_url>"`); `~` is the home folder
-   and is not expanded inside quotes, so write a `~/…` path as `"$HOME/…"`.
+1. **No build folder, or one that moved** (the note says so and gives the exact question): ask the person with the
+   AskUserQuestion tool, question "Build folder for <owner/name>?", header "Build folder", with the options the note
+   lists (this session's folder when its `origin` is the repository, the saved folder, "Clone into ~/code", "Not now");
+   they may type another folder under Other. The plugin saves the answer on this computer and tells you the line to
+   confirm it with, for example "Thanks — the build folder for acme/payments is now ~/code/payments." Say that line.
+   The person can also set it themselves: `/factory folder <owner/name> <path>` (`/factory folders` lists them).
+   Never send a folder to CodeBook. Quote every path and address in a command (`"<checkout_path>"`, `"<clone_url>"`);
+   `~` is the home folder and is not expanded inside quotes, so write a `~/…` path as `"$HOME/…"`.
 2. **Check it**: the folder exists; `git -C "<checkout_path>" rev-parse --show-toplevel` works; `git -C
    "<checkout_path>" remote get-url origin` names that repository; `git -C "<checkout_path>" ls-remote origin HEAD`
    works (git is connected); then `git -C "<checkout_path>" fetch origin`.
@@ -22,7 +28,8 @@ folder this session is already in does not. For each of `manager_brief.you.local
    say what git said; the person signs in to git or `gh` themselves. Never delete, move or overwrite a folder or
    remote.
 
-No `you.local_code` (an older CodeBook): this session's folder is the checkout, checked the same way. From here on
+"Not now" (or no plugin note at all, as in a host without the plugin): this session's folder is the checkout when its
+`origin` is the repository, checked the same way; a station's run of a repository with no folder waits. From here on
 **`checkout_path` is where the code is**, not wherever this session was opened: research, workers and worktrees use it
 (`git -C "<checkout_path>"`, `cd "<checkout_path>"`), and worktrees go next to it, `"<checkout_path>-<n>"` (the story's
 number).

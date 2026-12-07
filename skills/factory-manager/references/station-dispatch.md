@@ -33,18 +33,23 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     ask which model. When `here.as_wanted` is false the station's first choice is another provider's model this
     session cannot run (`here.why` says which, and what runs instead): run it here on what runs here, and before its
     first run tell the person once in plain words ("Review asks for GPT-5; here it runs on Sonnet"). Keeping that
-    station in CodeBook's cloud on its own model spends money, so it is an offer in one sentence, not a stop:
-    `set_station_cloud { factory, station, always: true }` after their yes (the rest of the story still runs here).
+    station in CodeBook's cloud on its own model spends money, so it is an offer in one sentence, not a stop: on their
+    yes they keep it there with `/factory computer <factory> cloud <station> on` (kept by the plugin on this computer;
+    the rest of the story still runs here), and you move its waiting run now with `set_station_cloud { factory, station }`.
     CodeBook writes the "ran on" note on the story itself: never write it, and never tell the worker to.
-  - **Stations kept in the cloud.** A station with `always_cloud` (its `runs` reads `cloud`) runs in CodeBook for this
-    person's stories: do not wait for it in `list_my_work` and do not spawn a worker for it; follow it with
-    `story_status` and say "Review runs in CodeBook's cloud on GPT-5." `set_station_cloud { …, always: false }` (after
-    a yes) lets it run here again.
+  - **Stations kept in the cloud.** The person keeps some stations in CodeBook's cloud on this computer (the plugin's
+    note on `manager_brief`, "Stations kept in CodeBook's cloud"; CodeBook no longer remembers it). `set_station_cloud
+    { factory, station }` (optional `workflow`) remembers nothing: it moves that station's runs waiting here for this
+    person to CodeBook's cloud now. So whenever a run of such a station waits for you here (`list_my_work`, where the
+    plugin's note names the exact call, `story_status`, a claim), call it, do not spawn a worker for it, follow the
+    run with `story_status` and say "Review runs in CodeBook's cloud on GPT-5." `/factory computer <factory> cloud
+    <station> off` (the person's own) lets it run here again.
   - **Local subscriptions.** Dispatch on the selected signed-in Codex or Claude Code subscription. Record actual native usage and keep working when a receipt is pending. A CodeBook gross-token ceiling does not apply to these workers. Honor provider quotas, access, pause, context limits and concurrency. Switching to an organization key or the cloud requires the person's explicit choice.
   - **Stories in parallel: one sub-agent per card.** Check every Run here story you follow, not only the first: when
     several have a run waiting for this runner, spawn their workers together, in ONE message (they run side by side).
-    Several QA or BA agents at once are several sub-agents of this session. How many: `you.on_my_computer.limit` in all
-    (the person's number; 3 unless they changed it), and at each station `stations[].parallel.cards_at_once` less its
+    Several QA or BA agents at once are several sub-agents of this session. How many: the plugin's "Runs at once on my computer" in all
+    (its note on `manager_brief` and `list_my_work`; the person's number, 3 unless they changed it, at most 8; CodeBook
+    no longer counts it, so keep to it yourself), and at each station `stations[].parallel.cards_at_once` less its
     `running` (null: no limit of its own). Spawn only what fits; start the next when one finishes, and say what waits:
     "QA is at its limit of 2; #29 starts when one finishes." A claim over a limit answers CONFLICT and takes nothing, so
     never retry it in a loop: `claim_work` is not how to find a free slot. Each run's brief names its own agent
@@ -54,7 +59,7 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     out when `here.claude` names one: the worker's default is the session's model. Say which ones started: "Alex is on
     #26 and Ben is on #28, side by side."
   - **When more would help (an option, never a step).** When cards keep waiting at one station, you may offer it in a
-    sentence with the trade-off: a higher `set_parallel { factory, on_my_computer }`, or `set_parallel { factory, station,
+    sentence with the trade-off: a higher number on this computer (the person's own `/factory computer <factory> runs <n>`), or `set_parallel { factory, station,
     cards_at_once }`. Or several agents sharing it, `set_parallel { factory, station, agents: ["Maya", "Priya"] }`
     (after `install_agent` if the second is not installed), which is worth it when they should differ in skill or model;
     more runs of the same agent go just as fast. Each is an offer: carry on meanwhile, and change it on the person's

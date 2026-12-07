@@ -21,7 +21,7 @@ story's description, or as acceptance criteria where they say what must be true.
 1. Say "Sarah (Business analyst) will look into it and write the stories." Fetch her skill
    (`manager_brief { factory, agent: "Sarah" }`) and spawn a sub-agent (general purpose, the model per section 4). When
    the request has parts that can be researched apart (several screens, several repositories, several separate asks), you
-   may spawn one per part, in ONE message, as many as `you.on_my_computer.limit` allows; several story writers are several
+   may spawn one per part, in ONE message, as many as the plugin's "Runs at once on my computer" allows (its note on `manager_brief`, 3 unless the person changed it); several story writers are several
    sub-agents, each with the skill of an agent the author's station shares (`stations[].parallel.shared_by`, else the
    author). Then bring their stories together yourself: one proposal, and you decide the order of the stories that
    touch the same files. Give each sub-agent

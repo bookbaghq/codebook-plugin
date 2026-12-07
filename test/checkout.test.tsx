@@ -15,7 +15,7 @@ const factoryAnswer = (extra: Answer = {}): Answer => ({
   repository: { name: 'acme/shop', host: 'github.com' },
   factory_work: true,
   outside: false,
-  factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' } }],
+  factories: [{ factory: 'f1', name: 'Shop', outside: false }],
   instructions: INSTRUCTIONS,
   message: 'acme/shop is worked by the CodeBook factory "Shop".',
   ...extra,
@@ -95,8 +95,7 @@ function world(on: On, start: Partial<World> = {}): World {
     }
     const data = tool === OWN + 'claim_work' ? { run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repository: { name: 'acme/shop' } } } }
       : tool === OWN + 'checkout_factory' ? factoryAnswer()
-        : tool === OWN + 'work_outside_factory' ? { repository: 'acme/shop', outside: true }
-          : { recorded: true, run: 811 }
+        : { recorded: true, run: 811 }
     return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
   })
   on('prompt.context', (_, e) => ({ blocks: e.blocks }))
@@ -158,7 +157,7 @@ test('in a factory\'s checkout the conversation is given the manager\'s instruct
 })
 
 test('session.start adds one standing-decisions line in a factory checkout and none elsewhere', async ($, on) => {
-  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, standing_decisions: 3 }] }) })
+  world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, standing_decisions: 3 }] }) })
   await $.session.start({ cwd: '/work/shop' } as never)
   const text = await blockOf($)
   expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; manager_brief carries them in manager_brief.memory. Read it before anything else.'])
@@ -274,7 +273,7 @@ test('manager merge keeps the ask', async ($, on) => {
 })
 
 test('Q10b: a manager session may merge when the factory says CodeBook merges', async ($, on) => {
-  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, merge: { at_done: true, person_station: null } }] }) })
+  world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, merge: { at_done: true, person_station: null } }] }) })
   await blockOf($)
   expect((await check($, 'gh pr merge 12 --squash')).decision).toBe('allow')
   // Only the merge is let through: a push and a pull request are still put to the person.
@@ -285,7 +284,7 @@ test('Q10b: a manager session may merge when the factory says CodeBook merges', 
 })
 
 test('Q10b: a merge is refused where the factory keeps a person\'s station', async ($, on) => {
-  world(on, { answers: () => factoryAnswer({ factories: [{ name: 'Shop', outside: false, local: { checkout_path: '~/code/shop' }, merge: { at_done: true, person_station: 'Review' } }] }) })
+  world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, merge: { at_done: true, person_station: 'Review' } }] }) })
   await blockOf($)
   const verdict = await check($, 'gh pr merge 12 --squash')
   expect(verdict.decision).toBe('ask')
@@ -336,28 +335,31 @@ test('/factory outside turns the factory off for this session only, and /factory
   expect((await $.command.run({ command: 'factory', args: 'outside' } as never)).text).toContain('not a git checkout with an origin')
 })
 
-test('the person\'s own "I work outside the factory here" is respected: nothing is added and nothing is asked', async ($, on) => {
-  const w = world(on, { answers: () => factoryAnswer({ factory_work: false, outside: true, instructions: null, factories: [{ name: 'Shop', outside: true }] }) })
+test('the person\'s own "I work outside the factory here", kept on this computer, is respected: nothing is added and nothing is asked', async ($, on) => {
+  const w = world(on)
+  // Kept on this computer (hooks/local.ts), never asked of CodeBook: /factory outside always wrote it.
+  const file: { text: string | null } = { text: JSON.stringify({ version: 1, repositories: { 'acme/shop': { outside: true } }, factories: {} }) }
+  on('fs.read', (_, e) => ((e as { path?: string }).path === '/Users/me/.codebook/your-computer.json' && file.text !== null ? { value: file.text } : { deny: 'ENOENT' }) as never)
   expect(await blockOf($)).toBeNull()
   expect(await noteOf($)).toEqual([])
   expect((await check($, 'git push origin main')).decision).toBe('allow')
-  expect((await $.command.run({ command: 'factory', args: 'outside' } as never)).text).toContain('You already work outside the factory in acme/shop, in every assistant')
+  expect((await $.command.run({ command: 'factory', args: 'outside' } as never)).text).toContain('You already always work outside the factory in acme/shop on this computer')
   // No "Use the factory for this?" either: the note never asks it here, and an answer to it changes nothing.
   const answered = await ask($, w, 'Yes')
   expect(answered.context ?? []).toEqual([])
   expect(await blockOf($)).toBeNull()
   expect(await noteOf($, 'after a Yes')).toEqual([])
   expect((await check($, 'git push origin main')).decision).toBe('allow')
-  expect(await status($)).toContain('you work outside the factory here, in every assistant')
-  expect(w.asked.length).toBe(1)
+  expect(await status($)).toContain('on this computer you always work outside the factory here')
+  expect(JSON.stringify(w.asked)).not.toContain('outside')
 })
 
-test('a switch flipped on the website is seen within a minute, and an answer that does not come leaves what was known', async ($, on) => {
+test('a repository that leaves the factory is seen within a minute, and an answer that does not come leaves what was known', async ($, on) => {
   const w = world(on)
   expect(await blockOf($)).toContain('acme/shop')
   expect((await check($, 'git push origin main')).decision).toBe('ask')
-  // The person turns "I work outside the factory here" on in CodeBook's settings. Within the minute nothing is asked again.
-  w.answers = () => factoryAnswer({ factory_work: false, outside: true, instructions: null })
+  // The repository is taken out of the factory on the website. Within the minute nothing is asked again.
+  w.answers = () => factoryAnswer({ factory_work: false, factories: [], instructions: null })
   await w.clock.advance(30 * 1000)
   expect((await check($, 'git push origin main')).decision).toBe('ask')
   expect(w.asked.length).toBe(1)
@@ -365,7 +367,7 @@ test('a switch flipped on the website is seen within a minute, and an answer tha
   expect((await check($, 'git push origin main')).decision).toBe('allow')
   expect(w.asked.length).toBe(2)
   expect((await noteOf($, 'after the switch'))[0]).toContain('no longer working in the factory\'s checkout')
-  // Back inside, but CodeBook does not answer: after a second the session goes on with what it knew (outside).
+  // Back in the factory, but CodeBook does not answer: after a second the session goes on with what it knew (no factory).
   w.answers = () => new Promise<Answer>(() => {})
   await w.clock.advance(61 * 1000)
   const waiting = check($, 'git push origin main')
@@ -373,11 +375,11 @@ test('a switch flipped on the website is seen within a minute, and an answer tha
   expect((await waiting).decision).toBe('allow')
 })
 
-test('a session that starts asks again at once, so a switch flipped a moment ago is known by its first prompt', async ($, on) => {
+test('a session that starts asks again at once, so a change made a moment ago is known by its first prompt', async ($, on) => {
   const w = world(on)
   expect(await blockOf($)).toContain('acme/shop')
-  // Seconds later the person steps outside on the website, and opens a new session in the same folder.
-  w.answers = () => factoryAnswer({ factory_work: false, outside: true, instructions: null })
+  // Seconds later the repository leaves the factory on the website, and the person opens a new session in the same folder.
+  w.answers = () => factoryAnswer({ factory_work: false, factories: [], instructions: null })
   await w.clock.advance(5000)
   w.session = 'session-b'
   await $.session.start({ cwd: '/work/shop' } as never)
@@ -386,23 +388,17 @@ test('a session that starts asks again at once, so a switch flipped a moment ago
   expect(w.asked.length).toBe(2)
 })
 
-test('what the model itself asked CodeBook is kept, and a change of the person\'s switch is asked about again', async ($, on) => {
+test('what the model itself asked CodeBook is kept, so the plugin does not ask again', async ($, on) => {
   const w = world(on)
   // The model called checkout_factory (as the connector's instructions tell every host to): no second question from the plugin.
   await $.tool.call({ tool: OWN + 'checkout_factory', repository: 'https://github.com/acme/shop.git' } as never)
   expect((await noteOf($))[0]).toContain(INSTRUCTIONS)
   expect(w.asked).toEqual([])
-  // The person stepped outside through the model: the kept answer is dropped, and CodeBook now says "outside".
-  w.answers = () => factoryAnswer({ factory_work: false, outside: true, instructions: null })
-  await $.tool.call({ tool: OWN + 'work_outside_factory', repository: 'acme/shop', host: 'github.com', outside: true } as never)
-  expect((await noteOf($, 'after stepping outside'))[0]).toContain('no longer working in the factory\'s checkout')
-  expect(w.asked.length).toBe(1)
-  expect((await check($, 'git push origin main')).decision).toBe('allow')
 })
 
 test('the note says what only Claude Code does, and falls back to the tool when CodeBook sent no text', async () => {
   const checkout = { top: '/work/shop', host: 'github.com', name: 'Acme/Shop', key: 'github.com/acme/shop' }
-  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, outside: false, factories: ['Shop', 'Billing'], instructions: null, saved: null })
+  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, outside: false, factories: ['Shop', 'Billing'], instructions: null })
   expect(bare).toContain('the CodeBook factory "Shop", "Billing" works on')
   expect(bare).toContain('Call the CodeBook connector\'s checkout_factory tool (repository "Acme/Shop", host "github.com")')
   expect(bare).toContain('A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.')

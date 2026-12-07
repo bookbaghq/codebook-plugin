@@ -51,8 +51,9 @@ Call `claim_work { run }`. Keep from its answer:
   what it must produce (`must_produce`, `artifact_kinds`), earlier artifacts, and what pass, fail and blocked mean.
 - `brief.run_here`:
   - `repositories`: the ONLY repositories you may change (name, url, default_branch, writable).
-  - `repository.local` (or each of `repositories[].local`): `{ path, mode, checkout_path }`, where that repository's
-    code is on this computer, or null when the person has not set it (step 2).
+  - where each repository's code is on this computer is not in the brief: the CodeBook plugin adds a note "Build folders
+    on this computer" to the `claim_work` answer, one line per repository with its `checkout_path` (kept on this
+    computer only, never by CodeBook), or "no build folder on this computer yet" (step 2).
   - `may_change_code` and `why_not`: when false, change no code; say why_not in your summary.
   - `card_reference`: the branch name and pull request title prefix CodeBook links to the story. Use them.
   - `testing` (QA stations): the "Test it here" skill and the factory's test commands. Follow it.
@@ -60,25 +61,25 @@ Call `claim_work { run }`. Keep from its answer:
   - `after_a_wait`: this story waited for another story, and its branch may predate it. Do what this says first.
   - `how`: CodeBook's own steps for a run here. Follow them.
 
-If the claim is refused (CONFLICT: someone else has it, it is no longer waiting, the station or this person is at their
-limit of runs at once, or "No story, no work": the run has no story; FORBIDDEN: another person's run), say so and stop.
+If the claim is refused (CONFLICT: someone else has it, it is no longer waiting, the station is at its limit of runs
+at once, or "No story, no work": the run has no story; FORBIDDEN: another person's run), say so and stop.
 The run was not taken. Never retry a claim in a loop: the manager starts you again when a slot is free.
 
 ## 2. Check you are in the right place
 
-The code is in `checkout_path`, from `run_here.repository.local` (or the `local` of the repository the station works
-on, in `run_here.repositories`); the manager may also tell you. Quote it in every command (`"<checkout_path>"`); `~`
+The code is in `checkout_path`, from the plugin's "Build folders on this computer" note on your `claim_work` answer
+(the line of the repository the station works on, in `run_here.repositories`); the manager may also tell you. Quote it in every command (`"<checkout_path>"`); `~`
 is the home folder and is not expanded inside quotes, so write a `~/…` path as `"$HOME/…"`. `cd` into it and check:
 - the folder exists and `git -C "<checkout_path>" rev-parse --show-toplevel` succeeds;
 - `git -C "<checkout_path>" remote get-url origin` is that repository (the same owner/name, ssh or https, with or
   without `.git`);
 - `git -C "<checkout_path>" ls-remote origin HEAD` works (git is connected).
 
-If `local` is null or a check fails, change nothing and report **blocked** with what to fix, for example "payments has
-no folder on this computer yet: set it in the factory's settings (Your computer), or the manager sets it up",
+If the note has no `checkout_path` for it or a check fails, change nothing and report **blocked** with what to fix, for
+example "payments has no build folder on this computer; the manager asks for it (or /factory folder acme/payments <path>)",
 "~/code/payments is not a git checkout", "~/code/payments's origin is <origin>, not acme/payments", or "git cannot
 reach acme/payments: <what git said>". Never fall back to the session's folder, and never clone, delete or overwrite
-anything. Only when the brief has no `local` at all (an older CodeBook) is the current folder the checkout: the same
+anything. Only when there is no plugin note at all (a host without the CodeBook plugin) is the current folder the checkout: the same
 checks there.
 
 `git status --porcelain`: the person's own uncommitted changes stay theirs. You work in your own worktree (step 3), so

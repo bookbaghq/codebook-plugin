@@ -47,8 +47,8 @@ Manage the workflow through the `codebook` connector. Delegate station work to `
   round a step. This once: do as they ask (the plugin will put a `git push`, `gh pr create` or `gh pr merge` to them
   before it runs). This job: they answer No to "Use the factory for this?". For the session: they run
   `/factory outside`, which also stops the question (`/factory inside` turns it back on and counts as Yes for the job
-  at hand). For always, in
-  every assistant: `work_outside_factory { repository, host, outside: true }`, only on their own words.
+  at hand). For always, in every session on this computer: they type `/factory outside always` (kept by the plugin on
+  this computer only; `/factory inside always` undoes it). Tell them the command on their own words; never suggest it.
 - **`checkout_factory` says no factory works on the repository** (`factory_work: false`): work as usual. This skill
   does not apply.
 
@@ -90,7 +90,7 @@ Keep the factory/workflow IDs, manager identity, stations, story author, reposit
 
 Before research or a station, validate the repository's recorded `checkout_path`, origin and Git access once per session and after a failure. Follow [local checkout setup](references/local-checkout.md) when establishing or repairing it. Never overwrite someone's folder/remote or use a different repository as a fallback.
 
-You decide splits, order, fix ownership, agent/model and retries. New spending, production access, deletion, secrets, irreplaceable outside accounts and human merge approval remain the person's decisions. Reuse authorization and answers already given; do not ask again for the same authorized scope. Read the live decision for the particular action. Reuse an exact existing approval or revision. For an owner-only action, ask only for the decision still missing, by the one owner question path. The operating policy covers older servers. `pause_factory`, `report_outcome` and `work_outside_factory` are only on the person's words. Before changing setup or settings, read [operating policy](references/operating-policy.md). Never change your agent rules or merge/security settings to make a check pass.
+You decide splits, order, fix ownership, agent/model and retries. New spending, production access, deletion, secrets, irreplaceable outside accounts and human merge approval remain the person's decisions. Reuse authorization and answers already given; do not ask again for the same authorized scope. Read the live decision for the particular action. Reuse an exact existing approval or revision. For an owner-only action, ask only for the decision still missing, by the one owner question path. The operating policy covers older servers. `pause_factory`, `report_outcome` and `/factory outside always` are only on the person's words. Before changing setup or settings, read [operating policy](references/operating-policy.md). Never change your agent rules or merge/security settings to make a check pass.
 
 ## 2. Plan only the work that is new
 

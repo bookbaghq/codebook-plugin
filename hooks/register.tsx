@@ -6,7 +6,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CodebookActive, CodebookCheckout, CodebookClaim, CodebookLink, CodebookMode, CodebookStory, CodebookWatch } from '../types'
+import type { CodebookActive, CodebookClaim, CodebookLink, CodebookMode, CodebookStory, CodebookWatch } from '../types'
 import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
@@ -17,7 +17,8 @@ import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, re
 import type { ShellEnv } from './resolve'
 import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
-import { checkoutLines, checkoutsOf, mergeCheckouts } from './local'
+import { briefNote, checkoutLines, claimNote, hearFolder, hereByDefault, knownCheckouts, startNote, sweepComputer, workNote } from './local'
+import { COMPUTER_USAGE, FOLDER_USAGE, FOLDERS_USAGE, computerCommand, folderCommand, foldersText } from './your-computer'
 import {
   adopt,
   flushAsk,
@@ -54,7 +55,6 @@ const link = atom({ plugin: 'codebook', key: 'link' } as const, { state: 'idle' 
 })
 const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-1' })
 const claims = atom({ plugin: 'codebook', key: 'claims' } as const, [] as CodebookClaim[], { shape: 'claims-1' })
-const checkouts = atom({ plugin: 'codebook', key: 'checkouts' } as const, [] as CodebookCheckout[], { shape: 'checkouts-1' })
 // The version the session started on, and the last one it was told about (#147). Atoms outlive a hot reload of the
 // hooks, which is what a mid-session `claude plugin update` does; the skills and agents stay as loaded at the start.
 const startVersion = atom({ plugin: 'codebook', key: 'startVersion' } as const, null as string | null)
@@ -106,6 +106,9 @@ const HELP = [
   overnightUsage + ' — propose a cloud work order with milestones',
   '/factory run <factory> "<story title>" [--here | --cloud] — start a story and follow it',
   "/factory status — where the followed story is, and where each repository's code is on this computer",
+  FOLDERS_USAGE,
+  FOLDER_USAGE,
+  COMPUTER_USAGE,
   manageUsage + ' — watch for authorized local work after the current order ends',
   backlogUsage + ' — list unplaced stories and pending proposals',
   '/factory list — the factories you can see',
@@ -113,11 +116,13 @@ const HELP = [
   '/factory here | cloud — where agent stations of the next story run',
   '/factory stop — stop following the story',
   '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no "Use the factory for this?", no question before a push), or through it again (counts as Yes for the job at hand)',
+  '/factory outside always | inside always — the same for this repository in every session on this computer (kept here only)',
 ].join('\n')
 
 async function statusText($: EngineInterface): Promise<{ text: string; context?: string[] }> {
-  const known = await read($, checkouts)
-  const code = known.length > 0 ? ['The code on this computer:', ...(await checkoutLines($, known))].join('\n') : ''
+  // Where each repository's code is on this computer: the build folders kept here (local.ts), checked now.
+  const known = await knownCheckouts($)
+  const code = known.length > 0 ? ['The code on this computer (build folders kept here only):', ...(await checkoutLines($, known))].join('\n') : ''
   const followed = await storyText($)
   // Whether the folder this session is in is a factory's checkout (checkout.ts).
   const here = await checkoutLine($).catch(() => null)
@@ -576,7 +581,12 @@ export const register: Register = on => {
   // up a started story and refreshes after the rest.
   on('tool.call', async ($, e, next) => {
     const generation = await continuationGeneration($)
-    const ran = await next(e)
+    // The person's own default on this computer (local.ts): their stories in this factory run here.
+    let local: { args: Record<string, unknown>; note: string } | null = null
+    if (String(e.tool).startsWith(OWN_TOOLS)) {
+      try { local = await hereByDefault($, String(e.tool).slice(OWN_TOOLS.length), e as unknown as Record<string, unknown>) } catch { local = null }
+    }
+    let ran = await next(local ? ({ ...e, ...local.args } as typeof e) : e)
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
@@ -591,9 +601,19 @@ export const register: Register = on => {
       await adopt($, name, { next: guidance }, generation)
       return { ...ran, context: [...(ran.context ?? []), guidance, ...notes] }
     }
-    // Where each repository's code is on this computer, for /factory status.
-    const local = checkoutsOf(name, data)
-    if (local !== null) await update($, checkouts, list => mergeCheckouts(list, local))
+    // What only this computer knows (local.ts): the person's settings for the factory and each repository's build
+    // folder, put beside the answers the manager and its workers read (a missing or moved folder is asked for).
+    const main = !e.agentId
+    const notes: string[] = local ? [local.note] : []
+    try {
+      const note = name === 'manager_brief' ? await briefNote($, data, main)
+        : name === 'claim_work' ? await claimNote($, data, main)
+          : name === 'list_my_work' ? await workNote($, data)
+            : name === 'start_story' || name === 'confirm_stories' ? await startNote($, local?.args ?? (e as unknown as Record<string, unknown>), data)
+              : null
+      if (note) notes.push(note)
+    } catch { /* the answer stands as it is */ }
+    if (notes.length > 0) ran = { ...ran, context: [...(ran.context ?? []), ...notes] }
     // What CodeBook said about a repository's factory, or that the person's own switch for it changed (checkout.ts).
     try { await adoptCheckout($, name, e, data) } catch { /* the next prompt asks again */ }
     if (OWN_READS.has(tool)) return ran
@@ -633,13 +653,18 @@ export const register: Register = on => {
 
   // "Use the factory for this?" (checkout.ts): in a factory's checkout, the person's Yes or No to that exact question is
   // kept for this session and repository, the latest replacing the earlier, and the model reads the note for it with the
-  // answer. Any other question or answer, a dismissed one, or another folder records nothing. Nothing is sent to CodeBook.
+  // answer. "Build folder for <repo>?" (local.ts): the folder is saved on this computer. Any other question or answer, a
+  // dismissed one, or another folder records nothing. Nothing is sent to CodeBook.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError) return ran
+    // A build folder answered in the same dialog (local.ts) is saved first, so the factory note below already has it.
+    let folder: string | null = null
+    try { folder = await hearFolder($, e, ran.result) } catch { folder = null }
     let note: string | null = null
     try { note = await hearAnswer($, e, ran.result) } catch { note = null }
-    return note === null ? ran : { ...ran, context: [...(ran.context ?? []), note] }
+    const added = [folder, note].filter((one): one is string => one !== null)
+    return added.length === 0 ? ran : { ...ran, context: [...(ran.context ?? []), ...added] }
   }).catch(($, e, next) => next(e))
 
   // The repository guard (G5 decision 6), per run (P2): a run's lease is the agent loop's that claimed it. That loop
@@ -729,10 +754,12 @@ export const register: Register = on => {
     await $.command.register({
       name: 'factory',
       description: 'CodeBook factories: open the Factory pane, start a story (run), or show its status',
-      argumentHint: '[overnight <factory> "<goal>" [--max-usd <amount>] [--deadline <ISO time>] | report <factory> <WO-7> | manage <factory> [--workflow <id>] | backlog <factory> | run <factory> "<story>" | status | follow <story> | here | cloud | stop | outside | inside | prove]',
+      argumentHint: '[overnight <factory> "<goal>" [--max-usd <amount>] [--deadline <ISO time>] | report <factory> <WO-7> | manage <factory> [--workflow <id>] | backlog <factory> | run <factory> "<story>" | status | follow <story> | folders | folder <repo> <path> | computer | here | cloud | stop | outside [always] | inside [always] | prove]',
     })
     // Which factory works on this folder's repository, asked now so the first prompt need not wait (never awaited, never fatal).
     try { await sweepCheckouts($) } catch { /* next session */ }
+    // What gone sessions left of the build-folder questions (local.ts).
+    try { await sweepComputer($) } catch { /* the next session sweeps */ }
     // The claims of sessions gone for KEEP_SESSION_MS (#146).
     try { await sweepClaims($) } catch { /* the next session sweeps */ }
     // A resumed session's own holds that CodeBook no longer reports claimed (#327): never awaited, never fatal.
@@ -871,12 +898,27 @@ export const register: Register = on => {
       const moved = await setMode($, lower)
       const next =
         lower === 'here'
-          ? "Agent stations of the stories you start run here, with your Claude, in the factory's checkout on this computer (Factory settings → Your computer)."
+          ? "Agent stations of the stories you start run here, with your Claude, in each repository's build folder on this computer (/factory folders)."
           : "Agent stations of the stories you start run in CodeBook's cloud."
       return { text: moved ? `${next}\n${moved}` : next }
     }
 
-    if (lower === 'outside' || lower === 'inside') return { text: await outsideCommand($, lower === 'outside') }
+    if (lower === 'outside' || lower === 'inside') {
+      const always = rest[0]?.toLowerCase() === 'always'
+      if (rest.length > (always ? 1 : 0)) return { text: `Usage: /factory ${lower} [always]` }
+      return { text: await outsideCommand($, lower === 'outside', always) }
+    }
+
+    if (lower === 'folders') return { text: await foldersText($) }
+    if (lower === 'folder') return { text: await folderCommand($, rest) }
+    if (lower === 'computer') {
+      return { text: await computerCommand($, rest, async word => {
+        if (await loadFactories($)) return null
+        const list = (await read($, factories)) ?? []
+        const found = list.find(one => one.factory === word || one.name.toLowerCase() === word.toLowerCase())
+        return found ? { factory: found.factory, name: found.name } : null
+      }) }
+    }
 
     if (lower === 'stop') {
       await unfollow($)
