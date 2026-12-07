@@ -142,7 +142,7 @@ function functionPushes(body: string): boolean {
   if (scriptPushes(body)) return true
   const inner = body.split('\n').slice(1, -1).join('\n')
   const read = readCommand(inner)
-  return read === null ? body.split('\n').some(expandsCommandWord) : read.targets.length > 0
+  return read === null ? body.split('\n').some(expandsCommandWord) : read.targets.length > 0 || read.comments.length > 0
 }
 
 /**
@@ -318,7 +318,26 @@ function textPushes(text: string, isShell: boolean): boolean {
   if (scriptPushes(text)) return true
   if (!isShell) return false
   const read = readCommand(text)
-  return read === null || read.targets.length > 0 || read.merges.length > 0 || read.makesReady
+  return read === null || read.targets.length > 0 || read.merges.length > 0 || read.makesReady || read.comments.length > 0
+}
+
+/**
+ * The event a review's `--input` file gives (run 3240): its `event` field, '' when it gives none, or null when the
+ * file cannot be read or is not a JSON object (standard input, an expansion in its name, a missing file).
+ */
+export async function reviewEventOf($: EngineInterface, cwd: string | null, input: string): Promise<string | null> {
+  if (input === '-' || input.includes('$')) return null
+  const dir = await folderOf($, cwd)
+  const text = await textOf($, input.startsWith('/') || HOME_PREFIX.test(input) ? await folderOf($, input) : `${dir}/${input}`)
+  if (text === null) return null
+  try {
+    const body = JSON.parse(text) as unknown
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return null
+    const event = (body as { event?: unknown }).event
+    return event === undefined ? '' : typeof event === 'string' ? event : null
+  } catch {
+    return null
+  }
 }
 
 const isShellScript = (path: string, text: string): boolean => /\.(?:sh|bash|zsh|ksh)$/.test(path) || /^#!.*\b(?:sh|bash|zsh|ksh|dash)\b/.test(text) || !/\.[A-Za-z0-9]+$/.test(path.replace(/^.*\//, ''))

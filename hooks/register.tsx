@@ -12,8 +12,8 @@ import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, ownsMilestoneRead, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
-import type { Lease, Merge, Reading, Target } from './guard'
-import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, shellState } from './resolve'
+import type { Comment, Lease, Merge, Reading, Target } from './guard'
+import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
 import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
@@ -338,6 +338,10 @@ const WAYS_OUT = 'Ways out: the holder finishes the run with complete_work, or i
 /** What to do instead of a command the guard cannot read (#145): one push, pull request or merge per command. */
 const ONE_AT_A_TIME = 'The guard cannot read `for` or `while` loops, `$(…)` or backtick substitutions, subshells, or wrappers such as timeout and xargs: run each `gh pr merge --repo <owner/name> <n>`, each push and each pull request as its own command.'
 
+/** How to post a review comment the guard can read (run 3240), said when a `gh api` call could not be read. */
+const GH_API = /\bgh\b[^\n;&|]*\bapi\b/
+const REVIEW_COMMENTS = 'Post a review comment as its own command, naming the repository in its endpoint: gh api repos/<owner/name>/pulls/<n>/comments -f body=… -f commit_id=… -f path=… -F line=…. A body with backticks or $(…) goes in a JSON file, sent with --input <file.json>.'
+
 /** A worker's runs, with the branch and worktree each declared (#145): where its own pushes go through. */
 function declaredOf(claims: CodebookClaim[]): string {
   return claims
@@ -479,6 +483,37 @@ async function stationRule($: EngineInterface, lease: Extract<Lease, { kind: 'wo
 }
 
 /**
+ * Why a review comment posted through `gh api` is refused, or null when it may be posted (run 3240): it is judged by the
+ * repository its endpoint names, as `gh pr create --repo` is. A worker posts on its runs' repositories only, and there a
+ * review may not approve (an approval counts toward merging, which is the factory's at Done); a loop holding no run
+ * posts anywhere but on a held run's repository.
+ */
+async function commentRefusal($: EngineInterface, lease: Exclude<Lease, { kind: 'free' }>, held: CodebookClaim[], comment: Comment, now: number): Promise<string | null> {
+  const runs = lease.runs.join(', ')
+  const what = comment.review ? 'a pull request review' : 'a review comment'
+  if (!mayReach(lease, comment.repo)) {
+    if (lease.kind === 'bystander') {
+      const blocking = held.filter(one => ownedOf(one).includes(comment.repo))
+      return `CodeBook: gh api ${comment.endpoint} posts ${what} on ${comment.repo}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session. This loop holds no run of its own; only that run's worker posts there while it is held. Held: ${holdersOf(blocking, now)}.`
+    }
+    const may = lease.allowed.length > 0 ? lease.allowed.join(', ') : 'no repository (its brief names none)'
+    return `CodeBook: gh api ${comment.endpoint} posts ${what} on ${comment.repo}. While CodeBook run ${runs} is worked here, review comments go only on the pull requests of ${may}.`
+  }
+  if (lease.kind !== 'worker' || comment.review === null) return null
+  // The event its fields give (null: none), and its --input file's ('' when the file gives none, null when unreadable).
+  const said: Array<string | null> = []
+  if (comment.review.event !== null) said.push(comment.review.event)
+  if (comment.review.input !== null) said.push(await reviewEventOf($, comment.cwd, comment.review.input))
+  if (said.some(event => event !== null && event.toUpperCase() === 'APPROVE')) {
+    return `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: this review approves a pull request of ${comment.repo}, and an approval counts toward merging, which the factory does at Done. Post it with event COMMENT or REQUEST_CHANGES.`
+  }
+  if (said.some(event => event === null || !/^(?:COMMENT|REQUEST_CHANGES)?$/i.test(event))) {
+    return `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: it cannot tell whether this review approves a pull request of ${comment.repo}. Give its event plainly, as -f event=COMMENT or in a JSON file named with --input <file>.`
+  }
+  return null
+}
+
+/**
  * The guard's judgement of one command while runs are held, or null when it may run. A station's own rules (drafts
  * only, no merge) apply to a held run's own repositories only (#327): a merge in a repository no held run works on
  * is not refused for a station reason.
@@ -489,7 +524,7 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
   const reading = readCommand(command)
   const runs = lease.runs.join(', ')
   if (reading === null) {
-    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>. ${ONE_AT_A_TIME}` }
+    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>.${GH_API.test(command) ? ` ${REVIEW_COMMENTS}` : ''} ${ONE_AT_A_TIME}` }
   }
   const say = (why: string) => ({ deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${why}` })
   // The person's own shell aliases and functions (`gp` for `git push fork`), probed once every ten minutes.
@@ -547,6 +582,10 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
       const own = held.filter(one => lease.runs.includes(one.run))
       return { deny: `CodeBook: ${what} reaches ${where}. While CodeBook run ${runs} is worked here, the factory allows ${may}. ${declaredOf(own)}` }
     }
+  }
+  for (const comment of reading.comments) {
+    const refused = await commentRefusal($, lease, held, comment, now)
+    if (refused !== null) return { deny: refused }
   }
   return null
 }
