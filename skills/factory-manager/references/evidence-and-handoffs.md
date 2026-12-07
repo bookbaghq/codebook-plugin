@@ -1,24 +1,36 @@
-# Evidence reuse and task handoffs
+# Testing and task handoffs
 
-## Pick checks from evidence gaps
+## The developer tests its own work; QA tests it again
 
-1. Read the current PR repository and full head SHA, changed paths, agreed acceptance criteria and applicable station/repository requirements. Honor the user's explicit test scope. If a required check conflicts with it, state the missing evidence and conflict; do not silently run a broader suite, change a recipe or waive the gate.
-2. Inspect relevant existing artifact/proof IDs once. Record their repository, full commit, exact command or approved selection, result, environment/fixture and source (reported developer command, verified executor receipt, browser observation, a person's approval at their station). Missing identity or environment is unknown, not evidence for the current head.
-3. Reuse passing checks at the exact head when they actually cover the criterion and environment. QA still reviews the diff and the provenance independently. Neither a new reviewer nor a new run automatically requires repeating those checks. Do not request a duplicate proof while a suitable exact-head proof already exists or is running.
-4. Run focused checks for uncovered changed behavior, concrete review concerns and required affected build/lint/type checks. Broader testing needs an explicit policy or identified risk within the user's scope, not a blanket “every station” rule. Do not replace the repository's shared recipe with a short story-specific command; an approved focused selection is usable only through an actual supported server/executor contract.
-5. After a fix, compare old and new heads, review the fix and earlier findings, and rerun affected checks. Keep previous results attributed to their old commit. Unchanged-area evidence can explain coverage history but is not verified proof at the new head. Check the server's current criteria/proof state before claiming the gate is met.
-6. Report three distinct things: evidence reused (ID, head and coverage), new commands/observations with actual results, and remaining gaps. Only commands this run actually executed go in its `commands`; referenced developer commands are not new QA executions. Do not change a historical report's author, run, verdict or commit. A missing count stays unknown.
+1. Read the pull request's repository and full head commit, the changed paths, the story's acceptance criteria and the
+   rules the person gave on it. Honor the user's explicit test scope; if a check the repository requires conflicts with
+   it, say so instead of silently running a broader suite.
+2. The developer tests its own work against each criterion: the changed behavior and its most relevant failure case,
+   and the build, lint or type checks the change affects. Broader testing needs an identified risk within the user's
+   scope, not a blanket "every station" rule. When the app must run, it tests its own local copy
+   ([local testing](local-testing.md)).
+3. After a fix, review the delta and earlier findings, and rerun the affected checks. Results stay attributed to the
+   commit they ran on.
+4. It reports through `complete_work`: per criterion what it tested and what it saw, the commands it actually ran with
+   their real results, and one line starting "Not checked:" for what it could not check. A count the runner did not
+   print stays unknown.
+5. A QA station tests the same criteria again, independently, on its own local copy. It reads the developer's report
+   but never relabels the developer's commands as its own, and it reports the same way.
+6. You read the report and decide where the story goes next from the workflow: a QA station, a person's station, Done
+   or another station. A workflow with no QA station is not held to a second test.
 
-A test failure means the check ran and failed. Missing browser/database/executor capability means it could not run. Try reversible authorized local setup first, then report the exact remaining gap. A synthetic provider, local inbox or HTTP assertion cannot prove real SSO, external delivery or browser interaction. Preserve a required person's station and native proof: self-reported output never becomes verified evidence.
+A test failure means the check ran and failed. A missing browser, database or service means it could not run: try
+reversible local setup first, then report the exact remaining gap. A synthetic provider, local inbox or HTTP assertion
+cannot show real SSO, external delivery or browser interaction, and nothing replaces a person's station.
 
 ## Hand off the task, not the chat
 
 Use a short envelope and links/IDs. Include only what the next station needs:
 
-- **Identity:** factory/workflow, story/reference, assigned station/run and intended agent; no inherited claim. The worker claims once and reads its authoritative frozen brief. Crew members use only the current leader's explicit run/fence contract.
+- **Identity:** factory/workflow, story/reference, assigned station/run and intended agent; no inherited claim. The worker claims once and reads its authoritative frozen brief. Helpers and crew members use only their associate manager's (or leader's) explicit run/fence contract.
 - **Source:** authorized repository, validated checkout/worktree, branch, exact head and PR URL (if confirmed). State dirty work/overlap to preserve and any dependency order.
-- **Task:** requested outcome, bounded scope, acceptance criterion IDs/text and explicit owner constraints, permissions and relevant answers already given.
-- **Evidence:** relevant artifact/proof IDs, their heads, commands and coverage; separate verified, reported and historical evidence. Include the exact finding/fix delta to review.
+- **Task:** requested outcome, bounded scope, acceptance criterion IDs/text, the rules the person gave and explicit owner constraints, permissions and relevant answers already given.
+- **Earlier results:** the developer's and QA's reports and test-report artifacts, with the commits they ran on. Include the exact finding/fix delta to review.
 - **Gaps:** unresolved criteria/capabilities, required approval, current blocker and next action; owned process/DB identifiers and cleanup responsibility when they still exist.
 - **On demand:** source paths, a brief/version pointer and specific decision/memory references to retrieve only if needed.
 

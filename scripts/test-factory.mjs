@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { run } from 'node:test'
 import { nativeResultsToTap } from './native-test-output.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -45,48 +44,7 @@ try {
   if (report.error) console.error(report.error)
   if (result.error) console.error(result.error.message)
   process.exitCode = result.status !== 0 ? result.status ?? 1 : (result.error || report.error || report.failed ? 1 : 0)
-  let tap = report.tap
-  if (!process.exitCode && files.includes(join(root, 'test', 'proof.test.tsx'))) {
-    // The focused proof suite exercises the native dependency sandboxes. The full host suite also runs real Chromium.
-    const observed = []
-    for (const [file, expected] of [
-      ['test/support/locked-proof-native.mjs', 2],
-      ['test/support/delegated-installed-native.mjs', 5],
-      ...(asked.length === 0 ? [['scripts/test-story-browser.mjs', 1]] : []),
-    ]) {
-      const native = spawnSync(process.execPath, [join(root, file)], {
-        cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
-      })
-      process.stderr.write(native.stderr || '')
-      const seen = (native.stdout || '').split(/\r?\n/).filter(line => line.startsWith('PASS ')).map(line => line.slice(5))
-      observed.push(...seen)
-      if (native.error || native.status !== 0 || seen.length !== expected) {
-        process.stderr.write(native.stdout || '')
-        if (native.error) console.error(native.error.message)
-        console.error(`${file}: ${seen.length} of ${expected} native observations`)
-        process.exitCode = native.status || 1
-      }
-    }
-    // Keep the real-image observation marked SKIP unless the macOS operator provided its local configuration.
-    const cases = observed.map(name => ({ name, status: 'ok', skip: false }))
-    const containerFile = join(root, 'test/local-container.mjs')
-    for await (const { type, data } of run({ files: [containerFile] })) {
-      if (type === 'test:diagnostic' || type === 'test:stderr') console.error(data.message || data.text)
-      if (type !== 'test:pass' && type !== 'test:fail') continue
-      const failed = type === 'test:fail'
-      if (failed) {
-        console.error(data.details.error)
-        process.exitCode = 1
-      }
-      cases.push({ name: data.name, status: failed ? 'not ok' : 'ok', skip: data.skip })
-    }
-    tap = tap.replace(/1\.\.(\d+)\n$/, (_, total) => {
-      const count = Number(total)
-      const extra = cases.map((one, index) =>
-        one.status + ' ' + (count + index + 1) + ' - ' + one.name + (one.skip ? ' # SKIP ' + one.skip : ''))
-      return [...extra, '1..' + (count + extra.length), ''].join('\n')
-    })
-  }
+  const tap = report.tap
   if (tap) process.stdout.write(tap)
 } finally {
   rmSync(stage, { recursive: true, force: true })
