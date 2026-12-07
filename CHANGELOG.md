@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+- The manager skill no longer names `test_runs`, `start_test_run` or `test_run_action`: CodeBook removed the factory's Test runs tab, its pipelines and those tools (bookbaghq/codebook-app#680).
+
 ## 0.38.16 (7 December 2026)
 
 - The Codex supervisor keeps every pending native usage receipt when a thread is reused. A second turn on the same thread can finish while the first turn's receipt is still being delivered; each receipt is now kept by its run and turn, and an acknowledgment clears only the one it names (older saved entries included). Pairs with CodeBook sending the native receipt as a run's total to EvalBook.

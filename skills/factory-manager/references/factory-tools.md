@@ -21,9 +21,6 @@ and is refused changes.
   item, what it waits for (`depends_on`, yours to decide), or removes it — an item you or the person proposed is then
   deleted for good, so ask first; a planner's can be restored. `plan_work_order` asks the factory's planner agent to
   plan or replan: it spends the factory's tokens, so ask first.
-- **Test runs**: `test_runs { factory }` shows the pipelines and runs (`run` for one in full). `start_test_run` starts
-  CI and the test tool outside CodeBook: ask first. `test_run_action` stops or checks a run. Setting up a pipeline (its
-  connections hold credentials) stays on the website.
 - **Operations**: `factory_operations` says whether the factory is paused, what is stuck, its budgets and alerts.
   `pause_factory { paused: true, reason }` stops it starting new work (reversible; the person's own switch, only on
   their words); `alert_action`
