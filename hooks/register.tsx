@@ -11,6 +11,7 @@ import type { CodebookActive, CodebookCheckout, CodebookClaim, CodebookLink, Cod
 import { call, sessionSaid, words } from './connector'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, ownsMilestoneRead, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
+import { rulesOf, ruleVerdict, ruleReason, type AgentRules } from './rules'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
@@ -602,7 +603,21 @@ export const register: Register = (on, options) => {
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
+  //
+  // Any other tool: a station agent's allow / ask / deny rules (hooks/rules.ts), on the tools of the agent loop holding its
+  // claim. A deny is refused and an ask goes to the person, whatever else would allow it. CodeBook's own tools are left
+  // to CodeBook, which enforces the same rules on them. An allow is not an approval: the call goes on to the person's
+  // own settings.
   on('tool.check', async ($, e, next) => {
+    if (!String(e.tool).startsWith(OWN_TOOLS)) {
+      const { held } = await heldNow($)
+      const loop = (e as { agentId?: string }).agentId || undefined
+      const sets = held.filter(one => (one.agentId || undefined) === loop && one.rules).map(one => one.rules as AgentRules)
+      const verdict = sets.length ? ruleVerdict(sets, String(e.tool), e.input) : undefined
+      if (verdict?.decision === 'deny') return { decision: 'deny', reason: ruleReason(verdict) }
+      if (verdict?.decision === 'ask') return { decision: 'ask', reason: ruleReason(verdict) }
+      return next(e)
+    }
     if (next.origin.plugin === $.plugin.name && e.tool === OWN_TOOLS + 'connect_factory_harness' && await ownsHarnessRegistration($, e.input)) {
       return {decision: 'allow', reason: 'The signed-in subscription is available for the workflow you chose to manage.'}
     }
@@ -651,7 +666,8 @@ export const register: Register = (on, options) => {
     // loop that declares (#142: a claim recorded for the wrong loop, or with none, is adopted by the agent doing the
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
-      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($) }
+      const rules = rulesOf((data as { rules?: unknown }).rules)
+      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
     }
     // A renewed lease (#143): a heartbeat_work, run_note or run_artifact answer that carries a later expires_at keeps
