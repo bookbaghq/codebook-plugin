@@ -338,7 +338,7 @@ On the board, Claude can also move and edit any card (`move_card`, `update_card`
 only after "proceed?", and CodeBook refuses unless the card's exact title is given.
 
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
-edit), test runs, operations (pause and resume,
+edit), operations (pause and resume,
 alerts), a story's outcome (report a production problem) and the dashboard. The order of a work order's items is the
 manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager proposes a change to its own rules (`set_agent_rules`) for your yes in chat. The owner controls the kill switch on the website.
 

@@ -27,8 +27,7 @@ Ask about any other blocker when progress requires the person’s decision or in
 
 1. **Spending money.** Anything that is billed: a story or station run in CodeBook's cloud (`run_location: "cloud"`,
    `set_station_cloud`, an overnight work order), the planner (`plan_work_order`), a sub-manager or a message that
-   starts work in a manager chat (`open_sub_manager`, `message_manager_chat`), a test run that starts CI outside
-   CodeBook (`start_test_run`), a paid service, a higher ceiling. A run here is on the person's own plan and is not
+   starts work in a manager chat (`open_sub_manager`, `message_manager_chat`), a paid service, a higher ceiling. A run here is on the person's own plan and is not
    billed: it needs no yes.
 2. **Touching production data.** Reading it, changing it, or testing against it. No station tests against production.
 3. **Deleting things.** A card (`delete_card`, rule 1), a work order's item or a cancelled work order, a branch, a

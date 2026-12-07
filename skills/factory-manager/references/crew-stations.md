@@ -7,8 +7,14 @@ workers claim their own runs.
 
 A column (station) has one main agent. When more agents are added to it, the main agent is the column's **associate
 manager** and the others are its **helpers** (CodeBook builds this on its crew: the associate manager is the crew's
-`leader`, the helpers are its `members`). The associate manager's brief lists its helpers, each with its name and
-skills, and tells it to delegate. It is still ONE run with one outcome, and the associate manager completes it.
+`leader`, a helper with a reviewing skill is its `reviewer`, the other helpers are its `members`). The run's brief says
+`crew.team: true` and gives `associate_manager`, `reviewer` (null when nobody under it reviews) and `helpers`, each with
+its name and skill, and tells it to delegate. It is still ONE run with one outcome, and the associate manager completes it.
+
+- **Adding helpers** is `set_station_helpers { factory, station, helpers: ["w41", "Quinn"] }`: the whole list, empty
+  removes them. It changes a saved station setting, so it answers OWNER_APPROVAL_REQUIRED first: ask the owner with its
+  `proposed_action`. Helper agents are in the marketplace's Helpers category (QA Reviewer, Code Reviewer, Test Writer);
+  install one with `install_agent` first (the owner's yes too).
 
 - **Who works it here.** A sub-agent cannot start sub-agents, so in Claude Code you (this session) work the run as the
   associate manager: `claim_work { run }` yourself, fetch the associate manager's skill (`manager_brief { factory,
