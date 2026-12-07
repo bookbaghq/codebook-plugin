@@ -125,6 +125,8 @@ export type CodebookClaim = {
   owns?: string[]
   /** Each listed repository's default branch (`default_branch`), which no worker pushes (#173). */
   defaults?: Record<string, string>
+  /** The station agent's allow / ask / deny rules, from the claim_work answer's `rules` (hooks/rules.ts). Absent: it has none. */
+  rules?: { agent?: string; allow: string[]; ask: string[]; deny: string[] }
 }
 
 /** A repository's checkout on this computer, as CodeBook last answered it (`you.local_code`, a claim's `local`). */
