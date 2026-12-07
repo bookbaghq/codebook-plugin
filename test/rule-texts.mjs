@@ -285,6 +285,23 @@ test('after each finished story the manager looks at the Backlog and says what i
   assert.ok(readme.includes('tells you which ones are parked and on what'))
 })
 
+test('a proof device is asked for, never approved by the agent: request_proof_device_approval, then the owner\'s words', () => {
+  const raw = (path) => readFileSync(join(root, path), 'utf8')
+  for (const [name, text] of [['The manager skill', raw('skills/factory-manager/SKILL.md')], ['The factory worker', raw('agents/factory-worker.md')]]) {
+    const flat = text.replace(/\s+/g, ' ')
+    assert.ok(/`request_proof_device_approval[` ]/.test(flat), `${name} does not name request_proof_device_approval`)
+    assert.ok(/approves? nothing/.test(flat), `${name} does not say the request approves nothing`)
+    assert.ok(/Never call `authorize_proof_host` yourself: that is the call the owner's yes runs\./.test(flat), `${name} does not forbid its own authorize_proof_host call`)
+    assert.ok(/exact words to `answer_question`/.test(flat), `${name} does not pass the owner's exact words to answer_question`)
+    assert.ok(flat.includes('`asked: false` with `approved_by`'), `${name} does not read a standing yes`)
+    // Every mention of authorize_proof_host is the one telling it not to call it.
+    for (const m of flat.matchAll(/[^.]*authorize_proof_host[^.]*\./g)) assert.match(m[0], /Never call/, `${name}: ${m[0]}`)
+  }
+  const readme = raw('README.md').replace(/\s+/g, ' ')
+  assert.ok(readme.includes('Approving this computer for a local EvalBook check needs no rule.'))
+  assert.ok(!/"mcp__plugin_codebook_codebook__(?:authorize_proof_host|request_proof_device_approval)"/.test(raw('README.md')), 'the README asks for no allow rule for either')
+})
+
 test('the README tells the owner the same rules', () => {
   for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
     assert.ok(readme.includes(said), `The README does not say: ${said}`)
