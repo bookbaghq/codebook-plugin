@@ -59,6 +59,7 @@ function world(on: On, start: Partial<World> = {}, initial: Record<string, unkno
   on('session.id', () => ({ value: 'session-a' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'factory' } }))
+  on('command.run', () => ({ text: '' }))
   on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'HOME' ? '/Users/me' : undefined }) as never)
   on('process.run', (_, e) => {
     const argv = e.argv as string[]
@@ -133,9 +134,16 @@ test('the store is one JSON file under the home folder: a folder is saved with i
 test('two sessions writing at once both keep their change: a write lands only on the version it read', async ($, on) => {
   const w = world(on, {}, { version: 1, repositories: { 'acme/api': { path: '/Users/me/code/api', mode: 'existing' } }, factories: {} })
   w.disk.race = () => w.disk.put({ version: 1, repositories: { 'acme/api': { path: '/Users/me/code/api', mode: 'existing' }, 'acme/web': { path: '~/web', mode: 'existing' } }, factories: {} })
-  await run($, 'folder acme/shop /work/shop')
-  expect(w.disk.writes).toEqual({ landed: 1, missed: 1 })
-  expect(Object.keys((w.disk.read()?.repositories ?? {}) as object).sort()).toEqual(['acme/api', 'acme/shop', 'acme/web'])
+  expect(await run($, 'folder acme/shop /work/shop')).toBe('Thanks — the build folder for acme/shop is now /work/shop.')
+  const kept = Object.keys((w.disk.read()?.repositories ?? {}) as object).sort()
+  if (w.disk.conditional) {
+    expect(w.disk.writes).toEqual({ landed: 1, missed: 1 })
+    expect(kept).toEqual(['acme/api', 'acme/shop', 'acme/web'])
+  } else {
+    // An older Claude Code has no conditional write: the folder is still saved, and the last writer wins.
+    expect(w.disk.writes).toEqual({ landed: 1, missed: 0 })
+    expect(kept).toContain('acme/shop')
+  }
 })
 
 // ── the question at the first start, and its answer ─────────────────────────
@@ -349,6 +357,7 @@ test('the file name can be moved with CODEBOOK_COMPUTER_FILE, which the Codex su
   mock.store(on)
   mock.clock(on, { now: 5 })
   on('command.register', () => ({ value: { command: 'factory' } }))
+  on('command.run', () => ({ text: '' }))
   on('process.run', () => ({ value: { exitCode: 128, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
   on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'CODEBOOK_COMPUTER_FILE' ? '/tmp/elsewhere.json' : (e as { name?: string }).name === 'HOME' ? '/Users/me' : undefined }) as never)
   await run($, 'folder acme/shop /work/shop --existing')

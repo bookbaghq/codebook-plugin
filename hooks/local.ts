@@ -51,7 +51,11 @@ export function checkoutPathOf(repository: string, entry: Pick<RepoEntry, 'path'
 }
 
 async function homeOf($: EngineInterface): Promise<string> {
-  try { return (await $.env.get('HOME')) ?? '' } catch { return '' }
+  let home: string | undefined
+  try { home = await $.env.get('HOME') } catch { home = undefined }
+  if (home) return home
+  // Windows may set USERPROFILE and no HOME.
+  try { return (await $.env.get('USERPROFILE')) ?? '' } catch { return '' }
 }
 
 /** `~/…` as an absolute path. */
@@ -133,8 +137,9 @@ export async function changeComputer($: EngineInterface, change: (computer: Comp
       await $.fs.write(file, text)
       return current
     }
-    const wrote = await $.fs.write(file, text, { ifVersion: version })
-    if (wrote.isSet) return current
+    const wrote = await $.fs.write(file, text, { ifVersion: version }) as { isSet?: boolean } | undefined
+    // An older Claude Code ignores ifVersion and answers nothing: the write landed, the last writer wins.
+    if (wrote?.isSet !== false) return current
   }
   throw new Error(`Another program kept changing ${file}; nothing was saved.`)
 }

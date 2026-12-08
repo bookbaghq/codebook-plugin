@@ -6,6 +6,7 @@ import type { On } from 'claude-code'
 import { contextText, forgetCheckouts, remoteOf } from '../hooks/checkout'
 import { readCommand } from '../hooks/guard'
 import { forgetShell } from '../hooks/resolve'
+import { isComputerFile } from './fixtures/computer-disk'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const INSTRUCTIONS = 'This is a checkout of acme/shop, which the CodeBook factory "Shop" works on (workflow "Delivery").\n\nWhat to do here:\n- A request that changes code becomes a story first.'
@@ -339,7 +340,7 @@ test('the person\'s own "I work outside the factory here", kept on this computer
   const w = world(on)
   // Kept on this computer (hooks/local.ts), never asked of CodeBook: /factory outside always wrote it.
   const file: { text: string | null } = { text: JSON.stringify({ version: 1, repositories: { 'acme/shop': { outside: true } }, factories: {} }) }
-  on('fs.read', (_, e) => ((e as { path?: string }).path === '/Users/me/.codebook/your-computer.json' && file.text !== null ? { value: file.text } : { deny: 'ENOENT' }) as never)
+  on('fs.read', (_, e) => (isComputerFile(e) && file.text !== null ? { value: file.text } : { deny: 'ENOENT' }) as never)
   expect(await blockOf($)).toBeNull()
   expect(await noteOf($)).toEqual([])
   expect((await check($, 'git push origin main')).decision).toBe('allow')
