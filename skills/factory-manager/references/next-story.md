@@ -50,7 +50,7 @@ Either way, look for the next ready story yourself after each story reaches Done
 Which of several ready stories goes first is yours to decide (rule 2): the Backlog's own order, except where two
 touch the same files.
 
-The limits hold: `you.on_my_computer.limit`, each station's `parallel.cards_at_once`, a paused factory
+The limits hold: "Runs at once on my computer" (`runs_at_once`, the plugin's note on `manager_brief`; CodeBook no longer counts it), each station's `parallel.cards_at_once`, a paused factory
 (`factory_operations`), a work order's ceiling or deadline, and rule 7 (a story another session manages stays with
 it). Say what you took in one line: "#58 is Done. Next: #61 'Refund emails', starting at Build."
 

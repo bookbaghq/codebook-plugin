@@ -164,7 +164,7 @@ test('the manager skill: new stories and the next story follow the factory\'s se
   }
   for (const part of ['`manager_brief.goes_alone`', '`{ level, name, alone, rule, next }`', '`confirm_stories { proposal, decided_by: "manager" }`', 'only the proposal’s own `goes_alone.may_confirm_yourself` set to literal `true` grants manager confirmation']) assert.ok(skill.includes(part), `the skill does not say: ${part}`)
   for (const where of ['`list_my_work { factory }`', '`manager_brief.proposals`', '`factory_board { factory, backlog_offset: 0 }`']) assert.ok(skill.includes(where), `it does not look in ${where}`)
-  for (const limit of ['`you.on_my_computer.limit`', '`parallel.cards_at_once`', 'rule 7']) assert.ok(skill.includes(limit), `the limit ${limit} is not named`)
+  for (const limit of ['"Runs at once on my computer"', '`parallel.cards_at_once`', 'rule 7']) assert.ok(skill.includes(limit), `the limit ${limit} is not named`)
 })
 
 test('tests run on a local copy the worker builds, seeds and creates accounts in itself, never production (Q4)', () => {

@@ -70,7 +70,8 @@ do what you can do on app.codebook.work.
 | `/factory follow #57 Payments` | Follows a story on the board or in its backlog. Use the story ID from the backlog list to follow across workflows. |
 | `/factory here` / `/factory cloud` | Where agent stations run: for the next stories, and for the followed story too (while none of its runs is being worked). The pane's two picture buttons do the same. |
 | `/factory stop` | Stops following; the story keeps moving on app.codebook.work. |
-| `/factory outside` / `/factory inside` | In a factory's checkout: work outside the factory for this session (no story first, no question before a push), or through it again. |
+| `/factory outside` / `/factory inside` | In a factory's checkout: work outside the factory for this session (no story first, no question before a push), or through it again. Add `always` for every session on this computer. |
+| `/factory folders`, `/factory folder <owner/repo> <path>`, `/factory computer` | Your build folders and other settings on this computer, kept here only (see "Code on your computer"). |
 
 A work order's milestones are groups of stories. A milestone is done when the manager judges all its stories done: there is no milestone check, retry or waiver, in Claude or in Codex.
 
@@ -138,7 +139,7 @@ on this computer for the session and repository (the latest replaces the earlier
 | one push | Allow it when asked. |
 | this job | Answer No to "Use the factory for this?" |
 | this session | `/factory outside`: no question and no note (`/factory inside` turns the question back on and counts as Yes for the job at hand). `/factory status` says which applies. |
-| always, in this checkout, in every assistant | Tell Claude "I work outside the factory here" (it saves it with `work_outside_factory`), or Factory settings → Your computer in CodeBook. |
+| always, in this repository, in every session on this computer | `/factory outside always` (`/factory inside always` undoes it). Kept on this computer only, never sent to CodeBook. |
 
 **ChatGPT and Codex** can both present the Factory manager's owner questions through the CodeBook connector.
 For a managed operation such as publishing a blocked draft PR or changing a Factory setting, the manager
@@ -218,13 +219,14 @@ associate manager and spawns each helper as a sub-agent.
 **Several cards at once.** The manager spawns one sub-agent per card, in every column: several QA agents or several
 business analysts side by side are several sub-agents of this one session. Three limits apply, and each is yours to change:
 
-- **Runs at once on your computer** (Factory settings › Your computer): 3 unless you change it, up to 16.
+- **Runs at once on your computer** (`/factory computer <factory> runs <n>`): 3 unless you change it, up to 8. The plugin
+  keeps it on this computer, and the manager keeps to it (CodeBook no longer counts your runs here).
 - **Cards at once** at a station (the station's settings): no limit unless you set one. It holds in CodeBook's cloud too.
 - **Which agents share a station** (the station's Routing › Several agents, sharing): each new card goes to whichever has the fewest
   runs going. Worth it when they should differ in skill or model; more runs of one agent go just as fast.
 
-Claude can change these too, after your yes (`set_parallel`): your computer's number always, a station's cards at once and
-its agents only where the factory lets the manager change its settings (below). Many test suites at once slow a computer down, and tests that
+Claude can change a station's cards at once and its agents too, after your yes (`set_parallel`), where the factory lets
+the manager change its settings (below); your computer's number is yours alone, with `/factory computer`. Many test suites at once slow a computer down, and tests that
 share a port or database can fail each other: lower the number if that happens.
 
 **Who is working on what.** Each code worker tells CodeBook its branch, worktree and the files it expects to change. Two
@@ -236,21 +238,39 @@ the other is merged: merge order is on the factory, not written in a story.
 ### Code on your computer
 
 Run here works on your own copy of each of the factory's repositories, wherever you keep it; the session can be opened
-anywhere. In the factory's settings on app.codebook.work, **Your computer** holds, for each repository, the folder
-of your existing checkout ("This folder already has the code") or a folder to clone it into ("Clone it into this
-folder", for example `~/code`). Only you see it, and nothing secret is stored.
+anywhere. The plugin keeps, on this computer only, each repository's **build folder**: the folder of your existing
+checkout, or a folder to clone it into (for example `~/code`, the checkout then being `~/code/<name>`). It lives in
+`~/.codebook/your-computer.json` with your other settings for CodeBook on this computer, and is never sent to CodeBook
+(Factory settings › Your computer on app.codebook.work was removed on 7 December 2026). The Codex supervisor reads the
+same file.
+
+Claude asks for a build folder in the chat, with the options to pick from (this folder when its `origin` is the
+repository, a folder to clone into, Not now, or one you type): when you first start a factory in a checkout, when a
+story or a Run here run first starts for a repository with no folder, when the factory has a new repository, and when
+the location changed (the saved folder is gone or holds another repository, or Claude Code now runs in another checkout
+of it). It then confirms in one line: "Thanks — the build folder for acme/payments is now ~/code/payments." You can set
+or change it yourself:
+
+| Command | What it does |
+| --- | --- |
+| `/factory folders` | Every saved build folder, checked now. |
+| `/factory folder <owner/repo> <path> [--clone \| --existing]` | Sets one; `--forget` forgets it. A folder that holds the repository is used as it is, any other is cloned into. |
+| `/factory computer` | Your other settings on this computer, per factory. |
+| `/factory computer <factory> here on\|off` | Run your stories here by default: the manager passes `run_location: "here"` to `start_story` and `confirm_stories` (the plugin adds it when a call leaves it out). Off, they run in CodeBook's cloud (or where their proposal says). |
+| `/factory computer <factory> runs <1-8>` | Runs at once on this computer (3 by default). |
+| `/factory computer <factory> cloud <station> on\|off` | Keep a station in CodeBook's cloud for your stories: when one of its runs waits for you here, the manager moves it with `set_station_cloud`. Cloud runs are billed. |
 
 Before any research or station, the manager checks each repository (step 0 of the skill): the folder is there, it is a
 git checkout whose `origin` is that repository, and git can reach it (`git ls-remote`), then fetches. If no folder is
-set, it uses this session's folder when that is a checkout of the repository and says so, or asks you for one and
-saves it for you. A missing folder: it offers to `git clone` it there, and clones only on your yes. A folder that is not a git
+set, it asks you for one as above (offering this session's folder when that is a checkout of the repository) and the
+plugin saves your answer on this computer. A missing folder: it offers to `git clone` it there, and clones only on your yes. A folder that is not a git
 checkout, or has another `origin`: it says so and asks what to do. It never deletes, moves or overwrites a folder.
 Setting this up is not factory work, so it needs no story; cloning and adding a remote need your yes.
 
 Each worker checks the same before it works and reports **blocked**, with what to fix, when the folder is missing or
 wrong; it never falls back to the session's folder. Code stations work in a worktree next to the checkout,
-`<checkout>-<story number>` (for example `~/code/payments-58`), which QA then tests. With an older CodeBook that has no
-**Your computer** setting, the session's folder is the checkout, as before.
+`<checkout>-<story number>` (for example `~/code/payments-58`), which QA then tests. The plugin puts each repository's
+build folder beside the run's `claim_work` answer, so a station's sub-agent knows where the code is.
 
 Claude chat and ChatGPT on the web use the connected CodeBook manager to review work and answer Factory questions.
 Stations that need a checkout run on a configured local host or in CodeBook's cloud. Codex can work a station in a checkout too,
@@ -344,8 +364,9 @@ manager's to decide. Anything that spends, deletes or changes the factory waits 
 
 **Models.** Each station's agent runs on the Claude model CodeBook picks for it: the station's own when it is a Claude
 model, otherwise Sonnet (or this session's model for a station that writes code). A station that asks for another
-provider's model (GPT-5, say) can be kept in CodeBook's cloud on that model, for your stories only (`set_station_cloud`,
-after your yes, or Factory settings › Your computer); the rest of the story still runs here. When a run here used
+provider's model (GPT-5, say) can be kept in CodeBook's cloud on that model, for your stories only
+(`/factory computer <factory> cloud <station> on`, kept on this computer; the manager then moves each of its runs that
+waits for you here with `set_station_cloud`); the rest of the story still runs here. When a run here used
 another model than the station asks for, CodeBook notes it on the story.
 
 **Run in CodeBook**: CodeBook's own agents run the stations on its servers, as from the website. The pane still follows
@@ -421,7 +442,7 @@ story, approving, sending back and changing a factory still go through your prom
 | Path | What it is |
 | --- | --- |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
-| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (the checkouts `/factory status` shows), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), and `art.ts` (the illustrations, small WebP). |
+| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (your settings on this computer: build folders, runs at once, run here by default, stations kept in the cloud; the build-folder question and the notes beside the manager's answers), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), `your-computer.ts` (`/factory folder`, `folders` and `computer`), and `art.ts` (the illustrations, small WebP). |
 | `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, "proceed?", stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
 | `skills/factory-manager/references/knowledge-contract.md` | The knowledge contract both clients follow: who owns what, bounded reads, gap reports and absent tools. It holds no project knowledge. |
 | `skills/factory-manager/scripts/knowledge-contract.mjs`, `read-knowledge-guidance.mjs` | The contract's selector: it reads the advertised tools and CodeBook's answers on standard input and names the next step, and prints the contract as a skill file. No connector or model call. |

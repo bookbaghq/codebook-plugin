@@ -517,11 +517,12 @@ def development_routing():
                 return {"last_event": cursor}
             if name == "manager_brief":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
-                        "repositories": declared, "you": {"may_run_here": True, "on_my_computer": {"working_now": len(claimed), "limit": 2}}}
+                        "repositories": declared, "you": {"may_run_here": True}}
             if name == "factory_operations":
                 return {"snapshot": {"control": {"paused": False}, "tiles": {"working": len(claimed), "max_concurrent_runs": 2}}}
             if name == "list_my_work":
                 return {"work": [{"story": story, "where": "here", "run": run, "claimed": story in claimed,
+                                  "claimed_by_you": story in claimed,
                                   "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"}}
                                  for story, (run, _, _) in states.items()]}
             assert name == "story_status"
@@ -960,7 +961,47 @@ def developer_testing_prompt():
         assert gone not in text, gone
 
 
+def local_capacity():
+    """Runs at once and stations kept in the cloud come from the plugin's file on this computer, not from CodeBook."""
+    api = runpy.run_path(str(SCRIPT))
+    with tempfile.TemporaryDirectory(prefix="codebook-computer-") as scratch:
+        file = Path(scratch)/"your-computer.json"
+        with patch.dict(os.environ, {"CODEBOOK_COMPUTER_FILE": str(file)}):
+            assert api["local_runs_at_once"]("factoryA") == 3
+            file.write_text(json.dumps({"version": 1, "repositories": {}, "factories": {
+                "factoryA": {"name": "Shop", "runs_at_once": 2, "cloud_stations": [{"station": "review"}]}}}))
+            assert api["local_runs_at_once"]("factoryA") == 2 and api["local_runs_at_once"]("other", "shop") == 2
+            assert api["local_runs_at_once"]("other") == 3
+            moved = []
+
+            class Host:
+                def tool(self, name, **args):
+                    if name == "manager_brief":
+                        return {"factory": {"factory": "factoryA", "name": "Shop"}, "workflow": {"workflow": "wf9", "name": "Software"},
+                                "you": {"may_run_here": True}, "repositories": []}
+                    if name == "factory_operations":
+                        return {"snapshot": {"control": {"paused": False}, "tiles": {}}}
+                    if name == "list_my_work":
+                        return {"work": [dict(row, where="here", factory={"factory": "factoryA"}, workflow={"workflow": "wf9"},
+                                              runtime="Codex") for row in held]}
+                    if name == "set_station_cloud":
+                        moved.append(args)
+                        return {"moved": [{"run": 7, "to": "cloud"}]}
+                    raise AssertionError(name)
+
+            config = {"factory": "factoryA", "workflow": "wf9", "stories": [], "manage_ready": True}
+            held = [{"story": "s1", "run": 1, "claimed": True, "claimed_by_you": True},
+                    {"story": "s2", "run": 2, "claimed": True, "claimed_by_you": True}]
+            assert api["eligible"](Host(), config, set()) == ([], "The local worker capacity is full.")
+            held = [{"story": "s1", "run": 1, "claimed": True, "claimed_by_you": True},
+                    {"story": "s7", "run": 7, "claimed": False, "claimed_by_you": False, "station": {"station": "col2", "name": "Review"}}]
+            api["eligible"](Host(), config, set())
+            assert moved == [{"factory": "factoryA", "workflow": "wf9", "station": "col2"}], moved
+
+
 if __name__ == "__main__":
+    # Never the person's own settings on this computer: a file no test writes, unless a test names another.
+    os.environ["CODEBOOK_COMPUTER_FILE"] = str(Path(tempfile.gettempdir())/("codebook-no-computer-%d.json" % os.getpid()))
     if sys.argv[1:] == ["--host-fixture"]:
         fake_server()
     else:
@@ -992,4 +1033,6 @@ if __name__ == "__main__":
         print("ok 12 - scoped station and budget questions reach chat through read-only reviews")
         owner_declined_not_retried()
         print("ok 13 - codex manager does not retry an action the owner declined")
-        print("1..13")
+        local_capacity()
+        print("ok 14 - runs at once and stations kept in the cloud come from the plugin's file on this computer")
+        print("1..14")

@@ -50,7 +50,7 @@ asked.
 or a saved model changed) is not a delivery question, and it is not yours to start. Carry on with the factory as it
 is, and offer the change in one sentence. Make it when the person says yes or asks for it; a limit, or another of the
 factory's settings, only after the owner's yes (below). `pause_factory`, `report_outcome` and
-`work_outside_factory` are the person's own switches: only on their words.
+`/factory outside always` are the person's own switches: only on their words.
 
 **The factory’s settings.** A factory's settings change only after the owner's yes to the exact call (ask_person with proposed_action, then answer_question approve: true).
 
@@ -80,9 +80,10 @@ change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's sta
   nothing.
 
 `never` names what no tool changes at all: the kill switch and emergency revoke stay on the website, and so does who
-merges finished work. The number of runs at once on this
-computer (`set_parallel { factory, on_my_computer }`) is the person's own, not a factory setting: it needs their yes,
-not the switch. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
+merges finished work. The person's settings on this computer (runs at once here, running their stories here by
+default, stations kept in CodeBook's cloud, each repository's build folder) are kept by the CodeBook plugin on this
+computer only, not by CodeBook and not as factory settings: no tool changes them. The person changes them with
+`/factory computer` and `/factory folder`; offer the command in one sentence, never ask for a yes to change them yourself. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 
 **A milestone is done when you judge all its stories done.** There is no milestone check, rerun, waiver or factory

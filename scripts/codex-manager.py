@@ -429,6 +429,45 @@ def preflight(host, route, scope=None):
         raise Hold(reasons.get(code, "The sandboxed Development capability check did not pass."))
 
 
+COMPUTER_FILE = "~/.codebook/your-computer.json"
+RUNS_DEFAULT, RUNS_MAX = 3, 8
+
+
+def local_computer():
+    """What the person keeps for CodeBook on this computer only (the CodeBook plugin's hooks/local.ts writes it)."""
+    path = Path(os.environ.get("CODEBOOK_COMPUTER_FILE") or COMPUTER_FILE).expanduser()
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def local_runs_at_once(factory, name=None):
+    """Runs at once on this computer in one factory: 1-8, 3 unless the person changed it (/factory computer)."""
+    factories = local_computer().get("factories")
+    factories = factories if isinstance(factories, dict) else {}
+    entry = factories.get(factory)
+    if not isinstance(entry, dict) and isinstance(name, str):
+        entry = next((one for one in factories.values() if isinstance(one, dict)
+                      and str(one.get("name") or "").lower() == name.lower()), None)
+    count = (entry or {}).get("runs_at_once")
+    return count if type(count) is int and 1 <= count <= RUNS_MAX else RUNS_DEFAULT
+
+
+def kept_in_cloud(scope, row):
+    """Whether the person keeps this run's station in CodeBook's cloud on this computer (/factory computer)."""
+    station = row.get("station") if isinstance(row.get("station"), dict) else {}
+    if not isinstance(station.get("station"), str):
+        return False
+    factories = local_computer().get("factories")
+    entry = (factories if isinstance(factories, dict) else {}).get(scope["factory"])
+    kept = (entry or {}).get("cloud_stations") if isinstance(entry, dict) else None
+    names = {str(v).lower() for v in (station.get("station"), station.get("name")) if isinstance(v, str)}
+    return any(isinstance(one, dict) and names & {str(one.get(k) or "").lower() for k in ("station", "name")} - {""}
+               for one in (kept if isinstance(kept, list) else []))
+
+
 def eligible(host, config, adopted, only=None, statuses=None, access=None, connect=None):
     scope = {k: config[k] for k in ("factory", "workflow")}
     if statuses is None:
@@ -450,13 +489,19 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
     tiles = snapshot.get("tiles") or {}
     if tiles.get("max_concurrent_runs") is not None and tiles.get("working", 0) >= tiles["max_concurrent_runs"]:
         return [], "The factory concurrency limit has been reached."
-    capacity = brief["you"].get("on_my_computer") or {}
-    if capacity.get("limit") is not None and capacity.get("working_now", 0) >= capacity["limit"]:
+    # Runs at once on this computer: the person's own number, kept by the CodeBook plugin on this computer
+    # (~/.codebook/your-computer.json); CodeBook no longer counts them. A run held here counts against it.
+    work = host.tool("list_my_work", factory=scope["factory"])["work"]
+    limit = local_runs_at_once(scope["factory"], (brief.get("factory") or {}).get("name"))
+    working = sum(1 for row in work if row.get("where") == "here" and (row.get("claimed_by_you") is True or (
+        row.get("claimed") is True and row.get("claimed_by_you") is None))
+        and (row.get("factory") or {}).get("factory") == scope["factory"])
+    if working >= limit:
         return [], "The local worker capacity is full."
     if access is not None:
         access["may_work"] = True
     candidates = []
-    for row in host.tool("list_my_work", factory=scope["factory"])["work"]:
+    for row in work:
         followed = row.get("story") in allowed or row.get("reference") in allowed
         if not followed and not config["manage_ready"]:
             continue
@@ -465,6 +510,10 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
                 or row.get("workflow", {}).get("workflow") != scope["workflow"]):
             continue
         run = row.get("run")
+        if type(run) is int and run > 0 and kept_in_cloud(scope, row):
+            # The person keeps this station in CodeBook's cloud on this computer: move the run there now.
+            host.tool("set_station_cloud", **scope, station=row["station"]["station"])
+            continue
         if type(run) is int and run > 0:
             candidates.append((validated(row["story"]), run, None, None))
     name = brief["workflow"]["name"]

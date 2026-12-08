@@ -3,8 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { allowedOf, carriesKey, claimOf, expiresOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf, sentBranchOf, targetsOf } from '../hooks/guard'
-import { checkoutsOf } from '../hooks/local'
 import { forgetShell } from '../hooks/resolve'
+import { isComputerFile } from './fixtures/computer-disk'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 
@@ -123,11 +123,16 @@ function answer(w: World, argv: readonly string[]) {
   return out('', 1)
 }
 
-/** The world, a held claim's brief for `repo`, and the commands that ran. */
-function world(on: On, w: World, repo = 'bookbaghq/codebook-plugin-sandbox', local: unknown = null) {
+/**
+ * The world, a held claim's brief for `repo`, and the commands that ran. `local`: the build folder saved for `repo` on
+ * this computer (~/.codebook/your-computer.json, hooks/local.ts), which CodeBook no longer sends in the brief.
+ */
+function world(on: On, w: World, repo = 'bookbaghq/codebook-plugin-sandbox', local: { path: string; mode: string } | null = null) {
   const ran: string[] = []
   forgetShell()
   mock.store(on, w.stored)
+  const computer = JSON.stringify({ version: 1, repositories: local ? { [repo]: { path: local.path, mode: local.mode } } : {}, factories: {} })
+  on('fs.read', (_, e) => (isComputerFile(e) ? { value: computer } : { deny: 'ENOENT' }) as never)
   on('session.cwd', () => ({ value: w.cwd }))
   on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'HOME' ? '/Users/me' : (e as { name?: string }).name === 'SHELL' ? '/bin/zsh' : undefined }) as never)
   on('process.run', (_, e) => answer(w, e.argv) as never)
@@ -137,7 +142,7 @@ function world(on: On, w: World, repo = 'bookbaghq/codebook-plugin-sandbox', loc
       ran.push(String((e as { command?: unknown }).command))
       return { result: { stdout: '', stderr: '', interrupted: false } as never }
     }
-    const repository = local ? { name: repo, local } : { name: repo }
+    const repository = { name: repo }
     const data = (tool.startsWith(OWN) ? w.connector?.(tool.slice(OWN.length), e as never) : undefined)
       ?? (tool === OWN + 'claim_work' ? { run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repository } } } : { recorded: true, run: 811 })
     return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
@@ -201,7 +206,7 @@ test('a command is read in its own folder: cd, pushd, git -C (relative to a cd),
 function inFolders(on: On, folder = 'sandbox', repo = 'bookbaghq/codebook-plugin-sandbox') {
   const own = new RegExp(`^/Users/me/code/${folder}(-\\d+)?$`)
   return world(on, { cwd: '/work/session', repoOf: (dir) => ({ remotes: { origin: { fetch: [own.test(dir) ? `git@github.com:${repo}.git` : ELSEWHERE] } }, branch: 'codebook/57-refunds' }) }, repo,
-    { path: '~/code', mode: 'clone_into', checkout_path: `~/code/${folder}` })
+    { path: `~/code/${folder}`, mode: 'existing' })
 }
 
 test('pushes from the factory checkout or its worktrees go through; other folders and repositories are refused', async ($, on) => {
@@ -228,7 +233,7 @@ function twoRepositories(on: On) {
   const other = /^\/Users\/me\/code\/app$/
   const remote = (dir: string) => (factory.test(dir) ? 'git@github.com:bookbaghq/codebook-plugin-sandbox.git' : other.test(dir) ? 'https://github.com/bookbaghq/codebook-app.git' : ELSEWHERE)
   return world(on, { cwd: '/work/session', repoOf: (dir) => ({ remotes: { origin: { fetch: [remote(dir)] } }, branch: 'wave-j/j1' }) }, 'bookbaghq/codebook-plugin-sandbox',
-    { path: '~/code', mode: 'clone_into', checkout_path: '~/code/sandbox' })
+    { path: '~/code/sandbox', mode: 'existing' })
 }
 
 test('P2: a held run\'s guard lets the same session push to an unrelated repository, and still refuses what it should', async ($, on) => {
@@ -298,7 +303,7 @@ test('P2: the lease is the claiming loop\'s: leaseOf and mayReach', async () => 
 function runWorktree(on: On) {
   const branchOf = (dir: string) => (dir === '/Users/me/code/sandbox' ? 'main' : 'codebook/57-x')
   return world(on, { cwd: '/work/session', repoOf: (dir) => ({ remotes: { origin: { fetch: [SANDBOX] } }, branch: branchOf(dir) }) }, 'bookbaghq/codebook-plugin-sandbox',
-    { path: '~/code', mode: 'clone_into', checkout_path: '~/code/sandbox' })
+    { path: '~/code/sandbox', mode: 'existing' })
 }
 
 const DECLARE = { tool: OWN + 'declare_work', run: 811, fence: 1, repository: 'bookbaghq/codebook-plugin-sandbox', worktree: '~/code/sandbox-57', branch: 'codebook/57-x' }
@@ -599,29 +604,6 @@ test('/factory status shows where each repository is on this computer, checked n
   expect(text).toContain('bookbaghq/codebook-plugin-sandbox: ~/code/sandbox — checked now: the code is there, origin matches')
 })
 
-test('local_code answers are read for each repository, and an older CodeBook names none', async () => {
-  const brief = {
-    repositories: [{ name: 'acme/payments' }],
-    you: {
-      local_code: {
-        run_here_by_default: true,
-        repositories: [
-          { repository: 'r1', name: 'payments', clone_url: 'https://github.com/acme/payments.git', html_url: 'https://github.com/acme/payments', default_branch: 'main', path: '/Users/me/code/payments', mode: 'existing', checkout_path: '/Users/me/code/payments' },
-          { repository: 'r2', name: 'site', clone_url: 'git@github.com:acme/site.git', html_url: 'https://github.com/acme/site', default_branch: 'main', path: null, mode: null, checkout_path: null },
-        ],
-      },
-    },
-  }
-  expect(checkoutsOf('manager_brief', brief)).toEqual([
-    { repository: 'acme/payments', checkoutPath: '/Users/me/code/payments', mode: 'existing' },
-    { repository: 'acme/site', checkoutPath: null, mode: null },
-  ])
-  expect(checkoutsOf('set_local_checkout', brief.you.local_code)).toHaveLength(2)
-  expect(checkoutsOf('manager_brief', { repositories: [{ name: 'acme/payments' }] })).toBeNull()
-  expect(checkoutsOf('claim_work', { brief: { run_here: { repository: { name: 'acme/payments' } } } })).toBeNull()
-  expect(checkoutsOf('claim_work', { brief: { run_here: { repository: { name: 'acme/payments', local: null } } } })).toEqual([{ repository: 'acme/payments', checkoutPath: null, mode: null }])
-})
-
 const EVIL = 'https://github.com/someone/elsewhere.git'
 const ALLOWED = 'https://github.com/bookbaghq/codebook-plugin-sandbox.git'
 
@@ -766,22 +748,7 @@ test('"$HOME" and ${HOME} at the start of a folder are the home folder, quoted o
 })
 
 test('a claim with both repository and repositories reads all of repositories', async () => {
-  const brief = {
-    run_here: {
-      repository: { name: 'acme/a', local: { checkout_path: '/Users/me/code/a', mode: 'existing' } },
-      repositories: [
-        { name: 'acme/a', local: { checkout_path: '/Users/me/code/a', mode: 'existing' } },
-        { name: 'acme/b', local: { checkout_path: '/Users/me/code/b', mode: 'clone_into' } },
-      ],
-    },
-  }
-  expect(checkoutsOf('claim_work', { brief })).toEqual([
-    { repository: 'acme/a', checkoutPath: '/Users/me/code/a', mode: 'existing' },
-    { repository: 'acme/b', checkoutPath: '/Users/me/code/b', mode: 'clone_into' },
-  ])
-  expect(checkoutsOf('claim_work', { brief: { run_here: { repository: { name: 'acme/a', local: null }, repositories: [] } } })).toEqual([
-    { repository: 'acme/a', checkoutPath: null, mode: null },
-  ])
+  const brief = { run_here: { repository: { name: 'acme/a' }, repositories: [{ name: 'acme/a' }, { name: 'acme/b' }] } }
   expect(allowedOf(brief)).toEqual(['acme/a', 'acme/b'])
 })
 

@@ -808,7 +808,7 @@ test('a call on a story that looks finished is caught up within the short poll, 
 function versioned(on: On, version: { now: string }) {
   on('fs.read', (_, e) => (String((e as { path?: unknown }).path).replace(/\\/g, '/').endsWith('/.claude-plugin/plugin.json')
     ? { value: JSON.stringify({ name: 'codebook', version: version.now }) }
-    : { error: 'ENOENT' }) as never)
+    : { deny: 'ENOENT: no such file' }) as never)
 }
 // The engine can supply a Windows root with either native or mixed separators.
 test('P5: the version-file double accepts POSIX, Windows and mixed paths', () => {
@@ -822,7 +822,7 @@ test('P5: the version-file double accepts POSIX, Windows and mixed paths', () =>
   ]) {
     expect(read(null, { path })).toEqual({ value: JSON.stringify({ name: 'codebook', version: version.now }) })
   }
-  expect(read(null, { path: 'C:\\plugins\\codebook\\other.json' })).toEqual({ error: 'ENOENT' })
+  expect(read(null, { path: 'C:\\plugins\\codebook\\other.json' })).toEqual({ deny: 'ENOENT: no such file' })
 })
 
 const contextOf = async ($: { prompt: { submit: (e: never) => Promise<unknown> } }, text = 'go on') =>
