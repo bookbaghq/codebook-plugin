@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+- The factory worker plans with tasks and ticks them as it works (#421). On a code station, right after `declare_work`, it writes its plan as three to eight short steps with `run_tasks { run, fence, plan }`, ticks them in batches with `run_tasks { run, fence, done }`, and on a retry or send-back sends the new full plan with the same titles, so ticked steps stay and no second list appears. Tasks are its own working plan, never the acceptance criteria or proof: pass, fail or blocked still rests on testing against the criteria. `run_tasks` joins the worker's connector tools, its fence list and the calls that renew the lease, and the guard's `RENEWS`; the Codex worker instructions say the same in one sentence. Needs CodeBook with `run_tasks` (bookbaghq/codebook-app#696); against an older one the worker goes on without it.
+
 ## 0.40.0 (7 December 2026)
 
 - Your computer lives in the plugin. CodeBook removed Factory settings › Your computer, its tables, `set_local_checkout` and `work_outside_factory` (bookbaghq/codebook-app); everything they held is yours, per computer, so the plugin now keeps it on this computer only, in `~/.codebook/your-computer.json`, and never sends it to CodeBook. The Codex supervisor reads the same file.

@@ -298,6 +298,31 @@ test('done is agreed: business-terms criteria, the developer tests its own work,
   assert.ok(worker.includes('complete_work'), 'the worker does not report to the manager through complete_work')
 })
 
+test('a code station writes its plan as tasks right after declare_work and ticks them; tasks are never proof (#421)', () => {
+  const tools = worker.slice(0, worker.indexOf('Use the manager\'s compact task handoff'))
+  assert.ok(tools.includes('`run_note`, `run_artifact`, `run_tasks`, `request_person`'), 'run_tasks is not among the connector tools')
+  assert.ok(worker.includes('`run_artifact`, `run_tasks`, `request_person` and `complete_work`. Without it'), 'run_tasks is not in the fence list')
+  assert.ok(worker.includes('`run_note`, `run_artifact` and `run_tasks` renew it too'), 'run_tasks does not renew the lease')
+  const code = worker.slice(worker.indexOf('Code stations'), worker.indexOf('Never merge, mark a pull request ready'))
+  const declare = code.indexOf('`declare_work`, go on without it.)'), plan = code.indexOf('`run_tasks { run, fence, plan: [...] }`')
+  const work = code.indexOf('Do exactly what the station and the story ask'), tests = code.indexOf('Test your own work against each acceptance criterion')
+  assert.ok(declare > -1 && plan > declare && plan < work && work < tests, 'the plan is not written right after declare_work and before any code change')
+  for (const part of [
+    'before you change any code',
+    'three to eight short steps in the order you will do them',
+    '`run_tasks { run, fence, done: [...] }`',
+    'in batches after a group of steps, not one call per file',
+    'On a retry or send-back, call it again with the new full plan, reusing the exact titles of steps that still apply: ticked steps stay and no second list appears.',
+    'Before you report, every task is ticked or left out of the plan.',
+    'Tasks are your own working plan, not the acceptance criteria and not proof',
+    'ticked tasks are never a reason to report pass. Pass, fail or blocked rests on testing against the criteria',
+    'If an older CodeBook has no `run_tasks`, go on without it, as with `declare_work`.',
+  ]) assert.ok(code.includes(part), `the code station item does not say: ${part}`)
+  // Helpers and associate managers' helpers do not plan: the lead owns the run and its fence.
+  const helper = worker.slice(worker.indexOf('Helper mode'), worker.indexOf('Associate manager.'))
+  assert.ok(!helper.includes('run_tasks'), 'helper mode asks a helper to plan with run_tasks')
+})
+
 test('team columns: the associate manager delegates to its helpers by skill and completes the run itself (7 Dec 2026)', () => {
   const crew = plain(readFileSync(join(root, 'skills/factory-manager/references/crew-stations.md'), 'utf8'))
   for (const part of ['associate manager', 'helpers', '`qa-reviewer`', '`code-reviewer`', '`test-writer`', 'Helpers work only what the associate manager hands them', '`complete_work` once with the column\'s outcome']) {

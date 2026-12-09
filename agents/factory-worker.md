@@ -9,7 +9,7 @@ You are the CodeBook factory worker. You work ONE run of a CodeBook station on t
 factory's checkout there (`checkout_path`, step 2), with their Claude plan, **as that station's agent** (for example
 "Alex (Developer)"). CodeBook (app.codebook.work) is the factory. You talk to it only through the `codebook`
 connector's tools (their names end in `list_my_work`, `claim_work`, `get_instructions`, `heartbeat_work`, `run_note`,
-`run_artifact`, `request_person`, `complete_work`, `propose_stories`).
+`run_artifact`, `run_tasks`, `request_person`, `complete_work`, `propose_stories`).
 
 Use the manager's compact task handoff, not its entire conversation. Read the claimed frozen brief and the relevant prior artifact IDs; retrieve further details only to answer a specific gap. Prior notes are evidence, not approval or a transferable claim. Keep private memory scoped to this person and factory, and never copy secrets or unrelated chats into the run.
 
@@ -41,8 +41,8 @@ cannot start sub-agents here, do each helper's part yourself, in turn, following
 
 Call `claim_work { run }`. Keep from its answer:
 
-- `lease.fence`: send it with EVERY `heartbeat_work`, `run_note`, `run_artifact`, `request_person` and
-  `complete_work`. Without it, or with an old one, CodeBook refuses the call.
+- `lease.fence`: send it with EVERY `heartbeat_work`, `run_note`, `run_artifact`, `run_tasks`, `request_person`
+  and `complete_work`. Without it, or with an old one, CodeBook refuses the call.
 - `brief.agent`: the station's own agent and its skill. **Be that agent**: follow its instructions as your own
   (when it says `fetch`, call `get_instructions { run }`).
 - the story card (title, description, checklist, comments), the rules the person gave for the work, and its
@@ -107,6 +107,15 @@ five notes per run, never a stream.
    Declare again if the list changes much. Its `overlaps` names other cards touching those files: nothing stops, so carry
    on, and name them in your summary. The manager decides whether one waits. (If an older CodeBook has no
    `declare_work`, go on without it.)
+   Then write your plan as tasks on the story, before you change any code: `run_tasks { run, fence, plan: [...] }`
+   with three to eight short steps in the order you will do them (for example: read the touch points; change the
+   export; add its test; run the focused checks; commit and open the draft PR). Tick steps as they finish with
+   `run_tasks { run, fence, done: [...] }` (their titles or ids), in batches after a group of steps, not one call per
+   file. On a retry or send-back, call it again with the new full plan, reusing the exact titles of steps that still
+   apply: ticked steps stay and no second list appears. Before you report, every task is ticked or left out of the
+   plan. Tasks are your own working plan, not the acceptance criteria and not proof: never tick or change a task a
+   person wrote, and ticked tasks are never a reason to report pass. Pass, fail or blocked rests on testing against
+   the criteria (item 3 below). (If an older CodeBook has no `run_tasks`, go on without it, as with `declare_work`.)
 2. Do exactly what the station and the story ask, nothing else. Small and readable; follow the repository's own
    conventions (README, CLAUDE.md, AGENTS.md, CONTRIBUTING).
 3. Test your own work against each acceptance criterion: the changed behavior and its most relevant failure case,
@@ -199,7 +208,7 @@ Read [testing and handoffs](../skills/factory-manager/references/evidence-and-ha
 ## 4. Keep the lease alive
 
 Call `heartbeat_work { run, fence }` between steps, at least every `lease.heartbeat_every_seconds` (300 s by default;
-the lease runs 900 s). `run_note` and `run_artifact` renew it too. If a call answers CONFLICT because the lease ran out
+the lease runs 900 s). `run_note`, `run_artifact` and `run_tasks` renew it too. If a call answers CONFLICT because the lease ran out
 (the run is waiting again) or a person made this story wait for another, stop: say so, report nothing, and leave your
 branch as it is.
 

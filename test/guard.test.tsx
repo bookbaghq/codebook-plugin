@@ -559,6 +559,20 @@ test('P3: a heartbeat renews the claim\'s lease', async ($, on) => {
   expect(ran).toEqual(['git push origin main'])
 })
 
+test('P3: a run_tasks answer renews the claim\'s lease too (#421)', async ($, on) => {
+  const answers: Record<string, unknown> = { claim_work: CLAIMED(leaseAt(60_000)), run_tasks: { run: 811, lease: leaseAt(120_000), tasks: [], counts: { done: 0, total: 0 } } }
+  const { ran, clock } = leased(on, answers)
+  await $.tool.call({ tool: OWN + 'claim_work', run: 811, agentId: 'worker-1' } as never)
+  await $.tool.call({ tool: OWN + 'run_tasks', run: 811, fence: 2, plan: ['read', 'change', 'test'], agentId: 'worker-1' } as never)
+  // Past the claim's own expiry the run_tasks lease holds it; past that one it lapses.
+  await clock.advance(90_000)
+  const held = await $.tool.call({ tool: 'Bash', command: 'git push origin main' } as never)
+  expect(String(held.deny ?? held.text)).toContain('which CodeBook run 811 works on')
+  await clock.advance(30_001)
+  await $.tool.call({ tool: 'Bash', command: 'git push origin main' } as never)
+  expect(ran).toEqual(['git push origin main'])
+})
+
 test('P3: a claim without a lease is not dropped by time', async ($, on) => {
   const { ran, clock } = leased(on, { claim_work: CLAIMED({ fence: 1 }) })
   await $.tool.call({ tool: OWN + 'claim_work', run: 811, agentId: 'worker-1' } as never)

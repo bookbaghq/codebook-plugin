@@ -610,6 +610,8 @@ def prompt(scope, item):
             "its question id and proposed_action for the interactive manager, who asks the owner with ask_person and passes "
             "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
             "Respect the approved scope and human gates. "
+            "After declare_work, write your plan as tasks with run_tasks (3-8 short steps) and tick steps as they finish; "
+            "tasks are your working plan, not acceptance criteria or proof, and when run_tasks is absent carry on without it. "
             "Test your own work against each acceptance criterion of the story on a local copy of the app you build from your "
             "worktree: free ports, a throwaway database, your own test accounts, stand-ins for sign-in and outside services, "
             "never production. Test the changed behavior and its most relevant failure case, not an unrelated full suite. "

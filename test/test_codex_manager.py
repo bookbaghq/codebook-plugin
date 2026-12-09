@@ -957,6 +957,10 @@ def developer_testing_prompt():
     assert "acceptance criterion" in text and "never production" in text and "throwaway database" in text
     assert "complete_work what you tested" in text and "the manager decides where the story goes next" in text
     assert "OWNER_APPROVAL_REQUIRED" in text
+    # #421: the plan as tasks, after declare_work, never proof, and carried on without on an older CodeBook.
+    assert "After declare_work, write your plan as tasks with run_tasks" in text
+    assert "not acceptance criteria or proof" in text and "when run_tasks is absent carry on without it" in text
+    assert text.index("run_tasks") < text.index("Test your own work against each acceptance criterion")
     for gone in ("request_proof", "proof_result", "proof_checks", "executor", "verified result"):
         assert gone not in text, gone
 
