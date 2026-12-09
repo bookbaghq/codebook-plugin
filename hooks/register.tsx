@@ -311,8 +311,8 @@ function declaredOf(claims: CodebookClaim[]): string {
     .join(' ')
 }
 
-/** The answers that carry a run's renewed lease (#143). */
-const RENEWS = new Set(['heartbeat_work', 'run_note', 'run_artifact'])
+/** The answers that carry a run's renewed lease (#143; run_tasks, the worker's plan as tasks, #421). */
+const RENEWS = new Set(['heartbeat_work', 'run_note', 'run_artifact', 'run_tasks'])
 
 /**
  * The claims whose lease has not run out, by the engine's clock; the ones that have are dropped from the list (#143), so a
@@ -626,7 +626,7 @@ export const register: Register = on => {
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
     }
-    // A renewed lease (#143): a heartbeat_work, run_note or run_artifact answer that carries a later expires_at keeps
+    // A renewed lease (#143): a heartbeat_work, run_note, run_artifact or run_tasks answer that carries a later expires_at keeps
     // the claim in force that much longer. A missing or earlier one changes nothing.
     if (RENEWS.has(name) && typeof data?.run === 'number') {
       const run = data.run
