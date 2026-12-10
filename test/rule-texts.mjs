@@ -323,6 +323,18 @@ test('a code station writes its plan as tasks right after declare_work and ticks
   assert.ok(!helper.includes('run_tasks'), 'helper mode asks a helper to plan with run_tasks')
 })
 
+test('workers keep their task cards current; the manager knows tasks and swimlanes, and lanes never move a story (tasks as cards)', () => {
+  const code = worker.slice(worker.indexOf('Code stations'), worker.indexOf('Never merge, mark a pull request ready'))
+  for (const part of ['`status: [{ task, status: "inprogress" }]`', '`describe: [{ task, description }]`', '`note: [{ task, text }]`', 'Never add a criterion as a task.']) {
+    assert.ok(code.includes(part), `the code station item does not say: ${part}`)
+  }
+  for (const name of ['story_tasks', 'update_tasks', 'card_template', 'board_swimlanes', 'set_board_swimlanes']) assert.ok(skill.includes(`\`${name}\``), `the manager skill does not name ${name}`)
+  const tools = plain(readFileSync(join(root, 'skills/factory-manager/references/factory-tools.md'), 'utf8'))
+  for (const part of ['ask the owner first (ask_person with the proposed_action)', 'a board view setting you may change yourself', 'Lanes never move a story between stations and never start a run']) {
+    assert.ok(tools.includes(part), `factory-tools does not say: ${part}`)
+  }
+})
+
 test('team columns: the associate manager delegates to its helpers by skill and completes the run itself (7 Dec 2026)', () => {
   const crew = plain(readFileSync(join(root, 'skills/factory-manager/references/crew-stations.md'), 'utf8'))
   for (const part of ['associate manager', 'helpers', '`qa-reviewer`', '`code-reviewer`', '`test-writer`', 'Helpers work only what the associate manager hands them', '`complete_work` once with the column\'s outcome']) {

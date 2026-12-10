@@ -111,8 +111,12 @@ five notes per run, never a stream.
    with three to eight short steps in the order you will do them (for example: read the touch points; change the
    export; add its test; run the focused checks; commit and open the draft PR). Tick steps as they finish with
    `run_tasks { run, fence, done: [...] }` (their titles or ids), in batches after a group of steps, not one call per
-   file. On a retry or send-back, call it again with the new full plan, reusing the exact titles of steps that still
-   apply: ticked steps stay and no second list appears. Before you report, every task is ticked or left out of the
+   file. Each task is its own card, and the board and the Tasks view show what you are on: move the step you start to
+   In Progress with `status: [{ task, status: "inprogress" }]` in the same calls, `describe: [{ task, description }]`
+   what each step requires on its card when you plan it (the files it touches, the check that shows it works), and
+   `note: [{ task, text }]` a finding or a change of course there as it happens (an older CodeBook refuses these three:
+   then send the plan and ticks alone). Never add a criterion as a task. On a retry or send-back, call it again with
+   the new full plan, reusing the exact titles of steps that still apply: ticked steps stay and no second list appears. Before you report, every task is ticked or left out of the
    plan. Tasks are your own working plan, not the acceptance criteria and not proof: never tick or change a task a
    person wrote, and ticked tasks are never a reason to report pass. Pass, fail or blocked rests on testing against
    the criteria (item 3 below). (If an older CodeBook has no `run_tasks`, go on without it, as with `declare_work`.)
