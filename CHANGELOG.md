@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.42.0 (10 December 2026)
+
 - Workers and the manager use task cards and swimlanes. Each task is now its own card in CodeBook: the factory worker moves the step it starts to In Progress with `run_tasks` `status`, writes what each step requires on its card with `describe` and notes progress there with `note`, in the same batched calls as its plan and ticks; acceptance criteria are never tasks. The manager skill names `story_tasks`, `update_tasks` (removing a task needs its exact title and the owner's yes), `card_template`, the task progress and lanes on `factory_board` and `story_status`, and `board_swimlanes` / `set_board_swimlanes`: the board's lanes are a view setting the manager may change itself, never a way to move a story between stations or start a run (factory-tools §10). The Codex worker instructions say the same in one sentence. Needs CodeBook with swimlanes (bookbaghq/codebook-app#698); against an older one that refuses `status`, `describe` and `note`, the worker sends its plan and ticks alone.
 
 ## 0.41.0 (9 December 2026)
