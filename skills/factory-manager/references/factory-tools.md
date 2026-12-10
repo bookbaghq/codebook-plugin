@@ -54,3 +54,23 @@ A milestone is a group of stories in a work order. It is done when you judge all
 - **Mark Done.** Inspect the completed order and its milestones. When authorized, send `update_work_order` with only `{"factory":"Example factory","order":"WO-7","status":"done"}`. Read `work_order.status` back. Resolve any remaining proposed items through their ordinary workflow. Verify deployment in Coolify separately.
 
 Implementation record: [work-order completion #165](https://app.codebook.work/workspace/HKHWxQtMuDvu/factory/42xpOqH0pYOo?card=XXhZQtdK9bih&board=22).
+
+## 10. Tasks and swimlanes
+
+Workers plan a story as tasks, each its own card: they move the step they are on to In Progress, describe what each
+step requires on its card and note progress there (`run_tasks`). Acceptance criteria are never tasks.
+
+- **Reading.** `factory_board` gives each story `tasks { done, total, in_progress }` (an agent's task names the agent)
+  and, once the workflow has saved swimlanes, its `lane`; `story_status` carries the same `tasks`. `story_tasks { story,
+  task? }` lists them all with status, assignee and who wrote them; with `task`, its card's description and notes.
+  `card_template { factory, workflow? }` says which fields a story's card and a task's card show.
+- **Changing tasks.** `update_tasks { story, add, update }` adds, re-titles, re-statuses and re-assigns tasks, a
+  person's and an agent's alike; yours to do when the work needs it, say it in one line. `remove` deletes a task with
+  its card: name it with its exact title as `confirm_title` and ask the owner first (ask_person with the
+  proposed_action). A station's own plan is the worker's `run_tasks`, not yours.
+- **Swimlanes.** `board_swimlanes { factory, workflow? }` reads the lanes the workflow's board starts in and which
+  stories are in each lane; `group_by` shows another grouping without saving. `set_board_swimlanes { factory, mode,
+  lanes? }` sets them: none, assignee (people and agents), parent, priority, work order, or custom lanes by rule. It
+  is a board view setting you may change yourself when it helps the person or the agents see the work; say it in one
+  line. Lanes never move a story between stations and never start a run: to move a story use `move_card`, to plan
+  its work `update_tasks`.

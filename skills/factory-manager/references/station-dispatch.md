@@ -8,7 +8,8 @@ Read the relevant model, capacity or overlap case when dispatch needs it; the or
 **Following several stories.** Poll once, for all of them: `list_my_work { factory }` says which runs wait for you, and
 `factory_events { factory, after }` says what moved. A sub-agent you spawned tells you when it finishes, so look when one does, or
 about every 30 seconds while nothing else wakes you (Claude Code refuses a plain foreground `sleep`; use its Monitor tool to wait).
-Use `story_status { story, after }` for the one story you need the detail of. Polling each story every few seconds uses up the connector's
+Use `story_status { story, after }` for the one story you need the detail of; its `tasks` (and `factory_board`'s) say
+which step each worker is on. Polling each story every few seconds uses up the connector's
 120 requests a minute per person, and a connection over it fails. For what you see:
 
 - **An agent station waits for this runner** (`waiting.on: "runner"`, `on_you: true`, not claimed): spawn one

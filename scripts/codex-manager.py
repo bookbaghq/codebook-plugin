@@ -611,6 +611,7 @@ def prompt(scope, item):
             "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
             "Respect the approved scope and human gates. "
             "After declare_work, write your plan as tasks with run_tasks (3-8 short steps) and tick steps as they finish; "
+            "with the same calls move the step you are on to inprogress, describe what each step requires on its card and note progress there; "
             "tasks are your working plan, not acceptance criteria or proof, and when run_tasks is absent carry on without it. "
             "Test your own work against each acceptance criterion of the story on a local copy of the app you build from your "
             "worktree: free ports, a throwaway database, your own test accounts, stand-ins for sign-in and outside services, "
