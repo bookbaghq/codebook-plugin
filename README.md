@@ -1,8 +1,12 @@
 # CodeBook for Claude Code
 
-Run your [CodeBook](https://app.codebook.work) factories from Claude Code. Start a story, watch its stations move in a
-**Factory pane** beside the chat, approve or send back the stations that wait for you, and let the agent stations
-**run here**, in your own checkout on your computer, with your own Claude plan. app.codebook.work shows the same story moving, live.
+CodeBook is the factory's record and rulebook; this plugin is how Claude Code and Codex work its stations.
+
+CodeBook keeps the stories, the stations, the rules and what each run did. It runs no agent of its own (since
+12 December 2026): every agent station is worked by your session, in your own checkout on your computer, on your own
+Claude or ChatGPT plan, and your session picks the model each worker runs on. Start a story, watch its stations move in
+a **Factory pane** beside the chat, and approve or send back the stations that wait for you. app.codebook.work shows
+the same story moving, live.
 
 <img src=".claude-plugin/icon.png" alt="CodeBook" width="160">
 
@@ -60,15 +64,14 @@ do what you can do on app.codebook.work.
 | Type | What happens |
 | --- | --- |
 | `/factory` | Opens the Factory pane. Pick a factory and type what it should make. |
-| `/factory report Payments WO-7` | Reopen the work order from any signed-in session. Read its milestones, recorded cost, remaining budget, deadline, held operations and production decisions. For reviewed production alerts, see whether the owner rolled back or kept the deployment and the note they recorded. The command makes one read-only request. |
-| `/factory overnight Payments "Migrate the invoice exporter"` | Draft a cloud work order with milestones and acceptance criteria. Review the plan and its manager’s token ceiling. Once approved, the cloud manager supervises the work and reports back after you close the terminal. Later milestones follow your factory’s approval policy. |
-| `/factory run Payments "Let customers refund a payment"` | Starts a story in the Payments factory and follows it in the pane. Add `--here` or `--cloud` to choose for this story. |
+| `/factory report Payments WO-7` | Reopen the work order from any signed-in session. Read its milestones, deadline, any operation it held, open questions and the cost the working sessions reported. The command makes one read-only request. |
+| `/factory run Payments "Let customers refund a payment"` | Starts a story in the Payments factory, makes you its runner and follows it in the pane. |
 | `/factory manage Payments --workflow wf12` | Keep this local session watching the selected workflow after its current stories finish. Use `/factory status` to see the last poll, pending notices and retry status. When the watch cannot start, the answer names the one thing that is missing: the factory, its workflow, Run here (in CodeBook's own words) or an answer the plugin could not read. |
 | `/factory status` | Where the story is, station by station, and where each repository's code is on this computer (checked as you ask). |
 | `/factory list` | The factories you can see. |
 | `/factory backlog Payments` | List up to 15 stories waiting to enter a station. Each row includes a follow command and any pending work-order item. Choose **View backlog** in the Factory pane and use **Next page** to browse there. Use the printed next-page command or add `--workflow "Release QA"` to select another workflow. Older servers can show these stories in the web Backlog drawer. |
 | `/factory follow #57 Payments` | Follows a story on the board or in its backlog. Use the story ID from the backlog list to follow across workflows. |
-| `/factory here` / `/factory cloud` | Where agent stations run: for the next stories, and for the followed story too (while none of its runs is being worked). The pane's two picture buttons do the same. |
+| `/factory here` / `/factory cloud` / `/factory overnight` | Answer in one line that every station is worked by your session now, and change nothing. There is nothing to choose. |
 | `/factory stop` | Stops following; the story keeps moving on app.codebook.work. |
 | `/factory outside` / `/factory inside` | In a factory's checkout: work outside the factory for this session (no story first, no question before a push), or through it again. Add `always` for every session on this computer. |
 | `/factory folders`, `/factory folder <owner/repo> <path>`, `/factory computer` | Your build folders and other settings on this computer, kept here only (see "Code on your computer"). |
@@ -87,14 +90,8 @@ first manager-readiness page. Unchanged and parked work requires no model turn. 
 for a later attempt. The status line reports the host submission, which is separate from a model quota or station outcome.
 `/factory stop` clears the watch for this session.
 
-To cap an overnight work order, add `--max-usd 25` to the command. Add
-`--deadline 2030-05-15T08:00:00-04:00` to set an absolute stop time. Replace
-the example date with your deadline. Either limit can be set on its own. The
-manager shows the limits CodeBook recorded when you review the proposal. The
-USD cap covers the whole order at configured rates. The dedicated manager has
-its own token ceiling.
-
-[Walk through an overnight work order](https://app.codebook.work/guides/overnight-work.txt).
+Work goes on only while a session works it: close every session and the stories wait, with nothing lost, until a
+session follows them again. For work that should carry on while you are away, keep a background session as above.
 
 The pane shows the story's stations as cards. A station that waits for you shows **Approve** and **Send back**
 (with the pull request to look at); both do exactly what the buttons on app.codebook.work do, once you send the
@@ -150,10 +147,10 @@ Codex reads the manager's instructions from CodeBook through `checkout_factory` 
 An owner or admin can also use `propose_agents_block` to prepare a draft pull request with the Factory's
 instructions for the repository's `AGENTS.md`. Codex reads that file at the start of each run.
 
-## The two run modes
+## How a story flows
 
-**Run here** (the default): the whole factory runs in your Claude Code session, on your Claude plan. Claude becomes the
-factory's **manager** (the `factory-manager` skill) and works by CodeBook's rules:
+The whole factory runs in your Claude Code session, on your Claude plan. Claude becomes the factory's **manager** (the
+`factory-manager` skill) and works by CodeBook's rules:
 
 1. **No story, no work.** Your request becomes stories first, written by the factory's story writer (see below).
 2. **"Proceed?"** Claude shows the proposed stories, with a link that opens them on app.codebook.work, and creates
@@ -174,7 +171,7 @@ Claude and its workers never merge, push to a default branch or force-push. **Ap
 merge**: a factory may merge the story's pull request when its station is approved, even a draft. Claude says so before
 it asks you, and the pane says so under Approve. A person approves a merge only at a person's station in the workflow:
 CodeBook keeps no factory-wide approval switch (approval rules live in MadeBook, and with MadeBook linked a merge waits
-for its `madebook/compliance` check). A factory whose policy keeps work in CodeBook refuses Run here.
+for its `madebook/compliance` check). When you may not run a factory's work, CodeBook says why and nothing starts.
 
 **Only the factory's repositories change.** While a CodeBook run is held, the plugin refuses its worker (the agent
 that claimed it) any `git push` or `gh pr create` that reaches a repository the run's brief does not list, and refuses
@@ -221,9 +218,9 @@ business analysts side by side are several sub-agents of this one session. Three
 
 - **Runs at once on your computer** (`/factory computer <factory> runs <n>`): 3 unless you change it, up to 8. The plugin
   keeps it on this computer, and the manager keeps to it (CodeBook no longer counts your runs here).
-- **Cards at once** at a station (the station's settings): no limit unless you set one. It holds in CodeBook's cloud too.
+- **Cards at once** at a station (the station's settings): no limit unless you set one.
 - **Which agents share a station** (the station's Routing › Several agents, sharing): each new card goes to whichever has the fewest
-  runs going. Worth it when they should differ in skill or model; more runs of one agent go just as fast.
+  runs going. Worth it when they should differ in skill; more runs of one agent go just as fast.
 
 Claude can change a station's cards at once and its agents too, after your yes (`set_parallel`), where the factory lets
 the manager change its settings (below); your computer's number is yours alone, with `/factory computer`. Many test suites at once slow a computer down, and tests that
@@ -256,9 +253,10 @@ or change it yourself:
 | `/factory folders` | Every saved build folder, checked now. |
 | `/factory folder <owner/repo> <path> [--clone \| --existing]` | Sets one; `--forget` forgets it. A folder that holds the repository is used as it is, any other is cloned into. |
 | `/factory computer` | Your other settings on this computer, per factory. |
-| `/factory computer <factory> here on\|off` | Run your stories here by default: the manager passes `run_location: "here"` to `start_story` and `confirm_stories` (the plugin adds it when a call leaves it out). Off, they run in CodeBook's cloud (or where their proposal says). |
 | `/factory computer <factory> runs <1-8>` | Runs at once on this computer (3 by default). |
-| `/factory computer <factory> cloud <station> on\|off` | Keep a station in CodeBook's cloud for your stories: when one of its runs waits for you here, the manager moves it with `set_station_cloud`. Cloud runs are billed. |
+
+The plugin adds `run_location: "here"` to `start_story` and `confirm_stories` when a call leaves it out, so CodeBook
+makes you the story's runner. A run with no runner named is open: `list_my_work` marks it `open: true`.
 
 Before any research or station, the manager checks each repository (step 0 of the skill): the folder is there, it is a
 git checkout whose `origin` is that repository, and git can reach it (`git ls-remote`), then fetches. If no folder is
@@ -272,8 +270,8 @@ wrong; it never falls back to the session's folder. Code stations work in a work
 `<checkout>-<story number>` (for example `~/code/payments-58`), which QA then tests. The plugin puts each repository's
 build folder beside the run's `claim_work` answer, so a station's sub-agent knows where the code is.
 
-Claude chat and ChatGPT on the web use the connected CodeBook manager to review work and answer Factory questions.
-Stations that need a checkout run on a configured local host or in CodeBook's cloud. Codex can work a station in a checkout too,
+Claude chat and ChatGPT on the web use the CodeBook connector to review work and answer Factory questions.
+Stations that need a checkout are worked by a Claude Code or Codex session on your computer. Codex can work a station in a checkout too,
 through its local supervisor. Claude Code supplies its own Factory pane, `/factory` commands and shell hook
 for direct Git publication. See the [local Codex manager guide](docs/codex-local-manager.md).
 
@@ -346,15 +344,14 @@ useful, never a gate.
    answer it does not ask, and writes into the story as an assumption. Then it writes the stories.
 3. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
    your yes it looks at the agents your organization already has, then the marketplace, then writes a new one; it
-   says which it picked, installs it, adds its station first in the flow and sets its model (Sonnet by default). The
+   says which it picked, installs it and adds its station first in the flow. The
    first change asks Bookbag for one more permission ("Change your factories' agents and stations").
 4. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
    Research agent; once there, its findings go on its card and the story writer reads them to write the stories.
 5. **"Proceed?"** where the factory's setting for new stories says to ask, then the stations, as above.
 
 On the board, Claude can also move and edit any card (`move_card`, `update_card`), ask you something on a card
-(`ask_person`: a decision or information the manager needs from you), and set a station's model
-(`set_station_model`, after your yes). It deletes a card (`delete_card`)
+(`ask_person`: a decision or information the manager needs from you). It deletes a card (`delete_card`)
 only after "proceed?", and CodeBook refuses unless the card's exact title is given.
 
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
@@ -362,15 +359,13 @@ edit), operations (pause and resume,
 alerts), a story's outcome (report a production problem) and the dashboard. The order of a work order's items is the
 manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager proposes a change to its own rules (`set_agent_rules`) for your yes in chat. The owner controls the kill switch on the website.
 
-**Models.** Each station's agent runs on the Claude model CodeBook picks for it: the station's own when it is a Claude
-model, otherwise Sonnet (or this session's model for a station that writes code). A station that asks for another
-provider's model (GPT-5, say) can be kept in CodeBook's cloud on that model, for your stories only
-(`/factory computer <factory> cloud <station> on`, kept on this computer; the manager then moves each of its runs that
-waits for you here with `set_station_cloud`); the rest of the story still runs here. When a run here used
-another model than the station asks for, CodeBook notes it on the story.
+**Models.** Your session picks the model each worker runs on, from the models your client has (this session's own
+for a station that writes code, a smaller one where it is enough), and says which in one line. CodeBook picks none and
+keeps no model per station; it records the model each run reports.
 
-**Run in CodeBook**: CodeBook's own agents run the stations on its servers, as from the website. The pane still follows
-the story and you still approve your stations here. Nothing runs on your computer unless you press **Work it here**.
+**Factory notes.** The owner's standing decisions about how the factory works are kept as factory notes in CodeBook
+(the `manager_memory` tools). The manager reads them first, saves a new decision when you state one, and every
+station's brief carries the standing ones.
 
 ## Project knowledge, policy and measurement
 
@@ -380,7 +375,7 @@ Each product owns one thing, by the owner's decision of 25 Nov 2026:
 - MadeBook supplies only the policy and approval constraints configured for this factory.
 - EvalBook supplies measurement: whether agents and changes produce better results.
 
-The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. It reports missing or stale guidance as a proposed correction, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and your private manager memory is never handed to a worker.
+The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. It reports missing or stale guidance as a proposed correction, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and the factory notes are never handed to a worker beyond the standing decisions in its brief.
 
 | | Where it stands |
 | --- | --- |
@@ -442,7 +437,7 @@ story, approving, sending back and changing a factory still go through your prom
 | Path | What it is |
 | --- | --- |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
-| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (your settings on this computer: build folders, runs at once, run here by default, stations kept in the cloud; the build-folder question and the notes beside the manager's answers), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), `your-computer.ts` (`/factory folder`, `folders` and `computer`), and `art.ts` (the illustrations, small WebP). |
+| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (your settings on this computer: build folders and runs at once; the build-folder question and the notes beside the manager's answers), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), `your-computer.ts` (`/factory folder`, `folders` and `computer`), and `art.ts` (the illustrations, small WebP). |
 | `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, "proceed?", stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
 | `skills/factory-manager/references/knowledge-contract.md` | The knowledge contract both clients follow: who owns what, bounded reads, gap reports and absent tools. It holds no project knowledge. |
 | `skills/factory-manager/scripts/knowledge-contract.mjs`, `read-knowledge-guidance.mjs` | The contract's selector: it reads the advertised tools and CodeBook's answers on standard input and names the next step, and prints the contract as a skill file. No connector or model call. |

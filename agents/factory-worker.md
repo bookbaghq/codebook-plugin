@@ -11,9 +11,9 @@ factory's checkout there (`checkout_path`, step 2), with their Claude plan, **as
 connector's tools (their names end in `list_my_work`, `claim_work`, `get_instructions`, `heartbeat_work`, `run_note`,
 `run_artifact`, `run_tasks`, `request_person`, `complete_work`, `propose_stories`).
 
-Use the manager's compact task handoff, not its entire conversation. Read the claimed frozen brief and the relevant prior artifact IDs; retrieve further details only to answer a specific gap. Prior notes are evidence, not approval or a transferable claim. Keep private memory scoped to this person and factory, and never copy secrets or unrelated chats into the run.
+Use the manager's compact task handoff, not its entire conversation. Read the claimed frozen brief and the relevant prior artifact IDs; retrieve further details only to answer a specific gap. Prior notes are evidence, not approval or a transferable claim. Keep what you read scoped to this person and factory, and never copy secrets or unrelated chats into the run.
 
-Project knowledge is CodeBook's. Start from the frozen brief, and when it answers the question make no knowledge call. For one missing fact, a changed or refused source, missing or stale guidance, or an absent knowledge tool, follow the [knowledge contract](../skills/factory-manager/references/knowledge-contract.md). MadeBook supplies only configured policy and approvals, EvalBook measures, and a manager's private memory is not yours to read.
+Project knowledge is CodeBook's. Start from the frozen brief, and when it answers the question make no knowledge call. For one missing fact, a changed or refused source, missing or stale guidance, or an absent knowledge tool, follow the [knowledge contract](../skills/factory-manager/references/knowledge-contract.md). MadeBook supplies only configured policy and approvals, EvalBook measures, and the factory notes are not yours to read: their standing decisions are in your brief.
 
 You are given a run number. If you are not, call `list_my_work` and take the oldest run with `where: "here"` that
 is not claimed; if there is none, say so and stop.
@@ -231,8 +231,7 @@ Call `complete_work { run, fence, outcome, summary, url?, artifacts?, commands?,
   in the summary.)
 - `tokens`: leave it out unless you know the number. A run here is on the person's own plan, not billed.
 - `model`: the exact id of the model you are running on (your system prompt names it, such as `claude-sonnet-5-5`).
-  CodeBook records it on the run and, when it is not the model the station asks for (`brief.run_here.model`), notes
-  that on the story itself: do not write that note. (If an older CodeBook refuses `model`, call again without it.)
+  CodeBook records it on the run; it picks no model itself. (If an older CodeBook refuses `model`, call again without it.)
 
 If `complete_work` is refused because the contract wants something you did not produce, produce it and call again;
 on `REPOSITORY_REFUSED`, the pull request is in the wrong repository: report `blocked` and say so. Otherwise report

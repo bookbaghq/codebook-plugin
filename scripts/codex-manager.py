@@ -233,15 +233,11 @@ def read_events(host, scope, cursor):
     return max(cursor, last or 0), result.get("events", [])
 
 
-def codex_source(row):
-    source = row.get("execution_source")
-    return source is None or isinstance(source, dict) and source.get("kind") == "codex"
-
-
 def hosted_here(status):
+    """Whether the story's runs are this person's: since 12 Dec 2026 every station is worked by a connected session."""
     location = status.get("run_location")
     if isinstance(location, dict):
-        return location.get("where") == "here" and codex_source(location) and (location.get("person") or {}).get("is_you") is True
+        return location.get("where") == "here" and (location.get("person") or {}).get("is_you") is True
     return location == "here"
 
 
@@ -455,20 +451,7 @@ def local_runs_at_once(factory, name=None):
     return count if type(count) is int and 1 <= count <= RUNS_MAX else RUNS_DEFAULT
 
 
-def kept_in_cloud(scope, row):
-    """Whether the person keeps this run's station in CodeBook's cloud on this computer (/factory computer)."""
-    station = row.get("station") if isinstance(row.get("station"), dict) else {}
-    if not isinstance(station.get("station"), str):
-        return False
-    factories = local_computer().get("factories")
-    entry = (factories if isinstance(factories, dict) else {}).get(scope["factory"])
-    kept = (entry or {}).get("cloud_stations") if isinstance(entry, dict) else None
-    names = {str(v).lower() for v in (station.get("station"), station.get("name")) if isinstance(v, str)}
-    return any(isinstance(one, dict) and names & {str(one.get(k) or "").lower() for k in ("station", "name")} - {""}
-               for one in (kept if isinstance(kept, list) else []))
-
-
-def eligible(host, config, adopted, only=None, statuses=None, access=None, connect=None):
+def eligible(host, config, adopted, only=None, statuses=None, access=None, on_brief=None):
     scope = {k: config[k] for k in ("factory", "workflow")}
     if statuses is None:
         statuses = {}
@@ -478,8 +461,8 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
             or brief.get("workflow", {}).get("workflow") != scope["workflow"]
             or brief.get("you", {}).get("may_run_here") is not True):
         return [], "The signed-in person cannot run this workflow locally."
-    if connect is not None and not connect(brief):
-        return [], "Waiting for the selected factory execution connection."
+    if on_brief is not None:
+        on_brief(brief)
     if not allowed and not config["manage_ready"]:
         return [], "Observing only; assign a story or opt into manager-ready drawer work."
     snapshot = host.tool("factory_operations", factory=scope["factory"])["snapshot"]
@@ -505,15 +488,11 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         followed = row.get("story") in allowed or row.get("reference") in allowed
         if not followed and not config["manage_ready"]:
             continue
-        if (row.get("where") != "here" or not codex_source(row) or row.get("claimed") is not False
+        if (row.get("where") != "here" or row.get("claimed") is not False
                 or row.get("factory", {}).get("factory") != scope["factory"]
                 or row.get("workflow", {}).get("workflow") != scope["workflow"]):
             continue
         run = row.get("run")
-        if type(run) is int and run > 0 and kept_in_cloud(scope, row):
-            # The person keeps this station in CodeBook's cloud on this computer: move the run there now.
-            host.tool("set_station_cloud", **scope, station=row["station"]["station"])
-            continue
         if type(run) is int and run > 0:
             candidates.append((validated(row["story"]), run, None, None))
     name = brief["workflow"]["name"]
@@ -622,7 +601,7 @@ def prompt(scope, item):
             "at most 8192 bytes, stop when it is answered and cite only the version you read. Report missing or stale "
             "guidance with report_knowledge_gap when this session advertises it. When a knowledge tool is absent, name it, "
             "record the gap with run_note and continue. MadeBook supplies only configured policy and approvals, EvalBook "
-            "measures, and private manager memory is not worker guidance. "
+            "measures, and the factory notes are not worker guidance: their standing decisions are in the brief. "
             "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
             "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
             "After complete_work, read story_status and report that run's evalbook_trace line (its station in stations); "
@@ -721,10 +700,7 @@ class Manager:
         self.state.update(pid=os.getpid(), phase="starting", observation="connecting")
         self.last_scan = 0
         self.immediate = False
-        self.supports_harness = False
         self.supports_approval_questions = False
-        self.next_harness_heartbeat = 0
-        self.selected_harness = False
         self.worker = None
         self.development_hosts = {}
         self.usage_thread = None
@@ -1102,7 +1078,7 @@ class Manager:
         """Caller holds the control fence; record intent before the single allowed MCP mutation."""
         if not self.config["manage_ready"]:
             return
-        fresh, _ = eligible(self.host, self.config, self.state["adopted"], only=item, connect=self.connect_harness)
+        fresh, _ = eligible(self.host, self.config, self.state["adopted"], only=item, on_brief=self.note_brief)
         if not any(row["key"] == item["key"] and not row["run"] for row in fresh):
             return
         entry["confirmation"] = "awaiting_receipt"
@@ -1311,33 +1287,15 @@ class Manager:
         self.state["cursor"] = cursor
         return previous != cursor
 
-    def connect_harness(self, brief=None):
-        if brief is not None:
-            settings = brief.get("settings") or {}
-            self.supports_approval_questions = bool(
-                "answer_question" in (brief.get("tools") or {}).get("people", []) or
-                settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
-            if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
-                self.observe_settings_questions()
-            contract = (brief.get("you") or {}).get("local_harness")
-            if contract is not None:
-                if not isinstance(contract, dict) or contract.get("version") != 1 or contract.get("register") != "connect_factory_harness":
-                    return False
-                self.supports_harness = True
-        if not self.supports_harness:
-            return True  # The older factory only has person-scoped Run here assignments.
-        now = time.monotonic()
-        if now >= self.next_harness_heartbeat:
-            previously_selected = self.selected_harness
-            self.selected_harness = False
-            receipt = self.host.tool("connect_factory_harness", factory=self.config["factory"], kind="codex", capabilities=["station"])
-            selected, source = receipt.get("selected"), receipt.get("source")
-            self.selected_harness = (receipt.get("registered") is True and "selected" in receipt and "source" in receipt and
-                                     (selected is None and source is None or selected is True and isinstance(source, dict) and source.get("kind") == "codex"))
-            if self.selected_harness != previously_selected:
-                self.last_scan = 0
-            self.next_harness_heartbeat = now + INTERVAL
-        return self.selected_harness
+    def note_brief(self, brief):
+        """What a manager brief says about owner questions. The supervisor registers nothing with CodeBook: since
+        12 Dec 2026 a station is worked by whichever connected session claims it, so there is no connection to select."""
+        settings = brief.get("settings") or {}
+        self.supports_approval_questions = bool(
+            "answer_question" in (brief.get("tools") or {}).get("people", []) or
+            settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
+        if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+            self.observe_settings_questions()
 
     def observe(self):
         """Read one scoped event page, a batch of held stories and one owned order."""
@@ -1364,7 +1322,6 @@ class Manager:
         changed, statuses = self.observe()
         scope = {k: self.config[k] for k in ("factory", "workflow")}
         self.approvals()
-        selected = self.connect_harness()
         self.service_git()
         self.observe_workers()
         self.report_usage()
@@ -1372,14 +1329,11 @@ class Manager:
             self.record(self.state.get("reason", "Waiting for the manager receipt."))
             return
         self.state["phase"] = "observing"
-        if not selected:
-            self.record("Waiting for the selected factory execution connection.")
-            return
         if not changed and self.last_scan and time.monotonic() - self.last_scan < RECONCILE:
             self.record(self.state.get("reason", "Waiting for a CodeBook event."))
             return
         self.last_scan = time.monotonic()
-        ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, connect=self.connect_harness)
+        ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, on_brief=self.note_brief)
         for item in ready:
             expired_at = self.state["lease_events"].get(item["key"])
             if item["run"] and expired_at:

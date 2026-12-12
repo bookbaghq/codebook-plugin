@@ -9,7 +9,6 @@ import type {
   CodebookEvent,
   CodebookFactory,
   CodebookLink,
-  CodebookMode,
   CodebookStation,
   CodebookStory,
   CodebookTrail,
@@ -19,9 +18,8 @@ import { call } from './connector'
 import { adoptContinuation, continuationCurrent, continuationGeneration, observeContinuation, stopContinuation, watchContinuation } from './continuation'
 
 // Change a tag when that value's fields change: it declines what an earlier version stored.
-export const mode = atom({ plugin: 'codebook', key: 'mode' } as const, 'here' as CodebookMode)
 export const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-1' })
-export const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-4' })
+export const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-5' })
 export const events = atom({ plugin: 'codebook', key: 'events' } as const, [], { shape: 'events-1' })
 export const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-1' })
 export const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-1' })
@@ -35,7 +33,8 @@ export const notice = atom({ plugin: 'codebook', key: 'notice' } as const, null 
 /** The other stories a confirm_stories created (or the one followed before): polled only for what waits on you. */
 export const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-1' })
 
-export const STORE_MODE = 'mode'
+/** Where an older version kept the person's choice of where stations run; removed at session start (there is one place now). */
+export const STORE_MODE_BEFORE = 'mode'
 /**
  * What THIS session follows, under its own key. `$.store` is one file for the plugin, across every session and folder, so
  * a story kept there under one shared key was followed by every session that started afterwards: each polled it, each woke
@@ -118,7 +117,8 @@ type WireEvent = {
     person?: { name?: string; is_you?: boolean } | null
     via?: string | null
   } | null
-  where?: 'here' | 'cloud' | 'outside' | null
+  /** Who works the run: `here` (a connected session) or `outside` (an outside runtime). */
+  where?: string | null
 }
 /** A question as CodeBook sends it: its text, or an object carrying the text (and maybe likely answers). */
 type WireQuestion =
@@ -126,11 +126,10 @@ type WireQuestion =
   | { delivery?: string; text?: string; question?: string | number; asked?: string; tools?: string[]; choices?: string[] | null; on_you?: boolean; run?: number | null; for?: string; decided_by?: string }
   | null
 type Lease = { fence: number; expires_at?: string; expired?: boolean }
+/** The story's runner (`person` null: its runs are open to anyone with run access) and who works each station. */
 type RunLocation = {
-  where: 'here' | 'cloud'
-  execution_source?: {kind: string; connection_id: number} | null
+  where?: string
   person?: { name?: string; is_you?: boolean } | null
-  changeable?: boolean
   stations?: { station: string; name: string; runs: string }[]
 }
 export type Status = {
@@ -423,7 +422,7 @@ export function narration(e: WireEvent, reference: string): string | null {
       // Also fired with no card when a station is given an agent: only a claim on a card is someone working.
       return e.card && e.where === 'here' ? `${who ?? 'An agent'} is working ${reference}${at}, here.` : null
     case 'run.started':
-      return e.where === 'here' ? null : `${who ?? 'An agent'} started ${reference}${at} in ${e.where === 'outside' ? 'an outside runtime' : 'CodeBook'}.`
+      return e.where === 'outside' ? `${who ?? 'An agent'} started ${reference}${at} in an outside runtime.` : null
     case 'run.passed':
       return `✓ ${e.station ?? 'The station'} passed on ${reference}.`
     case 'run.failed':
@@ -500,8 +499,6 @@ export async function refresh($: EngineInterface, generation?: number): Promise<
     stations,
     finished: s.finished,
     inBacklog: s.in_backlog,
-    runHere: s.run_location ? s.run_location.where === 'here' : null,
-    canMove: s.run_location?.changeable !== false,
     waitingOn: w?.on ?? null,
     waitingRun: w?.run ?? null,
     waitingOnYou: w?.on_you === true,
@@ -675,7 +672,6 @@ export async function unfollow($: EngineInterface): Promise<void> {
   } finally { stopping-- }
 }
 
-/** Sets where the next stories run and, when a story is followed, moves that story there too (set_run_location). */
 // Writes go through the person and Claude, never straight from the pane: the desktop's auto mode judges each write
 // against the request that asked for it, and a button press is no request. So a press puts the request, in plain
 // words, into the person's prompt box; they send it with Enter, Claude makes the call, and adopt() below folds the
@@ -698,33 +694,6 @@ function storyRef(a: CodebookActive): string {
   return `CodeBook story ${a.reference} "${a.title}" (story id ${a.story}, factory ${a.factoryName}, factory id ${a.factory}${a.workflow ? `, workflow ${a.workflow}` : ''})`
 }
 
-/** Sets where the next stories run and, when a story is followed, offers the request that moves it too. */
-export async function setMode($: EngineInterface, to: CodebookMode): Promise<string | null> {
-  await update($, mode, () => to)
-  await $.store.set(STORE_MODE, to)
-  const a = await read($, active)
-  const s = await read($, story)
-  const next =
-    to === 'here'
-      ? 'Agent stations run here, with your Claude, in this checkout.'
-      : "Agent stations run in CodeBook's cloud."
-  if (a === null || s === null || s.finished !== null || s.runHere === (to === 'here')) {
-    await update($, notice, () => next)
-    return null
-  }
-  if (!s.canMove) {
-    const said = 'A station of this story is being worked here right now; it can move once that run is reported.'
-    await update($, notice, () => said)
-    return said
-  }
-  await offer(
-    $,
-    `Move the agent stations of ${storyRef(a)} to ${to === 'here' ? 'run here, on my computer (set_run_location "here")' : 'run in CodeBook\'s cloud (set_run_location "cloud")'}.`,
-    'The request to move the story',
-  )
-  return null
-}
-
 /**
  * Splits `/factory run`'s words into a factory and the request: the longest run of leading words that names one of the
  * person's factories (any case; "Bug fix factory" may be typed unquoted), else the factory picked in the pane, else the
@@ -740,18 +709,16 @@ export function splitRun(args: string[], names: string[], pickedName: string | n
   return fallback && args.length > 0 ? { factory: fallback, title: args.join(' ') } : null
 }
 
-/** The words that start work: Run here hands the request to the factory-manager skill (stories, "proceed?", then
- * every station here); Run in CodeBook starts one story in CodeBook's cloud. */
-export function startRequest(factory: string, title: string, where: CodebookMode): string {
+/** The words that start work: the factory-manager skill writes the stories, asks "proceed?" where the factory says to,
+ * then has this session work every agent station (CodeBook runs no agent itself). */
+export function startRequest(factory: string, title: string): string {
   const said = title.replace(/"/g, "'")
-  return where === 'here'
-    ? `Use the codebook:factory-manager skill to run this here, in the CodeBook factory "${factory}": ${said}`
-    : `Start a story in the CodeBook factory "${factory}" titled "${said}", with its agent stations run in CodeBook's cloud (start_story with run_location "cloud").`
+  return `Use the codebook:factory-manager skill to run this here, in the CodeBook factory "${factory}": ${said}`
 }
 
 /** Offers the start request from the pane. */
-export async function startStory($: EngineInterface, factory: string, title: string, where: CodebookMode): Promise<void> {
-  await offer($, startRequest(factory, title, where), 'The request to start the story')
+export async function startStory($: EngineInterface, factory: string, title: string): Promise<void> {
+  await offer($, startRequest(factory, title), 'The request to start the story')
 }
 
 // A call Claude made changed something, so the next tick polls even when the story looks quiet.

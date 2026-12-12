@@ -966,7 +966,8 @@ def developer_testing_prompt():
 
 
 def local_capacity():
-    """Runs at once and stations kept in the cloud come from the plugin's file on this computer, not from CodeBook."""
+    """Runs at once come from the plugin's file on this computer, not from CodeBook. An older file's stations "kept in
+    the cloud" move nothing: every station is worked by a connected session since 12 Dec 2026."""
     api = runpy.run_path(str(SCRIPT))
     with tempfile.TemporaryDirectory(prefix="codebook-computer-") as scratch:
         file = Path(scratch)/"your-computer.json"
@@ -976,10 +977,11 @@ def local_capacity():
                 "factoryA": {"name": "Shop", "runs_at_once": 2, "cloud_stations": [{"station": "review"}]}}}))
             assert api["local_runs_at_once"]("factoryA") == 2 and api["local_runs_at_once"]("other", "shop") == 2
             assert api["local_runs_at_once"]("other") == 3
-            moved = []
+            called = []
 
             class Host:
                 def tool(self, name, **args):
+                    called.append(name)
                     if name == "manager_brief":
                         return {"factory": {"factory": "factoryA", "name": "Shop"}, "workflow": {"workflow": "wf9", "name": "Software"},
                                 "you": {"may_run_here": True}, "repositories": []}
@@ -988,9 +990,8 @@ def local_capacity():
                     if name == "list_my_work":
                         return {"work": [dict(row, where="here", factory={"factory": "factoryA"}, workflow={"workflow": "wf9"},
                                               runtime="Codex") for row in held]}
-                    if name == "set_station_cloud":
-                        moved.append(args)
-                        return {"moved": [{"run": 7, "to": "cloud"}]}
+                    if name == "story_status":
+                        return {}
                     raise AssertionError(name)
 
             config = {"factory": "factoryA", "workflow": "wf9", "stories": [], "manage_ready": True}
@@ -999,8 +1000,11 @@ def local_capacity():
             assert api["eligible"](Host(), config, set()) == ([], "The local worker capacity is full.")
             held = [{"story": "s1", "run": 1, "claimed": True, "claimed_by_you": True},
                     {"story": "s7", "run": 7, "claimed": False, "claimed_by_you": False, "station": {"station": "col2", "name": "Review"}}]
+            called.clear()
             api["eligible"](Host(), config, set())
-            assert moved == [{"factory": "factoryA", "workflow": "wf9", "station": "col2"}], moved
+            # The waiting run is a candidate like any other (its story is read), and nothing is moved anywhere.
+            assert "story_status" in called and "set_station_cloud" not in called, called
+            assert "kept_in_cloud" not in api and "codex_source" not in api
 
 
 if __name__ == "__main__":
@@ -1038,5 +1042,5 @@ if __name__ == "__main__":
         owner_declined_not_retried()
         print("ok 13 - codex manager does not retry an action the owner declined")
         local_capacity()
-        print("ok 14 - runs at once and stations kept in the cloud come from the plugin's file on this computer")
+        print("ok 14 - runs at once come from the plugin's file on this computer; no station is moved to a cloud")
         print("1..14")

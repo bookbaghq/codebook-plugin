@@ -53,7 +53,8 @@ export const RULES = {
   SELF_FIX_MANAGER: "When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.",
   SELF_FIX_PARK: 'Give found_while the story it was found on, the tool, its exact error text and the tool\'s repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.',
   MEMORY_READ: 'Read manager_brief.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
-  MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it with save_manager_memory { standing: true } without being asked, and say so in one line.',
+  // 12 Dec 2026: the website calls manager memory "factory notes"; the tool keeps its name.
+  MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it as a factory note with save_manager_memory { standing: true } without being asked, and say so in one line.',
   STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.","Bring the manager any blocker the station cannot resolve. The person decides on spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station.","Follow factory_rules for policies, approvals and evidence. Read the instructions from connected services to learn where to send work and how to read its results."],
   SETTINGS_ON: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
   SETTINGS_OFF: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
@@ -493,6 +494,27 @@ test('factory-manager skill describes refreshing a stale tool list without askin
   assert.ok(section.includes('A fork of this conversation does not refresh it') && section.includes('do not start a fork'), 'the section does not rule out a fork')
   assert.ok(!/\b(?:repeat|retry|run)\b[^.]*\bfrom a fork\b/i.test(section) && !/start_session/.test(section), 'the section tells the manager to fork')
   assert.ok(!/(?<!never )\b(?:ask|tell) the person to (?:run \/mcp|reconnect|click)/i.test(section), 'the section sends the person to reconnect by hand')
+})
+
+// Bring your own agent (12 Dec 2026): CodeBook runs no agent, so these tools are gone from the server or going in its
+// next stage. Nothing the plugin ships (hooks, skill and references, agents, scripts, docs, types, README, manifest)
+// may name one; the CHANGELOG and the tests may, to say they are gone.
+const REMOVED_TOOLS = ['manager_chats', 'read_manager_chat', 'search_manager_chats', 'message_manager_chat', 'open_sub_manager',
+  'stop_manager_chat', 'archive_manager_chat', 'raise_manager_ceiling', 'delete_manager_chat', 'ask_agent',
+  'read_agent_conversations', 'set_station_cloud', 'set_station_model', 'plan_work_order', 'connect_factory_harness']
+
+test('no hook, skill, reference, agent, script or doc names a removed tool', () => {
+  const shipped = ['hooks', 'skills', 'agents', 'scripts', 'docs', 'types']
+    .flatMap(dir => readdirSync(join(root, dir), { recursive: true }).map(name => join(dir, String(name))))
+    .filter(path => /\.(?:ts|tsx|md|py|mjs|js|json|sh)$/.test(path))
+    .concat(['README.md', '.claude-plugin/plugin.json'])
+  assert.ok(shipped.length > 30, 'the scan found the shipped files')
+  const named = []
+  for (const path of shipped) {
+    const text = readFileSync(join(root, path), 'utf8')
+    for (const tool of REMOVED_TOOLS) if (new RegExp(`\\b${tool}\\b`).test(text)) named.push(`${path}: ${tool}`)
+  }
+  assert.deepEqual(named, [], 'removed tools are still named')
 })
 
 test('the release carries one version everywhere and a changelog entry', () => {

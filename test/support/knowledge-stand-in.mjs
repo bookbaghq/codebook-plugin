@@ -88,8 +88,9 @@ export function standIn() {
       notes.push({ run: args.run, text: args.text })
       return { run: args.run, comment: { id: notes.length } }
     },
-    // One person's private notes. The contract never reads them for a worker: any call here fails the tests' count.
-    manager_memory: () => ({ notes: [{ id: 1, title: 'Private manager note', body: 'PRIVATE-MANAGER-MEMORY' }] }),
+    // The factory notes (the tool keeps its old name). A worker gets their standing decisions in its brief and never
+    // calls this: any call here fails the tests' count.
+    manager_memory: () => ({ notes: [{ id: 1, title: 'Factory note', body: 'FACTORY-NOTE-NOT-FOR-WORKERS' }] }),
   }
   function describe(item) {
     const source = sources.get(item.source), version = source.versions.find(one => one.version_id === item.version_id)

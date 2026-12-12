@@ -254,12 +254,12 @@ test('a moving page, a held followed card and a newly claimed local run do not w
   await $.command.run(typed('stop'))
 })
 
-test('a Claude subscription manages web-started stations only for its selected connection', async ($, on) => {
+test('the workflow watch registers nothing with CodeBook, even for a brief that still offers a harness connection', async ($, on) => {
+  // 12 Dec 2026: CodeBook runs no agent and selects no connection, so the watch never checks the Claude sign-in or calls
+  // connect_factory_harness, and a run waiting for this person is announced without waiting for any selection.
   const clock = mock.clock(on, { now: 1_000_000 })
   const factory = {factory: 'pay'}, workflow = {workflow: 'wf1', name: 'Ship'}
-  const store = new Map<string, unknown>(), submitted: string[] = []
-  let selected = false, subscription = false, beats = 0
-  const source = {kind: 'claude_code', connection_id: 2}
+  const store = new Map<string, unknown>(), submitted: string[] = [], called: string[] = [], processes: string[] = []
   on('session.id', () => ({value:'paired-fixture'}))
   on('session.start', (_, e) => ({cwd:e.cwd}))
   on('ui.open', () => ({value:{isPlaced:true}}))
@@ -270,43 +270,36 @@ test('a Claude subscription manages web-started stations only for its selected c
   on('store.delete', (_, e) => { store.delete(e.key); return {value:undefined} })
   on('mcp.connect', () => ({value:{isConnected:true,server:'plugin:codebook:codebook'}}))
   on('process.run', (_, e) => {
-    const auth = e.argv.join(' ') === 'claude auth status --json'
-    const status = {loggedIn:true, authMethod:subscription ? 'claude.ai' : 'api-key', apiProvider:'firstParty', subscriptionType:'max'}
-    return {value:{exitCode:auth ? 0 : 1, stdout:auth ? JSON.stringify(status) : '', stderr:'', isStdoutTruncated:false,isStderrTruncated:false}}
+    processes.push(e.argv.join(' '))
+    return {value:{exitCode:1, stdout:'', stderr:'', isStdoutTruncated:false,isStderrTruncated:false}}
   })
   on('mcp.call', (_, e) => {
+    called.push(e.tool)
     let data: unknown
     if (e.tool === 'manager_brief') data = {factory, workflow, you:{may_run_here:true, local_harness:{version:1,register:'connect_factory_harness'}}, backlog:{stories:[]}}
-    else if (e.tool === 'connect_factory_harness') {
-      expect(e.args).toEqual({factory:'pay',kind:'claude_code',capabilities:['station']})
-      beats++
-      data = {registered:true,selected,source:selected ? source : {kind:'codex',connection_id:3}}
-    } else if (e.tool === 'factory_events') data = {events:[],last_event:1}
-    else if (e.tool === 'list_my_work') data = {work:[
-      {story:'chosen',reference:'#7',run:77,claimed:false,where:'here',factory,workflow,execution_source:source},
-      {story:'foreign',reference:'#8',run:78,claimed:false,where:'here',factory,workflow,execution_source:{...source,connection_id:4}},
-    ]}
-    else if (e.tool === 'story_status') data = {story:{story:e.args.story},factory,workflow,station:null, in_backlog:false,finished:null,
-      run_location:{where:'here',execution_source:source}, run:{run:77,state:'with_outside_agent',where:'here'},
+    else if (e.tool === 'factory_events') data = {events:[],last_event:1}
+    else if (e.tool === 'story_status') data = {story:{story:e.args.story, reference:'#7'},factory,workflow,station:null, in_backlog:false,finished:null,
+      run_location:{where:'here',person:{name:'Tom',is_you:true}}, run:{run:77,state:'with_outside_agent',where:'here'},
       waiting:{on:'runner',run:77,on_you:true,claimed:false},stations:[],events:[],last_event:1}
+    else if (e.tool === 'factory_board') data = {factory:'pay', name:'Pay', workflow, stations:[]}
+    else if (e.tool === 'story_trail') data = {comments:[], artifacts:[], pull_requests:[]}
     else throw Error('Unexpected connector call: '+e.tool)
     return {value:{structuredContent:data,content:[]}} as never
   })
   on('prompt.submit', (_, e) => { submitted.push(e.text); return {text:e.text, context:e.context} as never })
   await $.session.start({cwd:'/',surface:'desktop',isInteractive:true})
   await $.command.run(typed('manage pay --workflow wf1'))
+  await $.command.run(typed('follow chosen pay'))
   await clock.advance(65000)
-  expect(beats).toBe(0)
-  expect(submitted.length).toBe(0)
-  subscription = true
   await clock.advance(65000)
-  expect(beats > 0).toBe(true)
-  expect(submitted.length).toBe(0)
-  selected = true
-  await clock.advance(65000)
+  expect(called).not.toContain('connect_factory_harness')
+  expect(processes.filter(one => one.startsWith('claude auth'))).toEqual([])
+  expect(called).toContain('factory_events')
   expect(submitted.length).toBe(1)
   expect(submitted[0]).toContain('#7 has local run 77')
-  expect(submitted[0]).not.toContain('#8')
+  const status = await $.command.run(typed('status'))
+  expect(status.text).not.toContain('Waiting for a selected')
+  await $.command.run(typed('stop'))
 })
 
 function completionSession(on: Parameters<Parameters<typeof test>[1]>[1], session: string, state: Partial<CodebookContinuation>) {

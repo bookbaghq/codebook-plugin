@@ -23,7 +23,7 @@ let previousCheckpoint: { key: string; value: string | null } | undefined
 // These counters schedule work in this process. A resumed manager reconciles from the first page.
 function checkpoint(current: CodebookContinuation): CodebookContinuation {
   return { ...current, checkedAt: 0, nextOrder: 0, nextFactory: 0,
-    ...(current.manager && { manager: { ...current.manager, offset: 0, seen: [], scannedAt: 0, harnessReadyAt: 0 } }) }
+    ...(current.manager && { manager: { ...current.manager, offset: 0, seen: [], scannedAt: 0 } }) }
 }
 
 async function save($: EngineInterface, generation: number): Promise<void> {
@@ -77,16 +77,15 @@ export async function restoreContinuation($: EngineInterface, generation: number
 type ManagerBrief = {
   factory?: { factory: string; name?: string }
   workflow?: { workflow: string; name: string }
-  you?: { may_run_here?: boolean; run_here_refusal?: string; local_harness?: {version: number; register: string} }
+  you?: { may_run_here?: boolean; run_here_refusal?: string }
   backlog?: { next_offset?: number | null; stories?: { story: string; reference?: string; workflow: string; ready: boolean; start_with?: string }[] }
 }
 
 export const manageUsage = '/factory manage <factory> [--workflow <name or ID>]'
 
+// The watch registers nothing with CodeBook (12 Dec 2026): this session's own runs reach it through list_my_work and
+// story_status, and a station is worked by whichever connected session claims it.
 function observeReady(next: CodebookContinuation, watch: CodebookWorkflowWatch, brief: ManagerBrief, now: number): void {
-  if (brief.you?.local_harness) {
-    watch.registerHarness = brief.you.local_harness.version === 1 && brief.you.local_harness.register === 'connect_factory_harness'
-  }
   const seen = new Set(watch.seen)
   // Older checkpoints kept a single sentence containing the references that had failed to deliver.
   const prefix = `Independent backlog work is ready in ${watch.name} (${watch.factory}, ${watch.workflow}): `
@@ -165,8 +164,7 @@ export async function watchWorkflow($: EngineInterface, words: string[]): Promis
 export async function workflowStatus($: EngineInterface): Promise<string> {
   const current = await read($, state), watch = current.manager
   const checked = current.checkedAt ? new Date(current.checkedAt).toISOString() : 'awaiting first poll'
-  const readError = watch?.readError ? ` Last readiness read failed (${watch.readError}).`
-    : watch?.registerHarness !== undefined && !watch.harnessReadyAt ? ' Waiting for a selected, signed-in local subscription.' : ''
+  const readError = watch?.readError ? ` Last readiness read failed (${watch.readError}).` : ''
   const retry = Math.min(current.deliveryFailures ? current.retryAt ?? 0 : Infinity,
     current.completionFailures ? current.completionRetryAt ?? 0 : Infinity)
   const delivery = Number.isFinite(retry) ? ` Last prompt submission failed. Retry after ${new Date(retry).toISOString()}.` : ''
@@ -228,7 +226,7 @@ export async function observeContinuation($: EngineInterface, story: string, sta
     const outcome = status.finished || (status.run?.state === 'blocked' ? `blocked:${status.run.run}` : null)
     const watch = next.manager, waiting = status.waiting
     if (watch && watch.factory === one.factory && watch.workflow === status.workflow?.workflow) {
-      const readyRun = !outcome && claudeSource(status.run_location) && status.run?.where === 'here' && waiting?.on === 'runner' && waiting.on_you === true &&
+      const readyRun = !outcome && status.run?.where === 'here' && waiting?.on === 'runner' && waiting.on_you === true &&
         waiting.claimed === false && status.run.run === waiting.run ? waiting.run : undefined
       if (readyRun && readyRun !== one.waitingRun) next.pending[`runner:${story}`] = `${one.reference} has local run ${readyRun} waiting for its owner.`
       if (!readyRun) delete next.pending[`runner:${story}`]
@@ -256,12 +254,6 @@ type Feed = { events?: { id: number; kind: string; outcome?: string; run?: numbe
 type ReadFailure = { ok: false; code: string; message: string; isSignIn: boolean }
 // A milestone is a group of stories; it is done when the manager judges all its stories done.
 type Order = { order?: string; work_order?: { reference?: string; status?: string }; milestones?: { milestone: number; state?: string }[] }
-
-function claudeSource(row?: {execution_source?: {kind: string} | null} | null): boolean {
-  return row?.execution_source == null || row.execution_source.kind === 'claude_code'
-}
-
-type LocalRun = {execution_source?: {kind: string; connection_id: number} | null; reference?: string; story: string; run: number; claimed: boolean; where: string; factory?: {factory?: string}; workflow?: {workflow?: string}}
 
 
 // Read the most recent event, not the event history. A changed cursor asks for current readiness.
@@ -322,49 +314,6 @@ async function pollBackgroundStory($: EngineInterface, before: CodebookContinuat
   }
 }
 
-export async function ownsHarnessRegistration($: EngineInterface, input: unknown): Promise<boolean> {
-  if (!input || typeof input !== 'object' || !('factory' in input) || !('kind' in input) || !('capabilities' in input)
-    || Object.keys(input).sort().join(',') !== 'capabilities,factory,kind' || input.kind !== 'claude_code'
-    || !Array.isArray(input.capabilities) || input.capabilities.join(',') !== 'station') return false
-  const watch = (await read($, state)).manager
-  return watch?.registerHarness === true && watch.factory === input.factory
-}
-
-async function registerHarness($: EngineInterface, watch: CodebookWorkflowWatch, generation: number): Promise<boolean> {
-  // A Claude API key can run the same plugin. Register only a signed-in Claude subscription.
-  const result = await $.process.run(['claude', 'auth', 'status', '--json'], { timeoutMs: 5000 })
-  if (result.exitCode !== 0) return false
-  try {
-    const auth = JSON.parse(result.stdout)
-    if (auth.loggedIn !== true || auth.authMethod !== 'claude.ai' || auth.apiProvider !== 'firstParty' || !auth.subscriptionType) return false
-  } catch { return false }
-  const got = await call<{registered?: boolean; selected?: boolean | null; source?: {kind: string; connection_id: number} | null}>(
-    $, 'connect_factory_harness', {factory: watch.factory, kind: 'claude_code', capabilities: ['station']})
-  if (!got.ok || got.data?.registered !== true) return false
-  if (got.data.selected === null && got.data.source === null) return true
-  const source = got.data.source
-  if (got.data.selected !== true || source?.kind !== 'claude_code' || !Number.isSafeInteger(source.connection_id)) return false
-  const listed = await call<{work?: LocalRun[]}>($, 'list_my_work', {factory: watch.factory})
-  if (listed.ok && Array.isArray(listed.data?.work)) await update($, state, current => {
-    if (current.generation !== generation || current.manager?.factory !== watch.factory) return current
-    const next = structuredClone(current)
-    for (const row of listed.data.work!) {
-      if (row.where !== 'here' || row.claimed !== false || row.factory?.factory !== watch.factory
-        || row.workflow?.workflow !== watch.workflow || row.execution_source?.kind !== 'claude_code'
-        || row.execution_source.connection_id !== source.connection_id || typeof row.story !== 'string'
-        || !/^[A-Za-z0-9_-]{1,64}$/.test(row.story) || !Number.isSafeInteger(row.run) || row.run <= 0) continue
-      if (!next.stories[row.story] && Object.keys(next.stories).length >= MAX_STORIES) continue
-      const ref = /^#[0-9]+$/.test(row.reference ?? '') ? row.reference! : row.story
-      const owned = next.stories[row.story] ??= {factory: watch.factory, reference: ref, order: null, state: 'moving', event: 0}
-      if (owned.waitingRun === row.run) continue
-      owned.waitingRun = row.run
-      next.pending[`runner:${row.story}`] = `${ref} has local run ${row.run} waiting for its owner.`
-    }
-    return next
-  })
-  return true
-}
-
 /** One page and one owned-order snapshot per quiet interval, round robin. No catch-up loop or model on empty reads. */
 export async function pollContinuation($: EngineInterface, monitored: Set<string>): Promise<ReadFailure | void> {
   if (polling) return
@@ -377,13 +326,6 @@ export async function pollContinuation($: EngineInterface, monitored: Set<string
     const generation = before.generation
     const factory = factories.length ? factories[before.nextFactory % factories.length] : undefined
     await update($, state, current => current.generation === generation ? { ...current, checkedAt: now, nextFactory: current.nextFactory + 1 } : current)
-    if (before.manager?.registerHarness !== undefined) {
-      let ready = false
-      try { ready = before.manager.registerHarness && await registerHarness($, before.manager, generation) } catch { /* Offline or signed out. */ }
-      await update($, state, value => value.generation === generation && value.manager
-        ? {...value, manager: {...value.manager, harnessReadyAt: ready ? now : 0}} : value)
-      if (!ready || !await continuationCurrent($, generation)) return
-    }
     const workflowFailure = await pollWorkflow($, before, now) || undefined
     if (!await continuationCurrent($, generation)) return
     if (before.manager && before.manager.readError !== workflowFailure?.code) {
@@ -459,8 +401,6 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
     }).slice(0, NOTICE_BATCH)
     if (!candidates.length) return false
     const now = await $.clock.now()
-    if (before.manager?.registerHarness !== undefined && (!before.manager.registerHarness || !before.manager.harnessReadyAt
-      || now - before.manager.harnessReadyAt >= 2 * QUIET_MS)) return false
     const deadline = completed ? 'completionRetryAt' : 'retryAt'
     const failureCount = completed ? 'completionFailures' : 'deliveryFailures'
     if ((before[deadline] ?? 0) > now) return false
@@ -491,7 +431,7 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
       if (!got.ok) { deferred.push([key, line]); continue }
       const status = got.data, waiting = status.waiting
       if (status.story.story === story && status.factory.factory === watch.factory && status.workflow?.workflow === watch.workflow
-          && !status.finished && !status.in_backlog && claudeSource(status.run_location) && status.run?.where === 'here' && status.run.run === owned.waitingRun
+          && !status.finished && !status.in_backlog && status.run?.where === 'here' && status.run.run === owned.waitingRun
           && waiting?.on === 'runner' && waiting.on_you === true && waiting.claimed === false && waiting.run === owned.waitingRun) {
         deliver.push([key, line])
       } else stale.push([key, line])

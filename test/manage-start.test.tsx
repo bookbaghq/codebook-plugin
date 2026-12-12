@@ -43,7 +43,6 @@ function largeBrief(args: { backlog_limit?: unknown; backlog_offset?: unknown })
     stations: agents.map((name, at) => ({ station: 'col' + (129 + at), name: 'Station ' + (at + 1), runs: 'here',
       agent: { name, skill: { bytes: 2155, digest: pad('skill-digest-' + name, 2400) } } })),
     repositories: Array.from({ length: 20 }, (_, at) => ({ name: 'standin/repo-' + at, default_branch: 'main', writable: true })),
-    // No you.local_harness: registering this computer's subscription is another test's subject.
     you: { name: 'Stand-in Person', may_read: true, may_start_stories: true, may_run_here: true, run_here_refusal: null },
     working_on: Array.from({ length: 10 }, (_, at) => ({ story: 'working' + at, files: pad('file', 1400) })),
     next: pad('next-step', 1200),

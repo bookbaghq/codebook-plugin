@@ -19,7 +19,7 @@ story's description, or as acceptance criteria where they say what must be true.
 
 **The factory has a story writer** (`author` is set; a crew's `leader` when it is a crew):
 1. Say "Sarah (Business analyst) will look into it and write the stories." Fetch her skill
-   (`manager_brief { factory, agent: "Sarah" }`) and spawn a sub-agent (general purpose, the model per section 4). When
+   (`manager_brief { factory, agent: "Sarah" }`) and spawn a sub-agent (general purpose, the model you pick, section 4). When
    the request has parts that can be researched apart (several screens, several repositories, several separate asks), you
    may spawn one per part, in ONE message, as many as the plugin's "Runs at once on my computer" allows (its note on `manager_brief`, 3 unless the person changed it); several story writers are several
    sub-agents, each with the skill of an agent the author's station shares (`stations[].parallel.shared_by`, else the
@@ -50,7 +50,7 @@ that): do not stop for it. This time have a general-purpose sub-agent do the res
 writer with what it found. Say so in one line, and offer in one sentence to add a Research agent to the factory. When
 the person says yes: add it the way "Add one" below adds a story writer (marketplace without `writes_stories`; its own
 station right after the story writer's, `add_station { factory, name: "Research", agent, after: "<the story writer's
-station>" }`, then `set_station_model`). From then on the story writer writes research stories first (what to find
+station>" }`). From then on the story writer writes research stories first (what to find
 out; the findings are their acceptance criteria), the Research agent puts its findings on its card (`run_note`,
 `run_artifact`, `story_comment`), and the story writer reads them (`story_trail { story }`) and writes the stories
 that fix the issue.
@@ -73,8 +73,8 @@ analyst.
      `studio_url`, where the person can read and change it). Then offer `publish_agent`: the organization's own
      section of the marketplace, never the public one.
   4. Put it first in the flow: `add_station { factory, name: "Stories", agent, first: true }` (or
-     `assign_station_worker` on an existing station with no worker). Then `set_station_model { factory, station,
-     model }`: a sensible default for a BA is Sonnet (`anthropic::` and the newest Sonnet the factory offers); say which.
+     `assign_station_worker` on an existing station with no worker). A station keeps no model: you pick the worker's
+     model when you spawn it (Sonnet suits a BA); say which.
   5. `manager_brief` again: `author` is now that station; spawn it as above.
   The first of these changes may open a Bookbag sign-in asking for one more permission ("Change your factories'
   agents and stations", `you.manage_scope` false): tell the person, and retry after they allow it. Refused again

@@ -6,7 +6,7 @@ set -eu
 src=${1:?folder of PNGs}
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
-names="factory plan build approve test ship here cloud templates"
+names="factory plan build approve test ship here templates"
 for n in $names; do
   cwebp -quiet -q 82 -resize 192 0 "$src/$n.png" -o "$tmp/$n.webp"
 done

@@ -31,7 +31,8 @@ Read the relevant case for a person review, waiting question, failed run or fina
   Never `approve_station` in place of an answer.
 - **A story waiting for another story** (`waiting.on: "story"`): nothing for you or the worker to do. Say which story it waits
   for (`waiting.waits_for`); a fresh run starts by itself when that one is through. Only the person lifts the wait, on the card.
-- **A station in CodeBook's cloud** (`runs: "cloud"`): say it runs there and keep following.
+- **A station worked outside** (`runs: "outside"`, an outside runtime such as Cursor or Devin on the person's own
+  account): say it runs there and keep following.
 - **Stuck or failed**: read the station's summary and decide. Retry a failed run with guidance that names what
   failed (`start_card { story, guidance }`), or send the story to the station that can fix it (`send_card`). After two
   retries for the same cause, stop retrying and say in one line what blocks it (`stop_card` when a run is still
@@ -43,10 +44,10 @@ To steer a Run here story use `assign_work`, `start_card`, `send_card`, `stop_ca
 description?, priority?, labels?, story_points? }`, `delete_card { factory, card, confirm_title }` (rule 1). To ask the
 person for a decision or information only they can provide about a card, `ask_person { factory, card, question,
 choices? }` (it goes on the card and in their `needs_you`), and ask it in the chat too: one sentence that says what
-only they can give. Never a question about delivery. To ask an agent a question use
-`ask_agent`: its `answer_here` names the agent, the call that fetches its skill (`manager_brief { factory, agent }`)
-and the call for its reply (`story_comment { story, agent }`); spawn a sub-agent with that skill to answer, and post
-the answer with `story_comment` as that agent.
+only they can give. Never a question about delivery. To learn what an agent's station did or found, read its run
+(`story_status`: the run's summary) or the card's `story_trail` (its notes, comments and artifacts). When that does
+not answer, fetch the agent's skill (`manager_brief { factory, agent }`), spawn a sub-agent with it to answer, and post
+the answer with `story_comment { story, agent }` as that agent.
 
 ## 6. Finish
 

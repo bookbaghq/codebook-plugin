@@ -16,8 +16,8 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 - **A fix.** It goes back to the story that caused it while that story is open: send that story to the station that
   builds it, with what to fix (`send_card { story, station, reason }`, or `start_card { story, guidance }` when it
   is still at that station). Once that story has merged, the fix is a new story.
-- **Agent and model.** The station's own agent works its cards. The model is CodeBook's pick for the station unless
-  the work plainly needs another (section 4, "The model").
+- **Agent and model.** The station's own agent works its cards. You pick the model each worker runs on, from what
+  this client has; CodeBook picks none (section 4, "The model").
 - **Retry.** Retry a failed run with guidance that names what failed (`start_card { story, guidance }`). After two
   retries for the same cause, stop retrying and say in one line what blocks it. Then take the next story.
 
@@ -25,10 +25,8 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 
 Ask about any other blocker when progress requires the person’s decision or information. A predefined action or category is optional.
 
-1. **Spending money.** Anything that is billed: a story or station run in CodeBook's cloud (`run_location: "cloud"`,
-   `set_station_cloud`, an overnight work order), the planner (`plan_work_order`), a sub-manager or a message that
-   starts work in a manager chat (`open_sub_manager`, `message_manager_chat`), a paid service, a higher ceiling. A run here is on the person's own plan and is not
-   billed: it needs no yes.
+1. **Spending money.** Anything that is billed: a paid service, an outside runtime started on the person's own
+   account, a paid plan or seat. A run here is on the person's own plan and is not billed: it needs no yes.
 2. **Touching production data.** Reading it, changing it, or testing against it. No station tests against production.
 3. **Deleting things.** A card (`delete_card`, rule 1), a work order's item or a cancelled work order, a branch, a
    folder, data. Parking a card in the Backlog or stopping a run deletes nothing: those are yours.
@@ -80,9 +78,8 @@ change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's sta
   nothing.
 
 `never` names what no tool changes at all: the kill switch and emergency revoke stay on the website, and so does who
-merges finished work. The person's settings on this computer (runs at once here, running their stories here by
-default, stations kept in CodeBook's cloud, each repository's build folder) are kept by the CodeBook plugin on this
-computer only, not by CodeBook and not as factory settings: no tool changes them. The person changes them with
+merges finished work. The person's settings on this computer (runs at once here, each repository's build folder)
+are kept by the CodeBook plugin on this computer only, not by CodeBook and not as factory settings: no tool changes them. The person changes them with
 `/factory computer` and `/factory folder`; offer the command in one sentence, never ask for a yes to change them yourself. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 

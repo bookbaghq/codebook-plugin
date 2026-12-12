@@ -5,6 +5,19 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.42.0 (2026-12-12)
+
+Bring your own agent: every station is worked by your session; no cloud mode, no model picks, no manager chats or sub-managers.
+
+- CodeBook runs no agent of its own any more. Every agent station is worked by the Claude Code or Codex session that follows the story, as this session's sub-agents, on your own plan. The manager skill still delegates each station to `codebook:factory-worker`.
+- `/factory here`, `/factory cloud` and `/factory overnight`, and `/factory run --cloud`, answer in one line that every station is worked by your session now, and change nothing. `/factory computer <factory> here …` and `… cloud <station> …` answer the same way. The pane's choice between "Run here" and "Run in CodeBook" is gone; a story you run is always worked here.
+- `start_story` and `confirm_stories` always get `run_location: "here"` when a call leaves it out, so CodeBook makes you the runner. Your old "run here by default" and "stations kept in the cloud" settings in `~/.codebook/your-computer.json` are ignored and dropped at the next write; "runs at once" stays.
+- Your session picks each worker's model from what the client offers and says which in one line. The skill no longer reads a model per station or calls `set_station_model`, and the worker no longer compares its model with the station's.
+- `/factory report` shows a work order's milestones, deadline, any operation it held, open questions and the cost the working sessions reported. It no longer shows a dollar limit, a remaining balance, a sandbox or production decisions.
+- The manager no longer reads or messages manager chats, opens sub-managers, raises ceilings, asks an agent through CodeBook or plans with CodeBook's planner. To learn what a station found it reads the run or `story_trail`. The manager's memory is called "factory notes" in what you read; the tools keep their names.
+- The Codex supervisor and a `/factory manage` watch register nothing with CodeBook (no harness connection) and treat any run waiting for you as one to work here; the supervisor no longer moves runs to the cloud.
+- Removed: the overnight hook, the cloud work-order reference, the cloud picture, and the committed Python bytecode; `__pycache__/` is now ignored.
+
 ## 0.41.0 (9 December 2026)
 
 - The factory worker plans with tasks and ticks them as it works (#421). On a code station, right after `declare_work`, it writes its plan as three to eight short steps with `run_tasks { run, fence, plan }`, ticks them in batches with `run_tasks { run, fence, done }`, and on a retry or send-back sends the new full plan with the same titles, so ticked steps stay and no second list appears. Tasks are its own working plan, never the acceptance criteria or proof: pass, fail or blocked still rests on testing against the criteria. `run_tasks` joins the worker's connector tools, its fence list and the calls that renew the lease, and the guard's `RENEWS`; the Codex worker instructions say the same in one sentence. Needs CodeBook with `run_tasks` (bookbaghq/codebook-app#696); against an older one the worker goes on without it.
