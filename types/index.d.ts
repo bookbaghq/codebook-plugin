@@ -1,8 +1,5 @@
 // The Factory pane's session values. Plain data only: they outlive a reload of the hooks module.
 
-/** Where a story's agent stations run: this checkout with the person's Claude, or CodeBook's cloud. */
-export type CodebookMode = 'here' | 'cloud'
-
 /** The story the pane follows. */
 export type CodebookActive = {
   story: string
@@ -24,7 +21,7 @@ export type CodebookStation = {
   state: string
   run: number | null
   summary: string | null
-  /** Where this station's runs go for this story: here, cloud, person, outside, gate, factory or none. */
+  /** Who works this station's runs for this story (story_status.run_location.stations): here (a connected session), person, outside, gate, factory or none. */
   runs: string | null
   isCurrent: boolean
 }
@@ -34,8 +31,6 @@ export type CodebookStory = {
   stations: CodebookStation[]
   finished: string | null
   inBacklog: boolean
-  runHere: boolean | null
-  canMove: boolean
   waitingOn: 'person' | 'outside_agent' | 'runner' | 'review' | null
   waitingRun: number | null
   waitingOnYou: boolean
@@ -149,8 +144,6 @@ export type CodebookBacklogPage = { factory: string; lines: string[]; next?: { f
 
 /** Compact continuation observations belong to this session, independently of the pane selection. */
 export type CodebookWorkflowWatch = {
-  registerHarness?: boolean
-  harnessReadyAt?: number
   factory: string
   workflow: string
   name: string
@@ -181,7 +174,6 @@ export type CodebookContinuation = {
 declare module 'claude-code' {
   interface PluginState {
     codebook: {
-      mode: CodebookMode
       active: Shaped<CodebookActive | null>
       story: Shaped<CodebookStory | null>
       events: Shaped<CodebookEvent[]>

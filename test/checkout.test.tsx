@@ -161,13 +161,13 @@ test('session.start adds one standing-decisions line in a factory checkout and n
   world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, standing_decisions: 3 }] }) })
   await $.session.start({ cwd: '/work/shop' } as never)
   const text = await blockOf($)
-  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; manager_brief carries them in manager_brief.memory. Read it before anything else.'])
+  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; factory_guide carries them in factory_guide.memory. Read it before anything else.'])
   expect(await noteOf($)).toEqual([])
 })
 
 test('session.start adds the standing-decisions line without a count when CodeBook sent none, and none elsewhere', async ($, on) => {
   const w = world(on)
-  expect(await blockOf($)).toContain('Standing decisions: manager_brief carries them in manager_brief.memory.')
+  expect(await blockOf($)).toContain('Standing decisions: factory_guide carries them in factory_guide.memory.')
   w.cwd = '/tmp/notes'
   expect(await blockOf($)).toBeNull()
 })

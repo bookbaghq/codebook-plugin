@@ -6,7 +6,7 @@ state below. Keep independent authorized work moving while a true blocker waits;
 tests. The owning session observes its unfinished orders after their current stories finish, so a later
 milestone can wake it. Duplicate observations stay quiet; `/factory stop` stops that session's observation.
 
-Check current proposal routing before applying these factory defaults (`manager_brief.goes_alone.next`, section 3):
+Check current proposal routing before applying these factory defaults (`factory_guide.goes_alone.next`, section 3):
 
 - **Where it lets you go alone** (`full`: your manager agent holds `allow confirm_stories(decided_by=manager)`): When a story finishes, start the next ready story
   yourself, up to the factory's limits, and keep going until nothing is ready. Do not wait to be asked, and do not end
@@ -21,7 +21,7 @@ Either way, look for the next ready story yourself after each story reaches Done
 
 1. `list_my_work { factory }`: a run of a story you manage that waits for this runner. It is not a new story: start
    its worker (section 4) without asking.
-2. **Open proposals** (`manager_brief.proposals`, `work_orders { factory, order }`): re-read the current route and readiness for
+2. **Open proposals** (`factory_guide.proposals`, `work_orders { factory, order }`): re-read the current route and readiness for
    the pending proposal. Follow `goes_alone.next_action` as in [story planning](story-planning.md).
    For `wait_for_resume`, report the pause once and leave the item pending. After resume, refresh readiness for
    those same items. Confirm only those CodeBook now authorizes for the manager. Show the stories and criteria and
@@ -30,7 +30,7 @@ Either way, look for the next ready story yourself after each story reaches Done
    `stories` selection. While paused, keep those manager items pending and refresh their route after resume.
 3. **The proposed stories drawer.** After each finished story, look at the Backlog too. Start the stories that are ready, as the
    factory's setting for new stories allows, and tell the person which ones are parked and on what. It is in
-   `manager_brief.backlog` (call `manager_brief` again after each finished story: the brief is read fresh each time):
+   `factory_guide.backlog` (call `factory_guide` again after each finished story: the brief is read fresh each time):
    `{ stories: [{ story, title, workflow, proposal?, ready, parked_on, start_with? }], ready, parked, say }`. A story
    with `ready: true` carries `start_with`, the exact call that starts it (`confirm_stories { proposal, stories,
    decided_by: "manager" }`): use the current authorized call once, unless step 1 or 2 already started it. A `CONFLICT`
@@ -40,7 +40,7 @@ Either way, look for the next ready story yourself after each story reaches Done
    person's "proceed?" (where the factory says to ask, it goes in your one "proceed?" list), or that a person put it
    there by hand (theirs to start: ask before you move it). Tell the person which are parked and on what, in one
    short list; `say` counts them. When `backlog.next_offset` is present, request the next page with
-   `manager_brief { factory, backlog_offset: backlog.next_offset }` in the same workflow scope.
+   `factory_guide { factory, backlog_offset: backlog.next_offset }` in the same workflow scope.
    Continue until `backlog.next_offset` is null. The proposed drawer contains unplaced stories.
    A configured station named Backlog holds stories already on the board. No `backlog` in the brief (an older CodeBook): read the board's Backlog
    (`factory_board { factory, backlog_offset: 0 }`, then `backlog.next_offset`) for a card that is ready. Ready
@@ -50,8 +50,8 @@ Either way, look for the next ready story yourself after each story reaches Done
 Which of several ready stories goes first is yours to decide (rule 2): the Backlog's own order, except where two
 touch the same files.
 
-The limits hold: "Runs at once on my computer" (`runs_at_once`, the plugin's note on `manager_brief`; CodeBook no longer counts it), each station's `parallel.cards_at_once`, a paused factory
-(`factory_operations`), a work order's ceiling or deadline, and rule 7 (a story another session manages stays with
+The limits hold: "Runs at once on my computer" (`runs_at_once`, the plugin's note on `factory_guide`; CodeBook no longer counts it), each station's `parallel.cards_at_once`, a paused factory
+(`factory_operations`), a work order's deadline, and rule 7 (a story another session manages stays with
 it). Say what you took in one line: "#58 is Done. Next: #61 'Refund emails', starting at Build."
 
 When nothing is ready, say so in one line with what is waiting and on whom ("Nothing else is ready: #63 waits for

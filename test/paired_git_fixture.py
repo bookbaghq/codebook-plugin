@@ -85,7 +85,7 @@ else process.stdout.write(pub.export({format:'der',type:'spki'}).subarray(-32).t
         api["save"](root/"control.json", control)
         class Observer:
             def tool(self, name, **args):
-                if name == "manager_brief":
+                if name == "factory_guide":
                     return {"factory":{"factory":scope["factory"]}, "workflow":{"workflow":scope["workflow"]},
                         "you":{"may_run_here":True,"git_pairings":[{"repository":r, "git_transport":v,
                                "eligible":r != deny.get("ineligible")}

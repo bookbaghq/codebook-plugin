@@ -8,8 +8,8 @@ folder this session is already in does not.
 
 Where each repository is on this computer is the person's own and is kept by the CodeBook plugin on this computer only
 (`~/.codebook/your-computer.json`), never by CodeBook: CodeBook's answers carry no folder. The plugin adds a note
-"Build folders on this computer" to every `manager_brief` and `claim_work` answer, one line per repository of
-`manager_brief.repositories` ("acme/payments: checkout_path "~/code/payments" (mode existing)"). Say one line each
+"Build folders on this computer" to every `factory_guide` and `claim_work` answer, one line per repository of
+`factory_guide.repositories` ("acme/payments: checkout_path "~/code/payments" (mode existing)"). Say one line each
 ("payments: ~/code/payments, connected."):
 1. **No build folder, or one that moved** (the note says so and gives the exact question): ask the person with the
    AskUserQuestion tool, question "Build folder for <owner/name>?", header "Build folder", with the options the note

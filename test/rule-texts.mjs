@@ -25,7 +25,7 @@ const test = (name, run) => cases.push({ name, run })
 registerKnowledgeContractTests(test)
 
 export const RULES = {
-  DECIDES: "You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits. To change a saved station assignment or setting, propose the exact change and wait for the person’s answer.",
+  DECIDES: "You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent works a station, and whether to retry a failed run. To change a saved setting, ask the owner first (ask_person with the exact proposed_action); their yes runs it.",
   ASK_WHEN_BLOCKED: "When work needs a decision or information only the person can provide, ask the question in this conversation even if the blocker has no matching action. Use their reply to continue that work. Get explicit approval for decisions involving spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station.",
   // ASK_ONLY as bookbaghq/codebook-app#669 (7 Dec 2026) left it: no reserved sign-off any more.
   ASK_ONLY: "Ask the owner (ask_person) before a call that changes a saved factory, workflow or station setting, spends, touches production data, deletes, or uses secrets or a real outside account: such a call answers OWNER_APPROVAL_REQUIRED with the exact proposed_action to ask with, and the owner's yes runs it. Also ask for a merge where the factory keeps a person's station. Everything else about delivering the work you decide and do yourself.",
@@ -52,8 +52,9 @@ export const RULES = {
   SELF_FIX_WORKER: "When a tool of CodeBook or of the plugin fails in a way that is not the story's fault, write a `run_note` with the tool, the exact error text and what you were doing, and finish what you can another way; do not report the station blocked for that alone. The manager files the problem as a fix story with `found_while`, says so in one line, and carries on. Never put a token, a key or a person's private data in the note.",
   SELF_FIX_MANAGER: "When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.",
   SELF_FIX_PARK: 'Give found_while the story it was found on, the tool, its exact error text and the tool\'s repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.',
-  MEMORY_READ: 'Read manager_brief.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
-  MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it with save_manager_memory { standing: true } without being asked, and say so in one line.',
+  MEMORY_READ: 'Read factory_guide.memory before anything else: its standing notes are what the owner already decided about how this factory works, so follow them and never ask the person what they already answer.',
+  // 12 Dec 2026: the website calls manager memory "factory notes"; the tool keeps its name.
+  MEMORY_SAVE: 'When the owner states a decision or a preference about how the factory works, save it as a factory note with save_factory_note { standing: true } without being asked, and say so in one line.',
   STATION_RULES: ["A question about how to deliver the work goes to the factory's manager, never to the owner: decide what the story leaves open yourself and say what you decided in a run_note.","Bring the manager any blocker the station cannot resolve. The person decides on spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station.","Follow factory_rules for policies, approvals and evidence. Read the instructions from connected services to learn where to send work and how to read its results."],
   SETTINGS_ON: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
   SETTINGS_OFF: 'You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it.',
@@ -110,7 +111,7 @@ test('the manager skill: it decides how the work gets delivered and says so in o
 
 test('the manager skill: the server still wins where the two differ', () => {
   assert.ok(skill.includes('Where this file and they ever differ, they win'))
-  assert.ok(skill.includes('Where `manager_brief.rules` words one differently, the server wins.'))
+  assert.ok(skill.includes('Where `factory_guide.rules` words one differently, the server wins.'))
 })
 
 test('the manager skill: nothing tells it to ask a person about a split, an order, a fix, an agent, a model or a retry', () => {
@@ -162,8 +163,8 @@ test('the manager skill: new stories and the next story follow the factory\'s se
     assert.ok(skill.includes(`${said.name} (\`${level}\``), `the level ${level} is not named "${said.name}"`)
     carries(skill, `The manager skill, level ${level}`, [said.rule, said.next])
   }
-  for (const part of ['`manager_brief.goes_alone`', '`{ level, name, alone, rule, next }`', '`confirm_stories { proposal, decided_by: "manager" }`', 'only the proposal’s own `goes_alone.may_confirm_yourself` set to literal `true` grants manager confirmation']) assert.ok(skill.includes(part), `the skill does not say: ${part}`)
-  for (const where of ['`list_my_work { factory }`', '`manager_brief.proposals`', '`factory_board { factory, backlog_offset: 0 }`']) assert.ok(skill.includes(where), `it does not look in ${where}`)
+  for (const part of ['`factory_guide.goes_alone`', '`{ level, name, alone, rule, next }`', '`confirm_stories { proposal, decided_by: "manager" }`', 'only the proposal’s own `goes_alone.may_confirm_yourself` set to literal `true` grants manager confirmation']) assert.ok(skill.includes(part), `the skill does not say: ${part}`)
+  for (const where of ['`list_my_work { factory }`', '`factory_guide.proposals`', '`factory_board { factory, backlog_offset: 0 }`']) assert.ok(skill.includes(where), `it does not look in ${where}`)
   for (const limit of ['"Runs at once on my computer"', '`parallel.cards_at_once`', 'rule 7']) assert.ok(skill.includes(limit), `the limit ${limit} is not named`)
 })
 
@@ -224,8 +225,8 @@ test('a story is finished with a stand-in, and the card says what was not checke
 
 test('the factory\'s settings change only where its switch lets the manager, after the person\'s yes (Q9)', () => {
   carries(skill, 'The manager skill', [RULES.SETTINGS_RULE, RULES.SETTINGS_ON, RULES.SETTINGS_OFF])
-  for (const part of ['`manager_brief.settings`', '`{ manager_rules, manager_may_change, switch, rule, where, now, change_with?, never }`', '`manager_may_change: true`', '`manager_may_change: false`',
-    '`change_factory_setting { factory, setting, value, reason }`', '`send_to_evalbook`', '`merge_mode`', '`set_agent_rules`', '`allow confirm_stories(decided_by=manager)`', '`pending: true`', '`manager_brief.settings.manager_may_change`']) {
+  for (const part of ['`factory_guide.settings`', '`{ manager_rules, manager_may_change, switch, rule, where, now, change_with?, never }`', '`manager_may_change: true`', '`manager_may_change: false`',
+    '`change_factory_setting { factory, setting, value, reason }`', '`send_to_evalbook`', '`merge_mode`', '`set_agent_rules`', '`allow confirm_stories(decided_by=manager)`', '`pending: true`', '`factory_guide.settings.manager_may_change`']) {
     assert.ok(skill.includes(part), `the skill does not say: ${part}`)
   }
   // The server's principle no longer forbids changing a setting outright: neither does the skill.
@@ -342,14 +343,14 @@ test('factory-manager skill and factory-worker agent carry the server memory sen
 
 test('after each finished story the manager looks at the Backlog and says what is parked (Q11)', () => {
   carries(skill, 'The manager skill', RULES.BACKLOG_LOOK)
-  for (const part of ['`manager_brief.backlog`', '`{ stories: [{ story, title, workflow, proposal?, ready, parked_on, start_with? }], ready, parked, say }`', '`start_with`', '`parked_on`', 'No `backlog` in the brief (an older CodeBook)']) {
+  for (const part of ['`factory_guide.backlog`', '`{ stories: [{ story, title, workflow, proposal?, ready, parked_on, start_with? }], ready, parked, say }`', '`start_with`', '`parked_on`', 'No `backlog` in the brief (an older CodeBook)']) {
     assert.ok(skill.includes(part), `the skill does not say: ${part}`)
   }
   assert.ok(readme.includes('tells you which ones are parked and on what'))
 })
 
 test('the README tells the owner the same rules', () => {
-  for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station within its saved settings, and whether to retry a failed run within its saved limits', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
+  for (const said of ['never asks you about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent works a station, and whether to retry a failed run', 'the server wins', ...Object.values(RULES.GOES_ALONE).map((l) => l.name)]) {
     assert.ok(readme.includes(said), `The README does not say: ${said}`)
   }
 })
@@ -359,7 +360,7 @@ test('factory continuation checks active work and proposed backlog', () => {
   const next = plain(readFileSync(join(root, 'skills/factory-manager/references/next-story.md'), 'utf8'))
   assert.match(skill, /After each finished story, inspect queued runs, open proposals and the separate proposed stories drawer/)
   assert.match(skill, /Do not start another session's work or duplicate a run/)
-  assert.match(next, /manager_brief \{ factory, backlog_offset: backlog.next_offset \}.*same workflow scope/)
+  assert.match(next, /factory_guide \{ factory, backlog_offset: backlog.next_offset \}.*same workflow scope/)
   assert.match(next, /Continue until `backlog.next_offset` is null/)
   assert.match(next, /A configured station named Backlog holds stories already on the board/)
   assert.match(next, /the stories it waits for, a paused work order/)
@@ -493,6 +494,27 @@ test('factory-manager skill describes refreshing a stale tool list without askin
   assert.ok(section.includes('A fork of this conversation does not refresh it') && section.includes('do not start a fork'), 'the section does not rule out a fork')
   assert.ok(!/\b(?:repeat|retry|run)\b[^.]*\bfrom a fork\b/i.test(section) && !/start_session/.test(section), 'the section tells the manager to fork')
   assert.ok(!/(?<!never )\b(?:ask|tell) the person to (?:run \/mcp|reconnect|click)/i.test(section), 'the section sends the person to reconnect by hand')
+})
+
+// Bring your own agent (12 Dec 2026): CodeBook runs no agent, so these tools are gone from the server or going in its
+// next stage. Nothing the plugin ships (hooks, skill and references, agents, scripts, docs, types, README, manifest)
+// may name one; the CHANGELOG and the tests may, to say they are gone.
+const REMOVED_TOOLS = ['manager_chats', 'read_manager_chat', 'search_manager_chats', 'message_manager_chat', 'open_sub_manager',
+  'stop_manager_chat', 'archive_manager_chat', 'raise_manager_ceiling', 'delete_manager_chat', 'ask_agent',
+  'read_agent_conversations', 'set_station_cloud', 'set_station_model', 'plan_work_order', 'connect_factory_harness']
+
+test('no hook, skill, reference, agent, script or doc names a removed tool', () => {
+  const shipped = ['hooks', 'skills', 'agents', 'scripts', 'docs', 'types']
+    .flatMap(dir => readdirSync(join(root, dir), { recursive: true }).map(name => join(dir, String(name))))
+    .filter(path => /\.(?:ts|tsx|md|py|mjs|js|json|sh)$/.test(path))
+    .concat(['README.md', '.claude-plugin/plugin.json'])
+  assert.ok(shipped.length > 30, 'the scan found the shipped files')
+  const named = []
+  for (const path of shipped) {
+    const text = readFileSync(join(root, path), 'utf8')
+    for (const tool of REMOVED_TOOLS) if (new RegExp(`\\b${tool}\\b`).test(text)) named.push(`${path}: ${tool}`)
+  }
+  assert.deepEqual(named, [], 'removed tools are still named')
 })
 
 test('the release carries one version everywhere and a changelog entry', () => {

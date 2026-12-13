@@ -1,12 +1,12 @@
-// The Factory pane, drawn like the approved prototype (Main.dc.html): a hero card for the story, the two
-// "Run here / Run in CodeBook" picture choices, illustrated station cards with Approve / Send back, and
-// the latest events. MadeBook's style in CodeBook's teal. Pictures are Svg on the desktop; the terminal
-// draws the same pane in words.
+// The Factory pane, drawn like the approved prototype (Main.dc.html): a hero card for the story, illustrated
+// station cards with Approve / Send back, and the latest events. Every agent station is worked by a connected
+// session (this one, as a rule), so there is no choice of where it runs. MadeBook's style in CodeBook's teal.
+// Pictures are Svg on the desktop; the terminal draws the same pane in words.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
-import type { CodebookLink, CodebookMode, CodebookStation, CodebookStory, CodebookTrail, CodebookWatch } from '../types'
+import type { CodebookLink, CodebookStation, CodebookStory, CodebookTrail, CodebookWatch } from '../types'
 import { readBacklog } from './backlog'
 import { ART } from './art'
 import type { ArtName } from './art'
@@ -16,16 +16,14 @@ import {
   loadFactories,
   refresh,
   sendBack,
-  setMode,
   startStory,
   unfollow,
 } from './factory'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
-const mode = atom({ plugin: 'codebook', key: 'mode' } as const, 'here' as CodebookMode)
 const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-1' })
-const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-4' })
+const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-5' })
 const events = atom({ plugin: 'codebook', key: 'events' } as const, [], { shape: 'events-1' })
 const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-1' })
 const backlogPage = atom({ plugin: 'codebook', key: 'backlogPage' } as const, null, { shape: 'backlog-1' })
@@ -99,10 +97,9 @@ function artFor(s: CodebookStation): ArtName {
   return 'build'
 }
 
-function who(s: CodebookStation, runsHere: boolean): string {
-  // G2: story_status says per station where its runs go for this story.
+function who(s: CodebookStation): string {
+  // G2: story_status says per station who works its runs for this story.
   if (s.runs === 'here') return 'Agent · your Claude, this checkout'
-  if (s.runs === 'cloud') return s.workerType === 'crew' ? "Crew · CodeBook's cloud" : "Agent · CodeBook's cloud"
   if (s.runs === 'outside') return `Outside agent${s.workerName ? ` · ${s.workerName}` : ''}`
   switch (s.workerType) {
     case 'person':
@@ -110,7 +107,8 @@ function who(s: CodebookStation, runsHere: boolean): string {
     case 'outside':
       return `Outside agent${s.workerName ? ` · ${s.workerName}` : ''}`
     case 'agent':
-      return runsHere ? 'Agent · your Claude, this checkout' : "Agent · CodeBook's cloud"
+    case 'crew':
+      return 'Agent · your Claude, this checkout'
     case 'gate':
       return 'Waits for the parallel stations'
     case 'factory':
@@ -121,12 +119,11 @@ function who(s: CodebookStation, runsHere: boolean): string {
 }
 
 function look(s: CodebookStation, st: CodebookStory | null): { tone: Tone; label: string } {
-  const runsHere = s.runs === 'here' || (s.runs === null && st?.runHere === true)
   switch (s.state) {
     case 'passed':
       return { tone: 'done', label: '✓ Done' }
     case 'running':
-      return { tone: 'running', label: runsHere ? 'Running here' : 'Running in CodeBook' }
+      return { tone: 'running', label: s.runs === 'outside' ? 'Running outside' : 'Running here' }
     case 'with_outside_agent':
       if (s.isCurrent && st?.leaseExpired) return { tone: 'person', label: 'Claim lapsed' }
       if (s.isCurrent && st?.waitingClaimed) {
@@ -179,7 +176,6 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
   const l = await read($, link)
   const a = await read($, active)
   const st = await read($, story)
-  const m = await read($, mode)
   const said = await read($, notice)
   const working = await read($, busy)
 
@@ -199,46 +195,6 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
       {l.state === 'ok' && a !== null && st?.finished == null ? pill('done', '● Live') : null}
       {l.state === 'signin' ? pill('person', 'Sign in') : null}
       {l.state === 'error' ? pill('bad', 'Not reached') : null}
-    </Box>
-  )
-
-  const choice = (where: 'here' | 'cloud') => {
-    const isOn = m === where
-    return (
-      <Box
-        key={`mode-${where}`}
-        flexDirection="row"
-        alignItems="center"
-        gap={1}
-        flexGrow={1}
-        padding={1}
-        borderStyle="round"
-        borderColor={isOn ? TEAL_BRIGHT : LINE}
-      >
-        {picture(where === 'here' ? 'here' : 'cloud', 44, isOn ? TONES.done.tint : TONES.waiting.tint)}
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} gap={0}>
-          <Text weight="bold">{where === 'here' ? 'Run here' : 'Run in CodeBook'}</Text>
-          <Text size="footnote" dimColor>
-            {where === 'here'
-              ? 'Claude manages it here: writes the stories, asks “proceed?”, then runs every station in this checkout.'
-              : "CodeBook's agents run it on its servers; you still approve your stations here."}
-          </Text>
-        </Box>
-        {isOn ? (
-          pill('done', '✓ Chosen')
-        ) : (
-          <Button key={`run-${where}`} onPress={() => setMode($, where)}>
-            Choose
-          </Button>
-        )}
-      </Box>
-    )
-  }
-
-  const modes = (
-    <Box flexDirection={width < 100 ? 'column' : 'row'} gap={1}>
-      {choice('here')}
-      {choice('cloud')}
     </Box>
   )
 
@@ -280,7 +236,6 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
   // The story the pane follows.
   const stations = st?.stations ?? []
   const done = st?.finished ? stations.length : stations.filter(s => s.state === 'passed').length
-  const runsHere = st?.runHere === true || (st?.runHere == null && m === 'here')
   const isSendingBack = await read($, sendingBack)
   const log = (await read($, events)).slice(-4)
 
@@ -352,7 +307,8 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
     const isWorkHere =
       s.isCurrent &&
       !st?.waitingClaimed &&
-      ((st?.waitingOn === 'outside_agent' && m === 'cloud') || (st?.waitingOn === 'runner' && st.waitingOnYou))
+      st?.waitingOn === 'runner' &&
+      st.waitingOnYou
     return (
       <Box
         key={`station-${s.station}`}
@@ -367,7 +323,7 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
           <Box flexDirection="column" flexGrow={1}>
             <Text weight="bold">{s.name}</Text>
             <Text size="footnote" dimColor>
-              {s.summary && tone !== 'waiting' ? s.summary.slice(0, 140) : who(s, runsHere)}
+              {s.summary && tone !== 'waiting' ? s.summary.slice(0, 140) : who(s)}
             </Text>
           </Box>
           {pill(tone, label)}
@@ -501,7 +457,6 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
         <Text weight="bold">{`Now: ${now}`}</Text>
       ) : null}
       {asked}
-      {modes}
       {problem}
       {st === null ? (
         l.state === 'error' ? null : <Text dimColor>Asking CodeBook where the story is…</Text>
@@ -595,7 +550,7 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
               submitLabel="Start"
               onSubmit={async value => {
                 if (value.trim() === '') return
-                await startStory($, chosen.name, value.trim(), m)
+                await startStory($, chosen.name, value.trim())
               }}
             />
           ) : (
@@ -623,7 +578,6 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
             <Text dimColor>Start a story and watch its stations move. You approve the person stations here.</Text>
           </Box>
         </Box>
-        {modes}
         <Text size="footnote" dimColor>
           {list === null
             ? 'Next: show your factories and pick one.'

@@ -25,50 +25,36 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
   - **A column with helpers.** When the station's main agent has helpers (it is the column's associate manager),
     follow [team columns](crew-stations.md): here you work the run as its associate manager, hand each helper the part
     its skill is for, collect their results and complete the run yourself.
-  - **The model.** CodeBook picks it: `manager_brief.stations[].model.here` (the same as the run's
-    `brief.run_here.model.here`). Pass `here.claude` (`haiku`, `sonnet`, `opus` or `fable`) as `model`; when it is
-    null, leave `model` out (the session's own model: a station that writes code, or a crew). When the person names a
-    model, use theirs. The model is CodeBook's pick for the station unless the work plainly needs another: then pass
-    the one it needs and say so in one line ("#58 changes the billing engine: Build runs on Opus this time"). Never
-    ask which model. When `here.as_wanted` is false the station's first choice is another provider's model this
-    session cannot run (`here.why` says which, and what runs instead): run it here on what runs here, and before its
-    first run tell the person once in plain words ("Review asks for GPT-5; here it runs on Sonnet"). Keeping that
-    station in CodeBook's cloud on its own model spends money, so it is an offer in one sentence, not a stop: on their
-    yes they keep it there with `/factory computer <factory> cloud <station> on` (kept by the plugin on this computer;
-    the rest of the story still runs here), and you move its waiting run now with `set_station_cloud { factory, station }`.
-    CodeBook writes the "ran on" note on the story itself: never write it, and never tell the worker to.
-  - **Stations kept in the cloud.** The person keeps some stations in CodeBook's cloud on this computer (the plugin's
-    note on `manager_brief`, "Stations kept in CodeBook's cloud"; CodeBook no longer remembers it). `set_station_cloud
-    { factory, station }` (optional `workflow`) remembers nothing: it moves that station's runs waiting here for this
-    person to CodeBook's cloud now. So whenever a run of such a station waits for you here (`list_my_work`, where the
-    plugin's note names the exact call, `story_status`, a claim), call it, do not spawn a worker for it, follow the
-    run with `story_status` and say "Review runs in CodeBook's cloud on GPT-5." `/factory computer <factory> cloud
-    <station> off` (the person's own) lets it run here again.
-  - **Local subscriptions.** Dispatch on the selected signed-in Codex or Claude Code subscription. Record actual native usage and keep working when a receipt is pending. A CodeBook gross-token ceiling does not apply to these workers. Honor provider quotas, access, pause, context limits and concurrency. Switching to an organization key or the cloud requires the person's explicit choice.
+  - **The model.** You pick it, from the models this client offers: in Claude Code pass `haiku`, `sonnet`, `opus` or
+    `fable` as the sub-agent's `model`, or leave it out for this session's own model. CodeBook picks none and keeps no
+    model per station; it records only what the worker reports in `complete_work`'s `model`. A station that writes
+    code, or a column with helpers, usually runs on this session's own model; a lighter station (a story writer, a
+    reviewer) may run on a smaller one. When the person names a model, use theirs. Say which in one line before a
+    station's first run ("Build runs on Opus, Review on Sonnet"), and never ask which model.
+  - **Your own plan.** Workers run on this session's signed-in Claude Code or Codex plan. Record actual native usage and keep working when a receipt is pending. Honor provider quotas, access, pause, context limits and concurrency. CodeBook holds no keys and runs no agent, so there is nothing else to switch to.
   - **Stories in parallel: one sub-agent per card.** Check every Run here story you follow, not only the first: when
     several have a run waiting for this runner, spawn their workers together, in ONE message (they run side by side).
     Several QA or BA agents at once are several sub-agents of this session. How many: the plugin's "Runs at once on my computer" in all
-    (its note on `manager_brief` and `list_my_work`; the person's number, 3 unless they changed it, at most 8; CodeBook
+    (its note on `factory_guide` and `list_my_work`; the person's number, 3 unless they changed it, at most 8; CodeBook
     no longer counts it, so keep to it yourself), and at each station `stations[].parallel.cards_at_once` less its
     `running` (null: no limit of its own). Spawn only what fits; start the next when one finishes, and say what waits:
     "QA is at its limit of 2; #29 starts when one finishes." A claim over a limit answers CONFLICT and takes nothing, so
     never retry it in a loop: `claim_work` is not how to find a free slot. Each run's brief names its own agent
     (`brief.agent`), which on a shared station (`parallel.shared_by`) may differ from run to run: say who it is. Each code
     worker works in its own git worktree next to `checkout_path`, so they never share a checkout. One story's stations
-    still go one after another; one agent may work several stories at once (each is its own run). Never leave `model`
-    out when `here.claude` names one: the worker's default is the session's model. Say which ones started: "Alex is on
-    #26 and Ben is on #28, side by side."
+    still go one after another; one agent may work several stories at once (each is its own run). Pass each worker
+    the model you picked for its station. Say which ones started: "Alex is on #26 and Ben is on #28, side by side."
   - **When more would help (an option, never a step).** When cards keep waiting at one station, you may offer it in a
     sentence with the trade-off: a higher number on this computer (the person's own `/factory computer <factory> runs <n>`), or `set_parallel { factory, station,
     cards_at_once }`. Or several agents sharing it, `set_parallel { factory, station, agents: ["Maya", "Priya"] }`
-    (after `install_agent` if the second is not installed), which is worth it when they should differ in skill or model;
+    (after `install_agent` if the second is not installed), which is worth it when they should differ in skill;
     more runs of the same agent go just as fast. Each is an offer: carry on meanwhile, and change it on the person's
     yes. A station's limit and its agents are factory settings. For a requested change, follow the in-chat
     permission and confirmation procedure in [operating policy](operating-policy.md). On older servers, follow
-    `manager_brief.settings.manager_may_change` and the documented legacy rule. A computer running many test suites
+    `factory_guide.settings.manager_may_change` and the documented legacy rule. A computer running many test suites
     at once slows down, and tests that share a port or database can fail each other: if that happens, offer a lower number.
   - **Two cards touching the same files.** Workers say what they expect to change (`declare_work`), and CodeBook compares
-    it with open pull requests. `manager_brief.working_on`, `story_status.working_on` and a `run.overlap` event say which
+    it with open pull requests. `factory_guide.working_on`, `story_status.working_on` and a `run.overlap` event say which
     cards overlap; nothing was stopped. The order is yours to decide: when two stories touch the same files, the one
     further along goes first and the other waits for it. `wait_for_story { story, on, reason }`: the run stops, keeps
     its branch, and a fresh run starts by itself once the other is through. When the overlap is a file both only add

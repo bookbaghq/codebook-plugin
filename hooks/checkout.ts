@@ -331,7 +331,7 @@ const names = (known: Known): string => known.factories.map(name => `"${name}"`)
 /** The one line about the factory's standing decisions: how many, when CodeBook said, and where they are. */
 export function standingLine(known: Known): string {
   const count = typeof known.standing === 'number' ? `The factory has ${known.standing} standing decision${known.standing === 1 ? '' : 's'}; ` : ''
-  return `Standing decisions: ${count}manager_brief carries them in manager_brief.memory. Read it before anything else.`
+  return `Standing decisions: ${count}factory_guide carries them in factory_guide.memory. Read it before anything else.`
 }
 
 /** The line that keeps the question asked at each new job, after an answer. */

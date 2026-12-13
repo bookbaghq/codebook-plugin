@@ -22,7 +22,7 @@ class LocalHost(manager["Host"]):
     def call(self, method, params):
         assert method == "mcpServer/tool/call"
         tool = params["tool"]
-        if tool == "manager_brief":
+        if tool == "factory_guide":
             row = {"story": "storyA", "workflow": "Software", "ready": self.ready,
                    "proposal": {"proposal": "wo3", "item": 7},
                    "start_with": 'confirm_stories { proposal: "wo3", stories: [7], decided_by: "manager" }'}

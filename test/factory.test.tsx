@@ -4,6 +4,7 @@ import type { On } from 'claude-code'
 import { splitRun, waitOf } from '../hooks/factory'
 import type { Status } from '../hooks/factory'
 import { CONTINUATION_STORE } from '../hooks/continuation'
+import { ONE_PLACE } from '../hooks/register'
 
 // The native test runtime provides timers. The plugin host's hook declarations omit them.
 declare function setTimeout(callback: () => void, delay: number): unknown
@@ -253,13 +254,11 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
               ? { decided: 'approved', run: 812, next: 'Review approved; the story moves on.' }
               : tool === 'list_factories'
                 ? { factories: [{ factory: 'k3Vb9QmZ', name: 'Payments', workspace: { name: 'Claims' }, may_start_stories: true }], total: 1 }
-                : tool === 'set_run_location'
-                  ? { next: "The story's agent stations now run in CodeBook." }
-                  : tool === 'story_trail'
-                    ? TRAIL
-                    : tool === 'confirm_stories'
-                      ? { proposal: { proposal: 'wo7', reference: 'WO-7', status: 'open' }, created: [{ item: 41, story: '6KjN', reference: '#57', title: 'Let customers refund a payment' }, { item: 42, story: '7LmP', reference: '#58', title: 'Refund email' }], skipped: [], waiting: [] }
-                      : { error: { code: 'NOT_FOUND', message: 'no such tool here' } }
+                : tool === 'story_trail'
+                  ? TRAIL
+                  : tool === 'confirm_stories'
+                    ? { proposal: { proposal: 'wo7', reference: 'WO-7', status: 'open' }, created: [{ item: 41, story: '6KjN', reference: '#57', title: 'Let customers refund a payment' }, { item: 42, story: '7LmP', reference: '#58', title: 'Refund email' }], skipped: [], waiting: [] }
+                    : { error: { code: 'NOT_FOUND', message: 'no such tool here' } }
   }
   on('mcp.call', async (_, e) => {
     if (e.tool === 'factory_events' && at.lifecycle?.holdFeed) await at.lifecycle.holdFeed
@@ -278,12 +277,12 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
 }
 
 /** What the person does with the request the pane offered: sends it, and Claude starts the story. */
-async function claudeStarts($: Engine, where: 'here' | 'cloud' = 'here') {
+async function claudeStarts($: Engine) {
   await $.tool.call({
     tool: 'mcp__plugin_codebook_codebook__start_story',
     factory: 'Payments',
     title: 'Let customers refund a payment',
-    run_location: where,
+    run_location: 'here',
   } as never)
 }
 
@@ -404,7 +403,7 @@ test('follow sends the full factory name and status identifies a story waiting i
   expect(result.text).not.toContain('moving')
 })
 
-test('a new terminal can read an overnight report without approving, resuming or running a model', async ($, on) => {
+test('a new terminal can read a work order report without approving, resuming or running a model', async ($, on) => {
   const { calls, prompts, filled } = engine(on, { now: 'build' })
   const bad = await $.command.run(typed('report Payments'))
   expect(bad.text).toContain('Usage:')
@@ -412,59 +411,47 @@ test('a new terminal can read an overnight report without approving, resuming or
   expect(calls).toEqual([{ tool: 'work_orders', args: { factory: 'Platform Payments', order: 'WO-7' } }])
   expect(r.text).not.toContain('Work-order spend limit')
   expect(r.text).not.toContain('Production watch')
-  for (const detail of ['paused', 'Milestone 1: Export the ledger — in progress', 'Include refunds?', '$0.2500 (partial)', 'Unpriced sandbox time: 30s']) expect(r.text).toContain(detail)
+  for (const detail of ['paused', 'Milestone 1: Export the ledger — in progress', 'Open question: Include refunds?', 'Reported cost: $0.2500 (partial)']) expect(r.text).toContain(detail)
+  // CodeBook meters nothing since 12 Dec 2026: an older answer's sandbox time is not shown.
+  expect(r.text).not.toContain('sandbox')
   expect([...prompts, ...filled].length).toBe(0)
 })
 
-test('report reads order limits, reserved funds and a held operation', async ($, on) => {
+test('report reads the deadline and a held operation, and no spending limit or balance an older CodeBook still sends', async ($, on) => {
   const { calls, prompts, filled } = engine(on, { now: 'build', controls: true })
   const report = await $.command.run(typed('report Payments WO-7'))
-  for (const text of ['spend limit at configured rates: $25.0000', '$17.2500 available', '$5.0000 reserved', '$2.7500 recorded', '2030-05-15T12:00:00.000Z (reached', 'This model has no configured price.']) expect(report.text).toContain(text)
+  for (const text of ['Deadline: 2030-05-15T12:00:00.000Z (reached', 'Last operation held: This model has no configured price.']) expect(report.text).toContain(text)
+  for (const gone of ['spend limit', '$25.0000', '$17.2500', 'available', 'reserved']) expect(report.text).not.toContain(gone)
   expect(report.text).not.toContain('Production')
   expect(calls).toEqual([{ tool: 'work_orders', args: { factory: 'Payments', order: 'WO-7' } }])
   expect([...prompts, ...filled].length).toBe(0)
 })
 
-test('overnight passes explicit order limits to the new proposal and refuses an ambiguous or invalid option', async ($, on) => {
-  const { calls, filled } = engine(on, { now: 'build' })
-  await $.command.run(typed('overnight Payments "Modernize exporter" --max-usd=25 --deadline 2099-05-15T08:00:00-04:00'))
-  expect(filled[0]).toContain('The goal is "Modernize exporter".')
-  expect(filled[0]).toContain('{"max_usd":25,"deadline":"2099-05-15T08:00:00-04:00"}')
-  expect(filled[0]).toContain('proposal.execution_limits')
-  await $.command.run(typed('overnight Payments "Modernize exporter" --max-usd 0.01'))
-  expect(filled[1]).toContain('{"max_usd":0.01}')
-  await $.command.run(typed('overnight Payments "Modernize exporter" --deadline=2099-05-15T12:00:00Z'))
-  expect(filled[2]).toContain('{"deadline":"2099-05-15T12:00:00Z"}')
-  for (const bad of ['--max-usd 0', '--max-usd 100000.01', '--max-usd', '--deadline tomorrow', '--deadline 2099-05-15T08:00', '--deadline 2000-01-01T12:00:00Z', '--max-usd 20 --max-usd 50', '--max-us 25']) {
-    const result = await $.command.run(typed('overnight Payments "Modernize exporter" ' + bad))
-    expect(result.text).toContain('--')
-  }
-  expect(filled.length).toBe(3)
-  expect(calls.some(c => c.tool === 'propose_stories' || c.tool === 'confirm_stories')).toBe(false)
-})
-
-test('overnight proposes a cloud work order even when this session normally runs here', async ($, on) => {
-  const { filled, calls } = engine(on, { now: 'build' })
-  await $.command.run(typed('overnight Payments "Modernize the invoice exporter"'))
-  expect(filled[0]).toContain('Modernize the invoice exporter')
-  expect(filled[0]).toContain('Omit each unspecified limit')
-  expect(filled[0]).not.toContain('Pass these explicit proposal fields')
-  expect(filled[0]).toContain('propose_stories with run_location "cloud"')
-  expect(filled[0]).toContain('ask "proceed?" before confirm_stories')
-  expect(filled[0]).toContain('manager’s token ceiling')
-  expect(filled[0]).toContain('open_sub_manager in fresh mode')
-  expect(calls.some(c => ['propose_stories', 'confirm_stories', 'open_sub_manager'].includes(c.tool))).toBe(false)
-  const refused = await $.command.run(typed('overnight Payments "Upgrade the worker" --here'))
-  expect(refused.text).toContain('Overnight work runs in CodeBook')
-  expect(filled.length).toBe(1)
-})
-
-test('a cloud story is offered with run_location cloud', async ($, on) => {
-  const { filled } = engine(on, { now: 'build' })
+test('/factory here, /factory cloud, /factory overnight and --cloud answer in one line and change nothing', async ($, on) => {
+  const { calls, filled, kept } = engine(on, { now: 'build' })
+  // An older version kept the choice in the store: the session start removes it.
+  kept.set('mode', 'cloud')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.command.run(typed('cloud'))
-  await $.command.run(typed('run Payments "Let customers refund a payment"'))
-  expect(filled[0]).toContain('run_location "cloud"')
+  expect(kept.has('mode')).toBe(false)
+  for (const words of ['here', 'cloud', 'Cloud']) {
+    const said = await $.command.run(typed(words))
+    expect(said.text).toBe(ONE_PLACE)
+    expect(String(said.text).split('\n').length).toBe(1)
+  }
+  const overnight = await $.command.run(typed('overnight Payments "Modernize exporter" --max-usd 25'))
+  expect(overnight.text).toContain(ONE_PLACE)
+  expect(overnight.text).toContain('/factory manage')
+  expect(String(overnight.text).split('\n').length).toBe(1)
+  const cloud = await $.command.run(typed('run Payments "Let customers refund a payment" --cloud'))
+  expect(cloud.text).toBe(ONE_PLACE)
+  // Nothing was offered, written to CodeBook or kept.
+  expect(filled.length).toBe(0)
+  expect(calls.some(c => ['set_run_location', 'start_story', 'propose_stories', 'confirm_stories', 'set_station_cloud'].includes(c.tool))).toBe(false)
+  expect(kept.has('mode')).toBe(false)
+  // A story is still started the one way, and --here is accepted as what every story does.
+  await $.command.run(typed('run Payments "Let customers refund a payment" --here'))
+  expect(filled[0]).toContain('Use the codebook:factory-manager skill to run this here, in the CodeBook factory "Payments": Let customers refund a payment')
+  expect(filled[0]).not.toContain('cloud')
 })
 
 test('a story typed in the pane is offered, not started', async ($, on) => {
@@ -478,19 +465,6 @@ test('a story typed in the pane is offered, not started', async ($, on) => {
   expect(filled[0]).toContain('Add a discount')
   expect(calls.find(one => one.tool === 'start_story')).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /press Enter/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('Run in CodeBook moves the followed story', async ($, on) => {
-  const at: { now: At } = { now: 'build' }
-  const { filled } = engine(on, at)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await claudeStarts($)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'run-cloud' })
-  expect(filled.at(-1)).toContain('story id 6KjN')
-  expect(filled.at(-1)).toContain('set_run_location "cloud"')
   await ui.unmount()
 })
 
@@ -561,16 +535,19 @@ test("the model's own calls of the connector are left to the person's permission
   expect(verdict.decision).toBe('ask')
 })
 
-test('the run choice shows which is chosen and switches on Choose', async ($, on) => {
-  engine(on, { now: 'build' })
+test('the pane offers no choice of where stations run, in the picker or for a followed story', async ($, on) => {
+  const { filled } = engine(on, { now: 'build' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const picker = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const key of ['run-here', 'run-cloud', 'mode-here', 'mode-cloud']) expect(await picker.find({ key })).toBeUndefined()
+  expect(await picker.find({ type: 'Text', text: /Run in CodeBook|cloud/ })).toBeUndefined()
+  await picker.unmount()
+  await claudeStarts($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  // Run here is the default: only Run in CodeBook offers Choose.
-  expect(await ui.find({ key: 'run-here' })).toBeUndefined()
-  await ui.press({ key: 'run-cloud' })
-  expect(await ui.find({ key: 'run-cloud' })).toBeUndefined()
-  expect(await ui.find({ key: 'run-here' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /run in CodeBook's cloud/ })).toBeDefined()
+  for (const key of ['run-here', 'run-cloud', 'mode-here', 'mode-cloud']) expect(await ui.find({ key })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Run in CodeBook|cloud/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Agent · your Claude, this checkout' })).toBeDefined()
+  expect(filled.length).toBe(0)
   await ui.unmount()
 })
 
@@ -685,11 +662,12 @@ test("auto mode's refusal of the pane's own read says which calls to allow", asy
   expect(ran.text).not.toContain('classifier gave no verdict')
 })
 
-test('the chosen run keeps its label whole in a narrow pane', async ($, on) => {
+test("a station's pill keeps its label whole in a narrow pane", async ($, on) => {
   engine(on, { now: 'build' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await claudeStarts($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 40 } })
-  expect(await ui.find({ type: 'Text', text: ' ✓ Chosen ' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: ' ✓ Done ' })).toBeDefined()
   await ui.unmount()
 })
 

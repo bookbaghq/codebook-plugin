@@ -43,7 +43,6 @@ function largeBrief(args: { backlog_limit?: unknown; backlog_offset?: unknown })
     stations: agents.map((name, at) => ({ station: 'col' + (129 + at), name: 'Station ' + (at + 1), runs: 'here',
       agent: { name, skill: { bytes: 2155, digest: pad('skill-digest-' + name, 2400) } } })),
     repositories: Array.from({ length: 20 }, (_, at) => ({ name: 'standin/repo-' + at, default_branch: 'main', writable: true })),
-    // No you.local_harness: registering this computer's subscription is another test's subject.
     you: { name: 'Stand-in Person', may_read: true, may_start_stories: true, may_run_here: true, run_here_refusal: null },
     working_on: Array.from({ length: 10 }, (_, at) => ({ story: 'working' + at, files: pad('file', 1400) })),
     next: pad('next-step', 1200),
@@ -68,7 +67,7 @@ const WINDOWS = 'C:\\Users\\dev\\.claude\\projects\\C--code-payments\\0b798a53'
 type Raises = { classic: { SessionStart: (e: { source: 'startup'; session_id?: string; transcript_path?: string }) => Promise<unknown> } }
 
 /**
- * A session whose connector answers manager_brief through `answer`. `open` says where the engine keeps this session's
+ * A session whose connector answers factory_guide through `answer`. `open` says where the engine keeps this session's
  * transcript, as the engine itself says it (on a classic event: Claude Code 2.1.325, which the repository's check
  * runs, has no call for it), and makes its tool-results folder; `put` places a path on the stand-in disk.
  */
@@ -119,7 +118,7 @@ function session($: Raises, on: On, name: string, answer: (args: Record<string, 
   })
   on('mcp.call', (_, e) => {
     if (e.tool === 'factory_events') return { value: { content: [{ type: 'text', text: JSON.stringify({ events: [], last_event: 7 }) }] } } as never
-    if (e.tool !== 'manager_brief') throw Error('Unexpected connector request: ' + e.tool)
+    if (e.tool !== 'factory_guide') throw Error('Unexpected connector request: ' + e.tool)
     briefs.push(e.args as Record<string, unknown>)
     return { value: answer(e.args as Record<string, unknown>) } as never
   })
@@ -179,13 +178,13 @@ test('factory manage names what is missing when it cannot start', async ($, on) 
   const refusal = 'Run here is switched off for Stand-in Factory: an owner paused it on 28 Nov. Switch it on under Factory settings › Controls.'
   const cases: { name: string; command?: string; answer: unknown; says: string[] }[] = [
     { name: 'the answer is cut off', answer: { content: [{ type: 'text', text: JSON.stringify(whole, null, 2).slice(0, 65000) }] },
-      says: ["CodeBook's answer to manager_brief could not be read", '65,000 characters that are not JSON'] },
+      says: ["CodeBook's answer to factory_guide could not be read", '65,000 characters that are not JSON'] },
     { name: 'the saved answer is gone',
       answer: { content: [{ type: 'text', text: savedNote('/Users/dev/.claude/projects/p/s/tool-results/toolu_plugin_gone.txt', JSON.stringify(whole)) }] },
-      says: ["CodeBook's answer to manager_brief could not be read", 'too large for Claude Code to hand to the plugin', 'toolu_plugin_gone.txt) is not there'] },
+      says: ["CodeBook's answer to factory_guide could not be read", 'too large for Claude Code to hand to the plugin', 'toolu_plugin_gone.txt) is not there'] },
     { name: 'a note that names a file outside tool-results',
       answer: { content: [{ type: 'text', text: savedNote('/Users/dev/.claude/settings.json', JSON.stringify(whole)) }] },
-      says: ["CodeBook's answer to manager_brief could not be read", 'characters that are not JSON'] },
+      says: ["CodeBook's answer to factory_guide could not be read", 'characters that are not JSON'] },
     { name: 'CodeBook refuses: no such factory', command: 'manage Nowhere',
       answer: { isError: true, structuredContent: { error: { code: 'NOT_FOUND', message: 'You have no factory "Nowhere". Yours are: "Stand-in Factory".' } }, content: [] },
       says: ['You have no factory "Nowhere". Yours are: "Stand-in Factory".'] },
@@ -280,7 +279,7 @@ test("a saved answer is read only from this session's own tool-results folder", 
       expect(said, now.name).toContain('Watching Software delivery (standin293, wf22) for local manager work.')
       await $.command.run(typed('stop'))
     } else {
-      expect(said, now.name).toContain("CodeBook's answer to manager_brief could not be read")
+      expect(said, now.name).toContain("CodeBook's answer to factory_guide could not be read")
       expect(said, now.name).toContain(`(${now.path}) ${now.refused}.`)
       expect(said, now.name).not.toContain('Watching')
       expect(checkpoint()?.manager, now.name).toBe(undefined)
