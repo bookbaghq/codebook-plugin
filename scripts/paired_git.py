@@ -106,7 +106,7 @@ def isolated_key(host, scope, route):
 
 
 def match_binding(route, saved, brief):
-    # The signed-in person's pairings, one per repository of the factory (manager_brief.you.git_pairings). Where a
+    # The signed-in person's pairings, one per repository of the factory (factory_guide.you.git_pairings). Where a
     # person keeps a clone on this computer is no longer CodeBook's; the pairing of a clone with its device key is.
     pairings = (brief.get("you") or {}).get("git_pairings") or []
     rows = [r for r in pairings if isinstance(r, dict) and (r.get("git_transport") or {}).get("clone") == route["checkout"]]

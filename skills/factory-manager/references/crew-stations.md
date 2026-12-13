@@ -17,7 +17,7 @@ its name and skill, and tells it to delegate. It is still ONE run with one outco
   install one with `install_agent` first (the owner's yes too).
 
 - **Who works it here.** A sub-agent cannot start sub-agents, so in Claude Code you (this session) work the run as the
-  associate manager: `claim_work { run }` yourself, fetch the associate manager's skill (`manager_brief { factory,
+  associate manager: `claim_work { run }` yourself, fetch the associate manager's skill (`factory_guide { factory,
   agent }`) and follow it as its own, and keep `heartbeat_work { run, fence }` going while the helpers work. Say
   "QA on #58: Priya (QA, associate manager) with Sam (QA reviewer), spawned here." Helpers are always this
   session's sub-agents: CodeBook starts none. In another assistant, the session working the run does the same itself.
@@ -51,7 +51,7 @@ its name and skill, and tells it to delegate. It is still ONE run with one outco
      a worktree `<checkout_path>-<n>`, where the members work. The run's `run_here.may_change_code` is the
      leader's: when it is false, no member changes code (say `why_not`).
   2. Split the story into at most `max_tasks` parts by the members' `focus`. For each, fetch the member's skill
-     (`skill.fetch`, a `manager_brief { factory, agent }` call) and spawn a `codebook:factory-worker` sub-agent in
+     (`skill.fetch`, a `factory_guide { factory, agent }` call) and spawn a `codebook:factory-worker` sub-agent in
      **helper mode** (its notes take `member`, so each is signed by that member; the lead's own notes leave it
      out and are signed as the leader): give it the member's name and skill, its part, the run number and fence, the
      branch (`card_reference.branch`) and whether it may change code (`repository_access`). At most `max_parallel` at once;

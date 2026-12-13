@@ -3,8 +3,8 @@
 Read when a decision requires distinguishing delivery authority from person-only actions, or before changing factory setup/settings.
 
 Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them to every assistant (in
-`manager_brief` and in `checkout_factory`'s instructions), so Claude Code and Codex read the same ones. Where
-`manager_brief.rules` words one differently, the server wins.
+`factory_guide` and in `checkout_factory`'s instructions), so Claude Code and Codex read the same ones. Where
+`factory_guide.rules` words one differently, the server wins.
 
 **How you decide each delivery question:**
 
@@ -55,13 +55,13 @@ factory's settings, only after the owner's yes (below). `pause_factory`, `report
 You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried.
 
 Factory settings › Controls is only the factory's Pause now. What you may do alone is your own manager agent's rules
-(`manager_brief.settings.manager_rules`), which the owner sets on the agent's page or you propose with
+(`factory_guide.settings.manager_rules`), which the owner sets on the agent's page or you propose with
 `set_agent_rules`, run on their yes:
 
 - `allow confirm_stories(decided_by=manager)`: you go alone with the stories you wrote (`goes_alone` level `full`).
   Without it you ask first (`suggest`).
 
-`manager_brief.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
+`factory_guide.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
 change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
 
 - **On** (`manager_may_change: true`) and **Off** (`manager_may_change: false`) read the same here: you may change
@@ -74,7 +74,7 @@ change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's sta
   change request (the factory's changes are reviewed): it applies once another person approves it, so say so.
   `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
 - An older CodeBook whose `rule` still says the switch must be on follows that rule: with
-  `manager_brief.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
+  `factory_guide.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
   nothing.
 
 `never` names what no tool changes at all: the kill switch and emergency revoke stay on the website, and so does who

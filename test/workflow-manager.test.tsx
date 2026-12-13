@@ -40,7 +40,7 @@ test('local workflow manager resumes ready work after its last order and stays q
     else if (e.tool === 'story_status') data = { ...pendingRun, waiting: { ...pendingRun.waiting!, claimed } }
     else if (e.tool === 'factory_board') data = { ...factory, workflow, stations: [] }
     else if (e.tool === 'story_trail') data = { comments: [], artifacts: [] }
-    else if (e.tool === 'manager_brief') data = { factory, workflow, you: { may_run_here: true }, backlog: e.args.backlog_offset === 1
+    else if (e.tool === 'factory_guide') data = { factory, workflow, you: { may_run_here: true }, backlog: e.args.backlog_offset === 1
       ? { next_offset: null, stories: [{ story: 'independent', workflow: 'Delivery', ready, start_with: ready ? 'confirm_stories' : null }] }
       : { next_offset: 1, stories: [{ story: 'person-parked', workflow: 'Delivery', ready: false }, { story: 'elsewhere', workflow: 'Different', ready: true, start_with: 'confirm_stories' }] } }
     else throw Error('Unexpected connector request: ' + e.tool)
@@ -61,9 +61,9 @@ test('local workflow manager resumes ready work after its last order and stays q
   expect(Object.keys(checkpoint().orders)).toEqual([])
   expect(checkpoint().manager?.workflow).toBe('wf12')
   expect(submitted).toEqual([])
-  const briefCount = calls.filter(name => name === 'manager_brief').length
+  const briefCount = calls.filter(name => name === 'factory_guide').length
   await clock.advance(65000)
-  expect(calls.filter(name => name === 'manager_brief').length).toBe(briefCount)
+  expect(calls.filter(name => name === 'factory_guide').length).toBe(briefCount)
 
   ready = true
   event++
@@ -118,7 +118,7 @@ test('a restarted manager reconciles each undelivered story, stays quiet and fen
   on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
   on('mcp.call', async (_, e) => {
     if (e.tool === 'factory_events') return { value: { structuredContent: { events: [], last_event: cursor }, content: [] } } as never
-    if (e.tool !== 'manager_brief') throw Error('Unexpected connector request: ' + e.tool)
+    if (e.tool !== 'factory_guide') throw Error('Unexpected connector request: ' + e.tool)
     if (blockedRead) { blockedRead.entered(); await blockedRead.wait }
     const group = { factory: { factory: 'pay' }, workflow: { name: 'Ship', workflow: 'wf1' }, you: { may_run_here: true }, backlog: { stories: [
       { story: 'a', reference: '#1', workflow: 'Ship', ready: a, start_with: 'confirm_stories' },
@@ -187,7 +187,7 @@ test('a moving page, a held followed card and a newly claimed local run do not w
   on('mcp.call', (_, e) => {
     let data: unknown
     if (e.tool === 'factory_events') data = { events: [], last_event: cursor }
-    else if (e.tool === 'manager_brief') {
+    else if (e.tool === 'factory_guide') {
       const first = !e.args.backlog_offset
       data = { factory, workflow, you: { may_run_here: true }, backlog: { next_offset: first ? 1 : null, stories: [
         { story: first ? 'parked' : 'ready', reference: first ? '#900' : '#901', ready: first ? cursor === 1 : true,
@@ -276,7 +276,7 @@ test('the workflow watch registers nothing with CodeBook, even for a brief that 
   on('mcp.call', (_, e) => {
     called.push(e.tool)
     let data: unknown
-    if (e.tool === 'manager_brief') data = {factory, workflow, you:{may_run_here:true, local_harness:{version:1,register:'connect_factory_harness'}}, backlog:{stories:[]}}
+    if (e.tool === 'factory_guide') data = {factory, workflow, you:{may_run_here:true, local_harness:{version:1,register:'connect_factory_harness'}}, backlog:{stories:[]}}
     else if (e.tool === 'factory_events') data = {events:[],last_event:1}
     else if (e.tool === 'story_status') data = {story:{story:e.args.story, reference:'#7'},factory,workflow,station:null, in_backlog:false,finished:null,
       run_location:{where:'here',person:{name:'Tom',is_you:true}}, run:{run:77,state:'with_outside_agent',where:'here'},
@@ -342,7 +342,7 @@ test('a finished story is reported while an unrelated refresh is pending', async
       await held
       data = { story: { story: 'dependent', reference: '#90', title: 'Dependent' }, factory: { factory: 'pay' },
         workflow: { workflow: 'wf1', name: 'Ship' }, finished: null, in_backlog: false, run: null, waiting: null, stations: [], events: [] }
-    } else if (e.tool === 'manager_brief') data = { factory: { factory: 'pay' }, workflow: { workflow: 'wf1', name: 'Ship' }, backlog: { stories: [] } }
+    } else if (e.tool === 'factory_guide') data = { factory: { factory: 'pay' }, workflow: { workflow: 'wf1', name: 'Ship' }, backlog: { stories: [] } }
     else if (e.tool === 'factory_events') data = { events: [] }
     else throw Error('Unexpected call: ' + e.tool)
     return { value: { structuredContent: data, content: [] } } as never
@@ -363,7 +363,7 @@ test('a finished story is reported while an unrelated refresh is pending', async
   }
   await clock.advance(65000)
   expect(prompts.length).toBe(1)
-  expect(calls.every(tool => ['story_status', 'manager_brief', 'factory_events'].includes(tool))).toBe(true)
+  expect(calls.every(tool => ['story_status', 'factory_guide', 'factory_events'].includes(tool))).toBe(true)
 })
 
 test('completion overflow is retained until delivered', async ($, on) => {

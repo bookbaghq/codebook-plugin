@@ -372,8 +372,8 @@ function retrievalGaps() {
   assert.deepEqual([...new Set(served.map(one => one.source))].sort(), [1, 3])
   assert.ok(served.every(one => one.bytes <= PAGE_BYTES))
   assert.ok(calls.every(call => call.tool !== 'retrieve_run_knowledge' || (call.args.limit <= PAGE_BYTES && call.args.fence === 1)))
-  assert.ok(!calls.some(call => call.tool === 'manager_memory'), 'a worker read the factory notes (manager_memory)')
-  assert.deepEqual(Object.keys(SCHEMAS).sort(), ['list_knowledge_gaps', 'manager_memory', 'report_knowledge_gap', 'retrieve_run_knowledge', 'run_knowledge_index', 'run_note'])
+  assert.ok(!calls.some(call => call.tool === 'factory_notes'), 'a worker read the factory notes (factory_notes)')
+  assert.deepEqual(Object.keys(SCHEMAS).sort(), ['factory_notes', 'list_knowledge_gaps', 'report_knowledge_gap', 'retrieve_run_knowledge', 'run_knowledge_index', 'run_note'])
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

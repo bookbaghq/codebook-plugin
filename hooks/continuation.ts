@@ -140,7 +140,7 @@ export async function watchWorkflow($: EngineInterface, words: string[]): Promis
   const workflow = option < 0 ? undefined : words.slice(option + 1).join(' ')
   const generation = await continuationGeneration($)
   // The start check needs to know that there is a backlog, not to read a page of it: the watch's polls read the pages.
-  const got = await call<ManagerBrief>($, 'manager_brief', { factory, ...(workflow && { workflow }), backlog_limit: 1 })
+  const got = await call<ManagerBrief>($, 'factory_guide', { factory, ...(workflow && { workflow }), backlog_limit: 1 })
   if (!got.ok) return got.message
   const missing = cannotWatch(got.data, factory, workflow)
   if (missing !== null) return missing
@@ -270,7 +270,7 @@ async function pollWorkflow($: EngineInterface, before: CodebookContinuation, no
   // Offsets refer to the backlog at one cursor. A move between pages invalidates all preceding pages.
   const restart = watch.offset > 0 && watch.cursor !== cursor
   const offset = restart ? 0 : watch.offset
-  const got = await call<ManagerBrief>($, 'manager_brief', { ...args, ...(offset > 0 && { backlog_offset: offset }) })
+  const got = await call<ManagerBrief>($, 'factory_guide', { ...args, ...(offset > 0 && { backlog_offset: offset }) })
   if (!got.ok) return got
   if (got.data.factory?.factory !== watch.factory || got.data.workflow?.workflow !== watch.workflow || !Array.isArray(got.data.backlog?.stories)) return
   let persist = false

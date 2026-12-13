@@ -46,7 +46,7 @@ person for a decision or information only they can provide about a card, `ask_pe
 choices? }` (it goes on the card and in their `needs_you`), and ask it in the chat too: one sentence that says what
 only they can give. Never a question about delivery. To learn what an agent's station did or found, read its run
 (`story_status`: the run's summary) or the card's `story_trail` (its notes, comments and artifacts). When that does
-not answer, fetch the agent's skill (`manager_brief { factory, agent }`), spawn a sub-agent with it to answer, and post
+not answer, fetch the agent's skill (`factory_guide { factory, agent }`), spawn a sub-agent with it to answer, and post
 the answer with `story_comment { story, agent }` as that agent.
 
 ## 6. Finish

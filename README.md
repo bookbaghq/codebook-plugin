@@ -143,7 +143,7 @@ For a managed operation such as publishing a blocked draft PR or changing a Fact
 shows the proposed change, asks for your decision, and uses your answer for that change.
 The shell hook that intercepts a direct `git push`, `gh pr create` or `gh pr merge` runs in Claude Code.
 
-Codex reads the manager's instructions from CodeBook through `checkout_factory` and `manager_brief`.
+Codex reads the manager's instructions from CodeBook through `checkout_factory` and `factory_guide`.
 An owner or admin can also use `propose_agents_block` to prepare a draft pull request with the Factory's
 instructions for the repository's `AGENTS.md`. Codex reads that file at the start of each run.
 
@@ -278,8 +278,8 @@ for direct Git publication. See the [local Codex manager guide](docs/codex-local
 ### What the manager decides, and what it asks you
 
 The manager decides how the work gets delivered. It says what it decided in one line, and never asks you about it:
-whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a
-station within its saved settings, and whether to retry a failed run within its saved limits (two retries for the same cause, then it says what blocks the story and
+whether to split a story, the order stories merge in, which story a fix belongs in, which agent works a station,
+and whether to retry a failed run (two retries for the same cause, then it says what blocks the story and
 takes the next one).
 
 When the manager needs information or a decision from you, it asks in chat and uses your answer to continue, even when the blocker has no matching action. It needs your explicit approval for spending money, touching production data, deleting things, secrets and keys, a real
@@ -288,10 +288,10 @@ about the scope and what "done" looks like, and writes down what it assumed.
 
 A change to the factory itself (an agent, a station, a limit) is offered in one sentence and made on your yes; the
 work carries on meanwhile. These rules are CodeBook's own sentences, copied word for word from its server, and where
-`manager_brief.rules` words one differently, the server wins.
+`factory_guide.rules` words one differently, the server wins.
 
 **The factory's settings.** Every setting changes only after your yes, by one path: the manager calls the tool (`change_factory_setting`
-and the others `manager_brief.settings` lists), CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the
+and the others `factory_guide.settings` lists), CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the
 manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not
 retried. The kill switch, emergency revoke and who merges finished work stay yours, on the website.
 
@@ -306,7 +306,7 @@ A milestone is done when the manager judges all its stories done, an agent's app
 when a story links it: these are no longer settings. A person who must look at the work is a person's station in the
 workflow; no acceptance criterion is a person's sign-off.
 
-**New stories, and the next story.** How far the manager goes alone is its own rule (`manager_brief.goes_alone`):
+**New stories, and the next story.** How far the manager goes alone is its own rule (`factory_guide.goes_alone`):
 
 | Level | New stories | When a story finishes |
 | --- | --- | --- |
@@ -364,7 +364,7 @@ for a station that writes code, a smaller one where it is enough), and says whic
 keeps no model per station; it records the model each run reports.
 
 **Factory notes.** The owner's standing decisions about how the factory works are kept as factory notes in CodeBook
-(the `manager_memory` tools). The manager reads them first, saves a new decision when you state one, and every
+(the `factory_notes` tools). The manager reads them first, saves a new decision when you state one, and every
 station's brief carries the standing ones.
 
 ## Project knowledge, policy and measurement

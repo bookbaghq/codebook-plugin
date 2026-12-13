@@ -35,7 +35,7 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
   - **Stories in parallel: one sub-agent per card.** Check every Run here story you follow, not only the first: when
     several have a run waiting for this runner, spawn their workers together, in ONE message (they run side by side).
     Several QA or BA agents at once are several sub-agents of this session. How many: the plugin's "Runs at once on my computer" in all
-    (its note on `manager_brief` and `list_my_work`; the person's number, 3 unless they changed it, at most 8; CodeBook
+    (its note on `factory_guide` and `list_my_work`; the person's number, 3 unless they changed it, at most 8; CodeBook
     no longer counts it, so keep to it yourself), and at each station `stations[].parallel.cards_at_once` less its
     `running` (null: no limit of its own). Spawn only what fits; start the next when one finishes, and say what waits:
     "QA is at its limit of 2; #29 starts when one finishes." A claim over a limit answers CONFLICT and takes nothing, so
@@ -51,10 +51,10 @@ Use `story_status { story, after }` for the one story you need the detail of. Po
     more runs of the same agent go just as fast. Each is an offer: carry on meanwhile, and change it on the person's
     yes. A station's limit and its agents are factory settings. For a requested change, follow the in-chat
     permission and confirmation procedure in [operating policy](operating-policy.md). On older servers, follow
-    `manager_brief.settings.manager_may_change` and the documented legacy rule. A computer running many test suites
+    `factory_guide.settings.manager_may_change` and the documented legacy rule. A computer running many test suites
     at once slows down, and tests that share a port or database can fail each other: if that happens, offer a lower number.
   - **Two cards touching the same files.** Workers say what they expect to change (`declare_work`), and CodeBook compares
-    it with open pull requests. `manager_brief.working_on`, `story_status.working_on` and a `run.overlap` event say which
+    it with open pull requests. `factory_guide.working_on`, `story_status.working_on` and a `run.overlap` event say which
     cards overlap; nothing was stopped. The order is yours to decide: when two stories touch the same files, the one
     further along goes first and the other waits for it. `wait_for_story { story, on, reason }`: the run stops, keeps
     its branch, and a fresh run starts by itself once the other is through. When the overlap is a file both only add

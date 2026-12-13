@@ -456,7 +456,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
     if statuses is None:
         statuses = {}
     allowed = set(config["stories"]) | set(adopted)
-    brief = host.tool("manager_brief", **scope)
+    brief = host.tool("factory_guide", **scope)
     if (brief.get("factory", {}).get("factory") != scope["factory"]
             or brief.get("workflow", {}).get("workflow") != scope["workflow"]
             or brief.get("you", {}).get("may_run_here") is not True):
@@ -513,7 +513,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
         if type(following) is not int or following <= offset:
             raise Hold("CodeBook returned a repeated readiness page.")
         offset = following
-        page = host.tool("manager_brief", **scope, backlog_offset=offset)["backlog"]
+        page = host.tool("factory_guide", **scope, backlog_offset=offset)["backlog"]
     ready = []
     for story, run, proposal, item in dict.fromkeys(candidates):
         if only and (story, proposal, item) != (only["story"], only["proposal"], only["item"]):
@@ -1152,7 +1152,7 @@ class Manager:
         verify(control.get("running") and control.get("git_pairings", {}).get(route["repository"]) == binding
                and control.get("development_routes", {}).get(route["repository"]) == {k:v for k,v in route.items() if k != "git_pairing"},
                "The operator stopped or changed this Development route.")
-        brief = self.host.tool("manager_brief", **scope)
+        brief = self.host.tool("factory_guide", **scope)
         verify((brief.get("you") or {}).get("may_run_here") is True
                and (brief.get("factory") or {}).get("factory") == scope["factory"]
                and (brief.get("workflow") or {}).get("workflow") == scope["workflow"], "The workflow is no longer available locally.")
@@ -1617,7 +1617,7 @@ def main():
                 cwd = config.get("cwd") or route["checkout"]
                 host = Host(cwd)
                 host.open(cwd)
-                paired_git.match_binding(route, binding, host.tool("manager_brief", **scope))
+                paired_git.match_binding(route, binding, host.tool("factory_guide", **scope))
                 result = {"state": "paired"}
             except (OSError, Hold, paired_git.Unavailable) as error:
                 result = {"state": "unavailable", "reason": str(error) if isinstance(error, (Hold, paired_git.Unavailable))

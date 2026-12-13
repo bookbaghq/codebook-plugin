@@ -63,7 +63,7 @@ def fake_server():
                 assert params["threadId"] == "observe"
             if tool == "factory_events":
                 data = {"last_event": cfg["cursor"], "events": cfg.get("events", [])}
-            elif tool == "manager_brief":
+            elif tool == "factory_guide":
                 rows = [{"ready": ready, "workflow": "Software", "story": story,
                          "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}], decided_by: "manager" }}',
                          "proposal": {"proposal": "wo2", "item": item}} for story, item, ready in
@@ -344,7 +344,7 @@ def obsolete_operator_holds():
         def tool(self, name, **args):
             if name == "factory_events":
                 return {"last_event": 99}
-            if name == "manager_brief":
+            if name == "factory_guide":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
                         "you": {"may_run_here": True}}
             if name == "factory_operations":
@@ -515,7 +515,7 @@ def development_routing():
             if name == "factory_events":
                 cursor += 1
                 return {"last_event": cursor}
-            if name == "manager_brief":
+            if name == "factory_guide":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
                         "repositories": declared, "you": {"may_run_here": True}}
             if name == "factory_operations":
@@ -982,7 +982,7 @@ def local_capacity():
             class Host:
                 def tool(self, name, **args):
                     called.append(name)
-                    if name == "manager_brief":
+                    if name == "factory_guide":
                         return {"factory": {"factory": "factoryA", "name": "Shop"}, "workflow": {"workflow": "wf9", "name": "Software"},
                                 "you": {"may_run_here": True}, "repositories": []}
                     if name == "factory_operations":

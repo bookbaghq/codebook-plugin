@@ -13,7 +13,7 @@ export const SCHEMAS = {
   report_knowledge_gap: ['category', 'citations', 'commit', 'factory', 'fix_story', 'needs_fix', 'observation', 'proposed_correction', 'report', 'repository', 'run', 'source_revision', 'story', 'subject', 'variant', 'workflow'],
   list_knowledge_gaps: ['factory', 'repository', 'story', 'subject', 'workflow'],
   run_note: ['fence', 'member', 'run', 'text'],
-  manager_memory: ['factory', 'limit', 'note', 'offset', 'query'],
+  factory_notes: ['factory', 'limit', 'note', 'offset', 'query'],
 }
 
 /** A client as it advertises its tools: Claude Code prefixes the plugin's connector, Codex names the server apart. */
@@ -90,7 +90,7 @@ export function standIn() {
     },
     // The factory notes (the tool keeps its old name). A worker gets their standing decisions in its brief and never
     // calls this: any call here fails the tests' count.
-    manager_memory: () => ({ notes: [{ id: 1, title: 'Factory note', body: 'FACTORY-NOTE-NOT-FOR-WORKERS' }] }),
+    factory_notes: () => ({ notes: [{ id: 1, title: 'Factory note', body: 'FACTORY-NOTE-NOT-FOR-WORKERS' }] }),
   }
   function describe(item) {
     const source = sources.get(item.source), version = source.versions.find(one => one.version_id === item.version_id)

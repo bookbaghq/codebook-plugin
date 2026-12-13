@@ -196,7 +196,7 @@ const OWN_READS = new Set(
     'work_orders',
     'story_status',
     'list_my_work',
-    'manager_brief',
+    'factory_guide',
     'story_trail',
     'factory_events',
     // Which of the person's factories work on the repository this session is in (checkout.ts): asked by the plugin itself.
@@ -604,7 +604,7 @@ export const register: Register = on => {
     const main = !e.agentId
     const notes: string[] = []
     try {
-      const note = name === 'manager_brief' ? await briefNote($, data, main)
+      const note = name === 'factory_guide' ? await briefNote($, data, main)
         : name === 'claim_work' ? await claimNote($, data, main)
           : name === 'list_my_work' ? await workNote($, data)
             : name === 'start_story' || name === 'confirm_stories' ? await startNote($, local?.args ?? (e as unknown as Record<string, unknown>), data)

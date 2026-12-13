@@ -19,9 +19,9 @@ story's description, or as acceptance criteria where they say what must be true.
 
 **The factory has a story writer** (`author` is set; a crew's `leader` when it is a crew):
 1. Say "Sarah (Business analyst) will look into it and write the stories." Fetch her skill
-   (`manager_brief { factory, agent: "Sarah" }`) and spawn a sub-agent (general purpose, the model you pick, section 4). When
+   (`factory_guide { factory, agent: "Sarah" }`) and spawn a sub-agent (general purpose, the model you pick, section 4). When
    the request has parts that can be researched apart (several screens, several repositories, several separate asks), you
-   may spawn one per part, in ONE message, as many as the plugin's "Runs at once on my computer" allows (its note on `manager_brief`, 3 unless the person changed it); several story writers are several
+   may spawn one per part, in ONE message, as many as the plugin's "Runs at once on my computer" allows (its note on `factory_guide`, 3 unless the person changed it); several story writers are several
    sub-agents, each with the skill of an agent the author's station shares (`stations[].parallel.shared_by`, else the
    author). Then bring their stories together yourself: one proposal, and you decide the order of the stories that
    touch the same files. Give each sub-agent
@@ -75,7 +75,7 @@ analyst.
   4. Put it first in the flow: `add_station { factory, name: "Stories", agent, first: true }` (or
      `assign_station_worker` on an existing station with no worker). A station keeps no model: you pick the worker's
      model when you spawn it (Sonnet suits a BA); say which.
-  5. `manager_brief` again: `author` is now that station; spawn it as above.
+  5. `factory_guide` again: `author` is now that station; spawn it as above.
   The first of these changes may open a Bookbag sign-in asking for one more permission ("Change your factories'
   agents and stations", `you.manage_scope` false): tell the person, and retry after they allow it. Refused again
   after they signed in (or no /mcp in the desktop app): the stored sign-in is older. Give them, to run in a terminal
@@ -116,7 +116,7 @@ wrong code is told so and stays signed out"), never a test name, a command, a pa
 to ask, show the person each new story and ask "proceed?" before it starts. Where it lets you, confirm the stories you
 wrote yourself, say so in one line, and start the next ready story when one finishes.
 
-`manager_brief.goes_alone` answers the factory's level: `{ level, name, alone, rule, next }`. Its `rule` and
+`factory_guide.goes_alone` answers the factory's level: `{ level, name, alone, rule, next }`. Its `rule` and
 `next` describe the factory default. Use the proposal-specific route below to decide who acts. A `held` level
 describes a current limit. How far you go alone is your own manager agent's rules, not a factory setting: the level
 is `full` when every manager agent of the factory holds the rule `allow confirm_stories(decided_by=manager)`, and
@@ -169,9 +169,9 @@ criteria has no agreed done: have the story writer add them before you show it. 
 `propose_stories` answers `stories[].backlog`, the stories are already cards in the board's **Backlog drawer**, marked
 "Proposed · WO-7", running nothing: say so, with each card's link, and that the person may edit them there before
 answering (an older CodeBook keeps them as plan lines only: then they appear after "proceed"). Say who
-merges the stories' pull requests at Done, from `manager_brief.merge.sentence` as CodeBook wrote it (for example "CodeBook merges each pull request when its story reaches Done, once its checks pass"); without it (an older CodeBook), say "CodeBook may merge at Done".
+merges the stories' pull requests at Done, from `factory_guide.merge.sentence` as CodeBook wrote it (for example "CodeBook merges each pull request when its story reaches Done, once its checks pass"); without it (an older CodeBook), say "CodeBook may merge at Done".
 
-**The stations are whatever `manager_brief.stations` says now.** No column is built in: not Review, not QA. Columns are the
+**The stations are whatever `factory_guide.stations` says now.** No column is built in: not Review, not QA. Columns are the
 person's to change, so a station that is gone was removed on purpose (`station.removed` in `factory_events` says who). Do not
 report it as a problem or a surprise, investigate it, put it back, or do its work some other way. Read the brief again rather
 than rely on what the workflow looked like earlier in the conversation.

@@ -382,7 +382,7 @@ async function askedFactory($: EngineInterface, repository: string): Promise<str
   return kept?.[repoKey(repository)] ?? (await factoryOfRepo($, repository))
 }
 
-/** A factory's repositories as CodeBook last listed them (manager_brief), and the factory of each repository. */
+/** A factory's repositories as CodeBook last listed them (factory_guide), and the factory of each repository. */
 export async function rememberFactoryRepos($: EngineInterface, factory: string, name: string | null, repositories: string[]): Promise<void> {
   await $.store.set(STORE_FACTORY_REPOS + factory, { at: await $.clock.now(), name, repositories: repositories.map(repoKey) })
 }
@@ -566,7 +566,7 @@ export function settingsLines(settings: FactorySettings): string[] {
 }
 
 /**
- * The note added to a manager_brief answer: the person's settings on this computer for the factory, and the build
+ * The note added to a factory_guide answer: the person's settings on this computer for the factory, and the build
  * folder of each of its repositories (asked for when missing or moved). Null for an answer about one agent.
  */
 export async function briefNote($: EngineInterface, data: unknown, main: boolean): Promise<string | null> {

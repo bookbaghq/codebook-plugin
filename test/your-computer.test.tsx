@@ -242,14 +242,14 @@ const brief = (): Answer => ({
   you: { may_run_here: true },
 })
 
-test('manager_brief: the settings kept here and each repository\'s folder ride with the answer; a missing one is asked for (a new repository)', async ($, on) => {
+test('factory_guide: the settings kept here and each repository\'s folder ride with the answer; a missing one is asked for (a new repository)', async ($, on) => {
   // An older file's "run here by default" and stations "kept in the cloud" are read past: every station is worked here.
-  const w = world(on, { answers: { manager_brief: brief } }, {
+  const w = world(on, { answers: { factory_guide: brief } }, {
     version: 1,
     repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing', factory: 'f1' } },
     factories: { f1: { name: 'Shop', run_here_by_default: true, runs_at_once: 2, cloud_stations: [{ station: 'Review' }] } },
   })
-  const text = contextOf(await $.tool.call({ tool: OWN + 'manager_brief', factory: 'f1' } as never))
+  const text = contextOf(await $.tool.call({ tool: OWN + 'factory_guide', factory: 'f1' } as never))
   expect(text).toContain('CodeBook plugin — your computer, for the factory "Shop"')
   expect(text).toContain('Runs at once on my computer: 2. Never run more Run here workers (sub-agents) than that at once')
   for (const gone of ['by default', 'cloud', 'set_station_cloud']) expect(text).not.toContain(gone)
@@ -307,8 +307,8 @@ test('start_story and confirm_stories without run_location always get "here", so
 })
 
 test('a story started here in a factory whose repository has no folder asks for it', async ($, on) => {
-  world(on, { answers: { manager_brief: brief } }, { version: 1, repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing' } }, factories: {} })
-  await $.tool.call({ tool: OWN + 'manager_brief', factory: 'f1' } as never)
+  world(on, { answers: { factory_guide: brief } }, { version: 1, repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing' } }, factories: {} })
+  await $.tool.call({ tool: OWN + 'factory_guide', factory: 'f1' } as never)
   const text = contextOf(await $.tool.call({ tool: OWN + 'start_story', factory: 'f1', title: 'Refunds', run_location: 'here' } as never))
   expect(text).toContain('question "Build folder for acme/api?"')
   expect(text).not.toContain('Build folder for acme/shop?')
