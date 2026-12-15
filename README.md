@@ -27,11 +27,13 @@ No personal TokenFox key or global telemetry config is needed. Work outside the 
 Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
 It includes an observed subagent cost when the host provides a price. The Codex manager uses its supervised
 turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
+For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
+once per computer. It measures requests between a monitored claim and its matching completion.
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
 or a full approval history. Unmeasured costs stay unknown.
 
-On claims with `reporting_version: 2`, the plugin scans monitored prompts locally and sends only the
+On claims with `reporting_version: 2`, Claude Code and the supervised Codex manager scan monitored prompts locally and sends only the
 matched secret categories, including an empty set for a clean scan. It reports explicit model blocks and
 Codex MCP startup results where the host exposes them. Tool failures alone never imply either.
 Send `verification` on `complete_work` for checks run against a known commit. Include the full
