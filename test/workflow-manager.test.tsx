@@ -302,7 +302,7 @@ test('the workflow watch registers nothing with CodeBook, even for a brief that 
   await $.command.run(typed('stop'))
 })
 
-function completionSession(on: Parameters<Parameters<typeof test>[1]>[1], session: string, state: Partial<CodebookContinuation>) {
+function completionSession(on: import('claude-code').On, session: string, state: Partial<CodebookContinuation>) {
   const key = CONTINUATION_STORE + session
   const store = new Map<string, unknown>([[key, { at: 999000, value: {
     generation: 0, stories: {}, orders: {}, feeds: {}, nextFactory: 0, nextOrder: 0, checkedAt: 0, ...state,

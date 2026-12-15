@@ -5,6 +5,9 @@ not yet in a released version.
 
 ## Unreleased
 
+- Interactive Codex asks “Use the factory for this?” in chat for new coding jobs in connected checkouts, including when Claude's question tool is unavailable.
+- The Claude Code plugin and local Codex manager can report measured station activity to TokenFox through CodeBook. This requires a CodeBook server that advertises agent monitoring and a connected factory.
+
 ## 0.42.0 (2026-12-12)
 
 Bring your own agent: every station is worked by your session; no cloud mode, no model picks, no manager chats or sub-managers.

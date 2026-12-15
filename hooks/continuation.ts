@@ -68,7 +68,7 @@ export async function restoreContinuation($: EngineInterface, generation: number
         return [key, line]
       }))
       return { ...restored, pending, generation, checkedAt: 0,
-        ...(migrated && { completionRetryAt: restored.retryAt, completionFailures: restored.deliveryFailures }),
+        ...(migrated ? { completionRetryAt: restored.retryAt, completionFailures: restored.deliveryFailures } : {}),
         ...(restored.manager && { manager: { ...restored.manager, scannedAt: 0, offset: 0, seen: [] } }) }
     })
   }

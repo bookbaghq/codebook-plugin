@@ -7,7 +7,7 @@ const OWN = 'mcp__plugin_codebook_codebook__'
 type Refusal = { code: string; message: string } | null
 
 /** A connector that refuses with `refusal` (or answers when it is null), as the CodeBook server words a refusal. */
-function connector(on: Parameters<Parameters<typeof test>[1]>[1], refusal: () => Refusal) {
+function connector(on: import('claude-code').On, refusal: () => Refusal) {
   on('tool.call', () => {
     const error = refusal()
     const payload = error ? { error } : { recorded: true }

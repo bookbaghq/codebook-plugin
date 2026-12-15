@@ -58,7 +58,7 @@ function valuesAt(input: unknown, path: string): unknown[] {
 /** Does one rule's text cover this call? A rule this cannot read covers nothing. */
 export function ruleMatches(text: string, tool: string, input: unknown): boolean {
   const parsed = RULE.exec(String(text).trim())
-  if (!parsed) return false
+  if (!parsed?.[1]) return false
   if (!toolMatches(parsed[1].toLowerCase(), tool.toLowerCase())) return false
   const inner = (parsed[2] ?? '').trim()
   if (!inner) return true
