@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.46.0 (2026-12-15)
+
+- Report native model, token, request and tool usage for monitored interactive Codex claims, including desktop subagents. Add a scoped preview, retry queue and optional macOS timer.
+
 ## 0.45.2 (2026-12-15)
 
 - Resume skill comparison uploads after a structured numeric 429 using the existing rate-limit retry policy.

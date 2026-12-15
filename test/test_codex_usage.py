@@ -1,0 +1,163 @@
+import copy
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import codex_usage as meter
+import codex_usage_macos as macos
+
+THREAD = "12345678-1234-1234-1234-123456789012"
+MODEL = "example-model"
+STAMP = "2026-12-15T01:02:03.000Z"
+
+
+def event(kind, **args):
+    return {"type": "event_msg", "timestamp": STAMP,
+            "payload": dict(type=kind, thread_id=THREAD, turn_id="turn", **args)}
+
+
+def tick(n):
+    def usage(v):
+        return dict(input_tokens=8*v, cached_input_tokens=6*v, output_tokens=2*v,
+                    reasoning_output_tokens=v, total_tokens=10*v)
+    return event("token_count", info={"total_token_usage": usage(n), "last_token_usage": usage(1)})
+
+
+def call(run, claim=True, desktop=True, clipped=False):
+    name = "claim_work" if claim else "complete_work"
+    result = dict(run=run, where="here")
+    args = dict(run=run)
+    if claim:
+        result = dict(run=run, story="item", where="here", lease=dict(fence=5, expires_at=STAMP),
+                      brief="NEVER_SEND", agent_monitoring=True, reporting_version=2)
+    else:
+        result["recorded"] = True
+        args.update(fence=5, summary="NEVER_SEND")
+    reply = {"isError": False, "structuredContent": result}
+    if clipped:
+        text = json.dumps({"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
+                           "structuredContent": result, "isError": False,
+                           "_meta": {"io.modelcontextprotocol/serverInfo": {
+                               "name": "codebook", "title": "CodeBook", "version": "1.0.0"}}}, separators=(",", ":"))
+        reply = {"isError": False, "content": [{"type": "text",
+                 "text": text[:text.index("NEVER_SEND")] + "…200 chars truncated…" + text[text.rindex("NEVER_SEND"):]}]}
+    return event("item_completed", item=dict(type="McpToolCall", arguments=args, result=reply,
+                 tool="codebook." + name if desktop else name, server="codex_apps" if desktop else "codebook",
+                 connectorId=meter.CONNECTOR if desktop else None, status="completed"))
+
+
+class MeterTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.file = self.home / "sessions" / ("rollout-" + THREAD + ".jsonl")
+        self.file.parent.mkdir()
+        self.root = self.home / "workspace"
+        self.rows = [{"type": "session_meta", "payload": {"id": THREAD, "cwd": str(self.root)}},
+                     event("task_started"), {"type": "turn_context", "payload": dict(turn_id="turn", model=MODEL)},
+                     tick(1), call(4), tick(2), event("item_completed", item=dict(
+                         type="CommandExecution", status="failed", command="NEVER_SEND", exit_code=1)),
+                     tick(3), call(4, False), tick(4), tick(5), event("task_complete")]
+
+    def read(self, rows):
+        self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        return list(meter.reports(self.file, THREAD))
+
+    def test_exact_intervals_and_clipped_desktop_receipts(self):
+        rows = self.rows[:-1] + [call(8, clipped=True), tick(6), call(8, False), tick(7), event("task_complete")]
+        first, second = self.read(rows)
+        self.assertEqual(first["usage"], dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30))
+        self.assertEqual(second["usage"]["total_tokens"], 20)
+        self.assertEqual(first["activity"]["requests"], {"count": 3})
+        self.assertEqual(first["activity"]["tokens"], {"reasoning": 3})
+        self.assertEqual(first["activity"]["model"], MODEL)
+        self.assertEqual(first["activity"]["tools"][1]["failures"], 1)
+        self.assertEqual([first["run"], second["run"]], [4, 8])
+        self.assertNotIn("NEVER_SEND", json.dumps([first, second]))
+        self.assertNotIn("cost_usd", second["activity"])
+
+    def test_cli_and_reused_thread(self):
+        rows = self.rows + [event("task_started"), self.rows[2], call(9, desktop=False), tick(6),
+                            call(9, False, desktop=False), tick(7)]
+        self.assertEqual([a["run"] for a in self.read(rows)], [4, 9])
+
+    def test_reject_unverified_or_ambiguous_usage(self):
+        for update in [
+            lambda rows: rows[0]["payload"].update(forked_from_id="parent"),
+            lambda rows: rows[0]["payload"].update(id="different"),
+            lambda rows: rows[4]["payload"]["item"].update(connectorId="unknown"),
+            lambda rows: rows[4]["payload"]["item"]["result"]["structuredContent"].update(agent_monitoring=False),
+            lambda rows: rows[4]["payload"]["item"]["result"]["structuredContent"].update(reporting_version=1),
+            lambda rows: rows[4]["payload"].update(turn_id="other"),
+            lambda rows: rows[4]["payload"]["item"].update(status="failed"),
+            lambda rows: rows[8]["payload"]["item"]["arguments"].update(fence=9),
+            lambda rows: rows[8]["payload"]["item"]["result"].update(isError=True),
+            lambda rows: rows[8]["payload"]["item"]["result"]["structuredContent"].update(recorded=False),
+            lambda rows: rows[9]["payload"]["info"]["last_token_usage"].update(input_tokens=8.0),
+            lambda rows: rows.insert(6, call(9)),
+            lambda rows: rows.insert(6, {"type": "turn_context", "payload": dict(turn_id="turn", model="other")}),
+            lambda rows: rows.pop(7),
+            lambda rows: rows.pop(8),
+            lambda rows: rows.insert(7, event("turn_aborted")),
+        ]:
+            rows = copy.deepcopy(self.rows)
+            update(rows)
+            self.assertEqual(self.read(rows), [])
+        self.assertEqual(self.read(self.rows[:9]), [])
+        rows = self.rows[:]
+        rows[4] = call(4, clipped=True)
+        part = rows[4]["payload"]["item"]["result"]["content"][0]
+        part["text"] = part["text"].replace('"agent_monitoring":true', '"agent_monitoring":false')
+        self.assertEqual(self.read(rows), [])
+
+    def test_scoped_sync_retries_and_keeps_receipts_private(self):
+        self.read(self.rows)
+        now = int(time.time())
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), now))
+        attempts = []
+        def send(batch, ack):
+            attempts.append(batch)
+            if len(attempts) > 1:
+                ack(batch[0], False)
+        def sync(roots, since=1):
+            return meter.sync(self.home, roots, since, [], self.home / "state", send=send)
+        with patch("builtins.print"), patch("codex_usage.time.time", return_value=1797328800) as clock:
+            self.assertEqual(sync([self.home / "elsewhere"]), 0)
+            self.assertEqual(sync([self.root], 1797328799), 0)
+            self.assertFalse(attempts)
+            self.assertEqual(sync([self.root]), 1)
+            self.assertEqual(sync([self.root]), 1)
+            self.assertEqual(len(attempts), 1)
+            clock.return_value += 120
+            self.assertEqual(sync([self.root]), 0)
+            self.assertEqual(sync([self.root]), 0)
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(attempts[0], attempts[1])
+        self.assertNotIn(b"NEVER_SEND", (self.home / "state/receipts.sqlite").read_bytes())
+
+    def test_transport_calls_only_native_meter_and_requires_matching_receipt(self):
+        factory, ack = Mock(), Mock()
+        host = factory.return_value
+        host.tool.side_effect = [dict(recorded=True, run=7), dict(recorded=True, run=5, duplicate=True)]
+        meter.deliver([{"run": 4}, {"run": 5}], ack, {"Host": factory, "Hold": RuntimeError})
+        self.assertEqual([c.args for c in host.tool.call_args_list], [("report_native_usage",)] * 2)
+        ack.assert_called_once_with({"run": 5}, True)
+        host.close.assert_called_once()
+
+    def test_timer_uses_literal_paths_and_an_explicit_start(self):
+        spec = macos.config("/bin/python3", "/my dir/plugin.py", "/cli path/codex", ["/my checkout"], 100)
+        self.assertEqual(spec["ProgramArguments"][-5:], ["sync", "--since", "100", "--root", "/my checkout"])
+        self.assertEqual(spec["StartInterval"], 90)
+
+
+if __name__ == "__main__":
+    unittest.main()

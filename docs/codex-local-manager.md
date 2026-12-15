@@ -120,3 +120,40 @@ The supervisor reads the final native counters for its assigned turn and sends o
 Each new station starts a fresh thread with a 64,000-token automatic compaction threshold. This applies only to supervisor-created threads. Store the task checkpoint, repository revision and evidence on the story so the next station can retrieve what it needs.
 
 A personal question carries the affected story and an exact question ID. The supervisor delivers it to the owning chat even when its blocker has no matching action. The interactive manager records the person’s words and follows their guidance there. A refusal or deferral keeps the story on hold.
+
+## Interactive Codex usage
+
+When Codex Desktop or a CLI worker claims a station directly, the manager does not own its thread.
+The optional reporter reads Codex’s local index and native meter records for the checkout trees you choose.
+Use Python 3.9 or newer and the signed-in Codex CLI with your trusted CodeBook OAuth server named `codebook`.
+Run the following from the installed plugin directory on macOS.
+
+```sh
+python3 scripts/codex_usage_macos.py install --root /path/to/workspace --root /path/to/checkouts
+launchctl print "gui/$(id -u)/work.codebook.codex-usage"
+python3 scripts/codex_usage_macos.py remove
+```
+
+The first command starts reporting from installation time. The second checks the timer. The last stops
+it and removes its private program copy. Run install again after upgrading the plugin. Keeping the same
+roots preserves the start time. The timer runs every 90 seconds while signed in and catches up after sleep.
+
+On macOS or Linux, preview a specific past run locally. Replace the timestamp with the earliest completion
+time in Unix seconds. Use `sync` to submit the same selection. To automate on Linux, schedule the sync
+command with a fixed start time and omit `--run`. Only reports from the last 31 days are eligible.
+
+```sh
+python3 scripts/codex_usage.py preview --root /path/to/workspace --since 1797000000 --run 123
+python3 scripts/codex_usage.py sync --root /path/to/workspace --since 1797000000 --run 123
+```
+
+Each monitored v2 claim requires a successful CodeBook receipt and a matching completion in the same turn.
+The reporter counts the model requests that issued those two calls and all requests between them.
+It excludes setup, follow-up conversation and other stations in the turn. It skips forked histories,
+overlapping claims, changed models and inconsistent usage. It sends the model, measured input, cached,
+output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
+No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
+
+The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.
+Acknowledgement clears the pending measurements. A failed sync backs off up to one hour between attempts.
+The server checks the signed-in person, run and claim fence and deduplicates retries. No model turn is started.
