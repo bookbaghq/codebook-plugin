@@ -72,3 +72,18 @@ test('subagent dollars and request errors stay within the renewed lease', async 
   time = 22
   expect(await completionMeter(engine, 'child', 8, 2)).toBe(null)
 })
+
+test('local scans transmit categories only and a model refusal requires an explicit reason', async () => {
+  const $ = { session: { id: async () => 'security' } } as unknown as EngineInterface
+  await startMeter($, undefined, 8, 3, true, undefined, true)
+  const key = await loopKey($)
+  const value = 'ghp_' + 'x'.repeat(36)
+  notePrompt(key, value)
+  notePrompt(key, 'safe')
+  noteRequest(key, { model: 'test', input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, 't', 'refusal')
+  const reading = await completionMeter($, undefined, 8, 3)
+  expect(reading?.activity.prompt_scans).toEqual([['github_token'], []])
+  expect(reading?.activity.model_refusals).toBe(1)
+  expect(JSON.stringify(reading).includes(value)).toBe(false)
+  endMeter(key, 8)
+})

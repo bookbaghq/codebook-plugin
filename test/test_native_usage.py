@@ -10,6 +10,23 @@ from native_usage import completion_fence, turn_usage, station_activity
 
 
 class NativeUsage(unittest.TestCase):
+    def test_extended_observations_have_no_raw_content_or_generic_error_inference(self):
+        from native_usage import server_result
+        secret = "ghp_" + "x" * 36
+        turn = {"items": [{"type": "userMessage", "content": [{"type": "text", "text": "private " + secret}]},
+                          {"type": "agentMessage", "moderation": {"moderated": True, "display": {"mode": "block"}}},
+                          {"type": "mcpToolCall", "server": "docs", "tool": "get", "status": "failed"}]}
+        measured = station_activity(turn, True)
+        self.assertEqual(measured["prompt_scans"], [["github_token"]])
+        self.assertEqual(measured["model_refusals"], 1)
+        self.assertNotIn("connections", measured)
+        self.assertNotIn(secret, json.dumps(measured))
+        self.assertNotIn("prompt_scans", station_activity(turn))
+        self.assertNotIn("model_refusals", station_activity({"items": []}, True))
+        self.assertIsNone(server_result({"status": "failed", "name": "docs"}))
+        self.assertEqual(server_result({"threadId": "a", "status": "failed", "name": "docs", "error": secret}),
+                         {"name": "docs", "success": False})
+
     def test_shared_thread_keeps_pending_receipts_for_each_turn(self):
         manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
         with tempfile.TemporaryDirectory() as directory:
@@ -117,7 +134,7 @@ class NativeUsage(unittest.TestCase):
             return event("token_count", info={"total_token_usage": {
                 "input_tokens": n * 10, "reasoning_output_tokens": n - 1, "cached_input_tokens": n * 8, "output_tokens": n, "total_tokens": n * 11}})
         rows = [{"type": "session_meta", "payload": {"id": "own"}}, meter(3),
-                event("task_started", turn_id="station"), meter(5), meter(5), meter(9),
+                event("task_started", turn_id="station"), {"type": "turn_context", "payload": {"turn_id": "station", "model": "gpt-test"}}, meter(5), meter(5), meter(9),
                 event("task_complete", turn_id="station"), meter(10)]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "rollout.jsonl"
@@ -126,6 +143,9 @@ class NativeUsage(unittest.TestCase):
             self.assertEqual(turn_usage(path, "own", "station", activity), {
                 "input_tokens": 60, "output_tokens": 6, "cached_tokens": 48, "total_tokens": 66})
             self.assertEqual(activity, {"requests": {"count": 2}, "tokens": {"reasoning": 6}})
+            extended = {}
+            turn_usage(path, "own", "station", extended, True)
+            self.assertEqual(extended["model"], "gpt-test")
             self.assertIsNone(turn_usage(path, "other", "station"))
             self.assertIsNone(turn_usage(path, "own", "missing"))
             unmetered = [rows[0], event("task_started", turn_id="previous"), event("task_complete", turn_id="previous"), *rows[2:]]

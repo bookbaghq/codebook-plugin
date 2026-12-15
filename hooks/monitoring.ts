@@ -7,6 +7,7 @@ type Tool = { name: string; calls: number; failures: number; denied: number }
 type Meter = {
   run: number; fence: number; expiresAt?: number; tokens: Counts; requests: number; errors: number; tools: Tool[]
   usd?: number; model?: string; turns: number; lastTurn?: string; prompts: number
+  scans?: string[][]; refusals?: number
   skills: Map<string, number>
 }
 const active = new Map<string, Meter>()
@@ -27,12 +28,12 @@ async function cost($: EngineInterface, id?: string): Promise<number | undefined
   } catch { return undefined }
 }
 
-export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, enabled: boolean, expiresAt?: number) {
+export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, enabled: boolean, expiresAt?: number, reportingV2 = false) {
   const key = await loopKey($, id)
   active.delete(key)
   if (!enabled || !Number.isSafeInteger(fence) || fence < 1) return
   if (active.size >= 64) active.delete(active.keys().next().value!)
-  active.set(key, { run, fence, ...(expiresAt !== undefined ? { expiresAt } : {}), usd: await cost($, id), tokens: empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map() })
+  active.set(key, { run, fence, ...(reportingV2 ? { scans: [] } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}), usd: await cost($, id), tokens: empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map() })
 }
 
 export function renewMeter(key: string, run: number, expiresAt: number) {
@@ -45,14 +46,39 @@ export function noteRequestError(key: string) {
   if (m) m.errors++
 }
 
-export function notePrompt(key: string) {
-  const m = active.get(key)
-  if (m) m.prompts++
+// Only category names survive the prompt callback. Checks run in memory
+// for the monitored loop, even when the remote factory retains no text.
+const patterns: Record<string, RegExp> = {
+  aws_access_key: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  github_token: /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g,
+  private_key: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
+  slack_token: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g,
+  stripe_live_key: /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/g,
+  api_key: /\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}/g,
 }
 
-export function noteRequest(key: string, usage: TurnUsage | null, turnId: string) {
+export function notePrompt(key: string, text?: unknown) {
+  const m = active.get(key)
+  if (!m) return
+  m.prompts++
+  if (!m.scans || m.scans.length >= 64 || typeof text !== 'string') return
+  const kinds: string[] = []
+  for (const [kind, pattern] of Object.entries(patterns)) {
+    for (const _ of text.matchAll(pattern)) {
+      kinds.push(kind)
+      if (kinds.length >= 12) break
+    }
+    if (kinds.length >= 12) break
+  }
+  m.scans.push(kinds)
+}
+
+export function noteRequest(key: string, usage: TurnUsage | null, turnId: string, stopReason?: unknown) {
   const m = active.get(key)
   if (!m || !usage) return
+  if (m.scans && typeof stopReason === 'string') {
+    m.refusals = Math.min(64, (m.refusals ?? 0) + (stopReason === 'refusal' ? 1 : 0))
+  }
   m.requests++
   if (m.lastTurn !== turnId) {
     m.turns++
@@ -94,6 +120,8 @@ export async function completionMeter($: EngineInterface, id: string | undefined
     ...(m.model ? { model: m.model } : {}),
     activity: {
       agent: 'claude_code',
+      ...(m.scans?.length ? { prompt_scans: m.scans } : {}),
+      ...(m.refusals !== undefined ? { model_refusals: m.refusals } : {}),
       ...(m.prompts ? { prompts: m.prompts } : {}),
       ...(m.skills.size ? { skills: [...m.skills].map(([name, uses]) => ({ name, uses })) } : {}),
       ...(m.requests ? { turns: m.turns, tokens: { ...m.tokens } } : {}),
