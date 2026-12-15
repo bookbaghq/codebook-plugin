@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.45.2 (2026-12-15)
+
+- Resume skill comparison uploads after a structured numeric 429 using the existing rate-limit retry policy.
+
 ## 0.45.1 (2026-12-15)
 
 - Preserve structured provider refusal evidence when usage or moderation is missing. Resume paired skill trials from acknowledged observations and pace connection calls.

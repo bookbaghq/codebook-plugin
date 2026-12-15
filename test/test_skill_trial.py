@@ -1,4 +1,6 @@
 import copy
+import runpy
+import sqlite3
 import tempfile
 import json
 from pathlib import Path
@@ -6,7 +8,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from skill_trial import upload
+from skill_trial import TrialError, upload
 
 
 class Connection:
@@ -102,6 +104,54 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(len(sealed), 1)
             self.assertEqual(len(attempts), 33)
             self.assertGreaterEqual(now[0], 122)
+
+    def test_native_connection_errors_and_resume(self):
+        manager = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))
+        ids = [entry["id"] for entry in self.bundle["observations"]]
+        for code in (429, "RATE_LIMITED", "FORBIDDEN"):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                attempts, waits = [], []
+                self.host.sent.clear()
+                blocked = True
+
+                def rpc(method, params):
+                    self.assertEqual(method, "mcpServer/tool/call")
+                    args = params["arguments"]
+                    if params["tool"] == "use_connection" and args["tool"] == "submit_skill_trial_output":
+                        observation = args["arguments"]["id"]
+                        attempts.append(observation)
+                        if blocked and observation == ids[1]:
+                            return {"isError": True, "structuredContent": {"error": {"code": code}}}
+                    return {"structuredContent": self.host.tool(params["tool"], **args)}
+
+                host = object.__new__(manager["Host"])
+                host.observer = "fixture"
+                host.call = rpc
+                journal = Path(folder) / "receipts"
+
+                def resume():
+                    return upload(host, "fixture", "17", self.bundle, journal, sleep=waits.append)
+
+                if code == "FORBIDDEN":
+                    with self.assertRaisesRegex(manager["Hold"], "CodeBook refused use_connection"):
+                        resume()
+                    self.assertEqual(waits, [])
+                    self.assertEqual(attempts, ids[:2])
+                else:
+                    with self.assertRaisesRegex(TrialError, "Could not confirm observation.*submit_skill_trial_output refused"):
+                        resume()
+                    self.assertEqual(waits, [61, 61])
+                    self.assertEqual(attempts, [ids[0]] + [ids[1]] * 3)
+                self.assertNotIn("seal_skill_trial", self.host.sent)
+                with sqlite3.connect(journal) as db:
+                    receipts = dict(db.execute("SELECT slot, body FROM receipts"))
+                self.assertEqual(len(receipts), 2)
+                self.assertEqual(sum(body.startswith("pending:") for body in receipts.values()), 1)
+                blocked = False
+                attempts.clear()
+                self.assertEqual(resume()["state"], "scoring")
+                self.assertEqual(attempts, ids[1:])
+                self.assertEqual(self.host.sent.count("seal_skill_trial"), 1)
 
     def test_no_partial_or_reused_sessions(self):
         self.bundle["observations"][1]["run"]["session_id"] = "baseline0"
