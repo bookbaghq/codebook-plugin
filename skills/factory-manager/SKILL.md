@@ -26,6 +26,13 @@ Manage the workflow through the `codebook` connector. Delegate station work to `
 
 ## When this applies
 
+**Interactive Codex** uses the CodeBook connector. Before edits or a pull request, check the origin once with
+`checkout_factory`. When `factory_work` is true, ask "Use the factory for this?" with Yes and No and wait for
+the answer. Use the client's question tool or ask in chat. The absence of Claude's AskUserQuestion tool does
+not mean Codex is unattended. Honor an explicit choice, including "outside the factory". For No, do the job
+directly without opening a story. For Yes, follow the manager instructions. Keep that choice for follow-ups
+and corrections. Ask again for the next new job. Skip the question for reads and assigned station work.
+
 - **The session is in a factory's checkout.** The plugin looks at the folder's `origin` when the session starts and
   asks CodeBook which of the person's factories work on that repository. When one does, the conversation's context
   carries a note that starts "CodeBook: this folder … is a checkout of …", followed by the manager's instructions as
@@ -36,8 +43,8 @@ Manage the workflow through the `codebook` connector. Delegate station work to `
   "No". **Yes**: that job is factory work and you are its manager (story, "proceed?", stations); you do not make the
   change yourself, and within that job you do not offer No again. **No**: that job works as usual, and the plugin does
   not ask before its push, pull request or merge. Either way the next new job is asked again. A question, an
-  explanation or a read is not asked, and an explicit request for the factory is a Yes without asking. With nobody to
-  ask (no AskUserQuestion tool, as in `claude -p`), every request that changes code is factory work. If the note is not
+  explanation or a read is not asked, and an explicit choice to use or skip the factory stands without asking. In
+  unattended Claude Code (`claude -p`), a coding request defaults to factory work. If the note is not
   in the context but you are about to change code in a git checkout, call `checkout_factory` once with the
   repository's host and name (`git remote get-url origin`, without any user name or token in it) and do what it answers.
 - **The person asks for the factory** ("run this in Payments", `/factory run …`), in any folder.
