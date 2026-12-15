@@ -216,6 +216,8 @@ branch as it is.
 
 ## 5. Report
 
+When the claim has reporting_version 2, include verification in complete_work for checks measured on a clean commit. Give commit_sha (the full SHA) and checks, each with type, status (passed, failed or error) and numeric metrics such as tests, passed, failed, errors or warnings. Leave out logs and unknown measurements. Check verification_queued in the reply. Do not also send the same checks directly.
+
 Call `complete_work { run, fence, outcome, summary, url?, artifacts?, commands?, model? }` once:
 - `outcome`: `pass` when the station's work is done and its checks pass; `fail` when you did the work but it does not
   meet the station's bar; `blocked` when you could not do it (say exactly what is needed). A missing account or test

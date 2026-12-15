@@ -10,6 +10,8 @@
 
 For usage, sessions or problems, look up the relevant enabled tool in the TokenFox skill (older labels say EvalBook). Check `sent_automatically` and `you_report` first. CodeBook delivers monitored station sessions, traces and test runs when sharing is enabled. Skip duplicate reports even if generic provider guidance suggests a manual submission. Never install a personal exporter for a factory connection. Missing measurements stay unknown.
 
+CodeBook also reports measured checks received at station completion and decisions from checking stations. Check the completion receipt before sending a separate report. For an explicitly requested skill comparison, use the five trial tools in the connection skill. The plugin’s `scripts/skill_trial.py` can upload a complete set of recorded pairs. A normal station session is not a comparison. Confirm the case prompts and outputs are approved for sharing.
+
 The optional pass/fail runner uses this same flow. Check the cost and authorization before starting a run. Its result alone never decides a gate.
 
 ## 8. The rest of the factory (the website's other screens)

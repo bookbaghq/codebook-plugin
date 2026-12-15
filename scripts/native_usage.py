@@ -4,7 +4,39 @@ import re
 from pathlib import Path
 
 
-def turn_usage(path, thread, turn, activity=None):
+# Report only category names, never matches or prompt text.
+PATTERNS = {
+    "aws_access_key": r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+    "github_token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b",
+    "private_key": r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+    "slack_token": r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b",
+    "stripe_live_key": r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b",
+    "api_key": r"\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}\b",
+}
+
+
+def scan_prompt(parts):
+    kinds = []
+    for part in parts:
+        if not isinstance(part, dict) or part.get("type") != "text" or not isinstance(part.get("text"), str):
+            continue
+        for name, pattern in PATTERNS.items():
+            for _ in re.finditer(pattern, part["text"]):
+                kinds.append(name)
+                if len(kinds) == 12:
+                    return kinds
+    return kinds
+
+
+def server_result(params):
+    name = params.get("name")
+    if (params.get("threadId") and params.get("status") in ("ready", "failed")
+            and isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name)):
+        return {"name": name, "success": params["status"] == "ready"}
+    return None
+
+
+def turn_usage(path, thread, turn, activity=None, reporting_v2=False):
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
               "cached_tokens": "cached_input_tokens", "total_tokens": "total_tokens"}
     reasoning = reasoning_base = None
@@ -22,6 +54,13 @@ def turn_usage(path, thread, turn, activity=None):
                         return None
                     matched = True
                 continue
+            if active and reporting_v2 and activity is not None and '"turn_context"' in prefix:
+                row = json.loads(line)
+                context = row.get("payload") or {}
+                if (row.get("type") == "turn_context" and context.get("turn_id") == turn
+                        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}", context.get("model") or "")):
+                    activity["model"] = context["model"]
+                    continue
             if not matched or '"event_msg"' not in prefix or not any(
                     tag in prefix for tag in ('"token_count"', '"task_started"', '"task_complete"', '"turn_aborted"')):
                 continue
@@ -75,14 +114,25 @@ def completion_fence(turn, run):
     return None
 
 
-def station_activity(turn):
+def station_activity(turn, reporting_v2=False):
     """Allowlist observed tool counts. Never persist call arguments, text, paths or results."""
     tools, servers, skills = {}, {}, {}
+    scans, refusals, observed = [], 0, False
     kinds = {"commandExecution": "shell", "fileChange": "file_change", "webSearch": "web_search",
              "collabAgentToolCall": "subagent", "imageView": "image_view"}
     for item in turn.get("items") or []:
         kind = item.get("type")
         name = kinds.get(kind)
+        if reporting_v2 and kind == "agentMessage":
+            moderation = item.get("moderation") or {}
+            if isinstance(moderation, dict) and type(moderation.get("moderated")) is bool:
+                observed = True
+                if (moderation.get("display") or {}).get("mode") == "block":
+                    refusals += 1
+        if reporting_v2 and kind == "userMessage" and len(scans) < 64:
+            parts = item.get("content") or []
+            if any(isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str) for p in parts):
+                scans.append(scan_prompt(parts))
         if kind == "userMessage":
             for part in item.get("content") or []:
                 if not isinstance(part, dict) or part.get("type") != "skill":
@@ -114,6 +164,10 @@ def station_activity(turn):
     result = {"agent": "codex", "turns": 1, "tools": list(tools.values()),
               "skills": [{"name": k, "uses": n} for k, n in skills.items()],
               "mcp_servers": [{"name": k, "calls": n} for k, n in servers.items()]}
+    if scans:
+        result["prompt_scans"] = scans
+    if observed:
+        result["model_refusals"] = min(refusals, 64)
     # A terminal provider error is one observed failure. Do not guess the number of internal retries.
     error = turn.get("error") or {}
     info = error.get("codexErrorInfo") if isinstance(error, dict) else None

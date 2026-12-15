@@ -31,6 +31,26 @@ Counters vary by client. The session report excludes prompt text, commands, tool
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
 or a full approval history. Unmeasured costs stay unknown.
 
+On claims with `reporting_version: 2`, the plugin scans monitored prompts locally and sends only the
+matched secret categories, including an empty set for a clean scan. It reports explicit model blocks and
+Codex MCP startup results where the host exposes them. Tool failures alone never imply either.
+Send `verification` on `complete_work` for checks run against a known commit. Include the full
+`commit_sha` and `checks` with a check type, status and numeric metrics. Check `verification_queued`
+before reporting separately. CodeBook also reports checking stations’ decisions when sharing is on.
+
+### Upload a recorded skill comparison
+
+With the Codex manager signed in and the TokenFox connection enabled, run
+`python3 scripts/skill_trial.py --factory FACTORY_PUBLIC_ID --connection NUMERIC_ID comparison.json`
+from the plugin directory. Use this only for a comparison authorized for upload. Unlike session counters,
+this file contains the case prompts and recorded outputs that TokenFox needs to score. Exclude sensitive data.
+
+The JSON file has two fields. Put the `start_skill_trial` arguments, including a stable `id`, in `trial`.
+Put one `submit_skill_trial_output` argument object per case, arm and zero-based repeat in `observations`,
+omitting `trial_id`. Use fresh session IDs for every run. See `test/test_skill_trial.py` for a fixture.
+The script validates the pairs, checks the enabled tools and verifies completeness before sealing.
+Reuse the unchanged file to resume or retrieve the result. A state of `scoring` means the result is pending.
+
 ## Install
 
 From a shell with Claude Code installed, add Bookbag’s public marketplace and install the plugin for your user profile:

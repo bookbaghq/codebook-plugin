@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.45.0 (2026-12-15)
+
+- Forward observed station security signals and the Codex model under the monitored claim. Report measured checks at completion and support paired skill trial uploads.
+
 ## 0.44.1 (2026-12-15)
 
 - Check repository rules and approved connection skills before planning and publication. Respond to changed rules during active work and route missing story ratings through CodeBook.

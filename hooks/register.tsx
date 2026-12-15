@@ -579,7 +579,7 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     try {
       const result = yield* next(e)
-      try { noteRequest(await loopKey($, e.agentId), result.usage, e.turnId) } catch { /* optional meter */ }
+      try { noteRequest(await loopKey($, e.agentId), result.usage, e.turnId, (result as { stopReason?: string }).stopReason) } catch { /* optional meter */ }
       return result
     } catch (error) {
       try { noteRequestError(await loopKey($, e.agentId)) } catch { /* preserve the request failure */ }
@@ -647,8 +647,8 @@ export const register: Register = on => {
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
       try {
-        const reply = data as { agent_monitoring?: boolean; lease?: { fence?: number } }
-        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply.agent_monitoring === true, expiresOf(data.lease))
+        const reply = data as { reporting_version?: number; agent_monitoring?: boolean; lease?: { fence?: number } }
+        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply.agent_monitoring === true, expiresOf(data.lease), reply.reporting_version === 2)
       } catch { /* the claim stands */ }
       const rules = rulesOf((data as { rules?: unknown }).rules)
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
@@ -760,7 +760,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (e.command) return next(e)
     if (!e.isMeta && (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge')) {
-      try { notePrompt(await loopKey($)) } catch { /* optional meter */ }
+      try { notePrompt(await loopKey($), (e as { text?: unknown }).text) } catch { /* optional meter */ }
     }
     let note: string | null = null
     try { note = await promptNote($, 2000) } catch { note = null }
