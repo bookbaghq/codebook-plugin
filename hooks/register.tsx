@@ -15,7 +15,7 @@ import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, live
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
-import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
+import { QUESTION, adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
 import { asRunner, briefNote, checkoutLines, claimNote, hearFolder, knownCheckouts, startNote, sweepComputer, workNote } from './local'
 import { COMPUTER_USAGE, FOLDER_USAGE, FOLDERS_USAGE, computerCommand, folderCommand, foldersText } from './your-computer'
@@ -687,13 +687,10 @@ export const register: Register = on => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError) return ran
-    // A build folder answered in the same dialog (local.ts) is saved first, so the factory note below already has it.
-    let folder: string | null = null
-    try { folder = await hearFolder($, e, ran.result) } catch { folder = null }
-    let note: string | null = null
-    try { note = await hearAnswer($, e, ran.result) } catch { note = null }
-    const added = [folder, note].filter((one): one is string => one !== null)
-    return added.length === 0 ? ran : { ...ran, context: [...(ran.context ?? []), ...added] }
+    // Never act on a folder bundled with the routing question, even by an older client.
+    const routing = e.questions.some(q => q.question === QUESTION)
+    const note = routing ? await hearAnswer($, e, ran.result).catch(() => null) : await hearFolder($, e, ran.result).catch(() => null)
+    return note === null ? ran : { ...ran, context: [...(ran.context ?? []), note] }
   }).catch(($, e, next) => next(e))
 
   // The repository guard (G5 decision 6), per run (P2): a run's lease is the agent loop's that claimed it. That loop

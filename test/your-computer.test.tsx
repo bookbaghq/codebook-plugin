@@ -107,10 +107,15 @@ function world(on: On, start: Partial<World> = {}, initial: Record<string, unkno
 
 const blockOf = async ($: Engine) => (await $.prompt.context({ blocks: [] })).blocks.find((b: { name: string }) => b.name === 'codebookFactory')?.text ?? null
 const contextOf = (ran: unknown): string => ((ran as { context?: readonly string[] }).context ?? []).join('\n')
-const askBoth = async ($: Engine, w: World, factory: string, folder: string) => {
-  w.said = { [QUESTION]: factory, [FOLDER_Q]: folder }
-  return $.tool.call({ tool: 'AskUserQuestion', questions: [
+const chooseFactory = async ($: Engine, w: World) => {
+  w.said = { [QUESTION]: 'Yes' }
+  return contextOf(await $.tool.call({ tool: 'AskUserQuestion', questions: [
     { question: QUESTION, header: 'Factory', options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }], multiSelect: false },
+  ] } as never))
+}
+const chooseFolder = async ($: Engine, w: World, folder: string) => {
+  w.said = { [FOLDER_Q]: folder }
+  return $.tool.call({ tool: 'AskUserQuestion', questions: [
     { question: FOLDER_Q, header: 'Build folder', options: [{ label: '/work/shop', description: '' }, { label: 'Not now', description: '' }], multiSelect: false },
   ] } as never)
 }
@@ -149,22 +154,22 @@ test('two sessions writing at once both keep their change: a write lands only on
 
 // ── the question at the first start, and its answer ─────────────────────────
 
-test('first factory turn in a checkout with no saved folder: the build folder is asked beside "Use the factory for this?", saved here, and confirmed in one line', async ($, on) => {
+test('first factory turn in a checkout with no saved folder: the build folder is asked only after Yes, saved here, and confirmed in one line', async ($, on) => {
   const w = world(on)
   await $.session.start({ cwd: '/work/shop' } as never)
-  const block = String(await blockOf($))
-  expect(block).toContain(`question "${QUESTION}"`)
+  const initial = String(await blockOf($))
+  expect(initial).toContain(QUESTION)
+  expect(initial).not.toContain(FOLDER_Q)
+  const block = await chooseFactory($, w)
   expect(block).toContain('No build folder is saved on this computer for acme/shop.')
   expect(block).toContain(`question "${FOLDER_Q}", header "Build folder"`)
   // This folder is offered, because its origin is the repository.
   expect(block).toContain('"/work/shop" (This folder: its origin is acme/shop, the code is here)')
-  expect(block).toContain('ask this as a second question in the same AskUserQuestion call')
+  expect(block).toContain('The person said Yes')
 
-  const answered = contextOf(await askBoth($, w, 'Yes', '/work/shop'))
+  const answered = contextOf(await chooseFolder($, w, '/work/shop'))
   expect(answered).toContain('Confirm it to the person in one line, exactly: "Thanks — the build folder for acme/shop is now /work/shop."')
   expect(repoEntry(w)).toEqual({ path: '/work/shop', mode: 'existing', factory: 'f1', at: 1_000_000 })
-  // The factory note that rides with the answer no longer asks for the folder.
-  expect(answered).toContain('The person said Yes')
   expect(answered).not.toContain('No build folder is saved')
   // Never sent to CodeBook: no call carried the folder.
   expect(JSON.stringify(w.asked)).not.toContain('/work/shop')
@@ -174,7 +179,8 @@ test('"Not now" saves nothing and is not asked again in this session; a typed fo
   const w = world(on)
   await $.session.start({ cwd: '/work/shop' } as never)
   await blockOf($)
-  const later = contextOf(await askBoth($, w, 'Yes', 'Not now'))
+  await chooseFactory($, w)
+  const later = contextOf(await chooseFolder($, w, 'Not now'))
   expect(later).toContain('no build folder for acme/shop for now')
   expect(w.disk.read()).toBeNull()
   await w.clock.advance(6000)
@@ -183,19 +189,20 @@ test('"Not now" saves nothing and is not asked again in this session; a typed fo
   expect(again).not.toContain(FOLDER_Q)
   // Typed under Other: a folder with no checkout is where the repository is cloned.
   w.disk.dirs.add('/Users/me/src')
-  const typed = contextOf(await askBoth($, w, 'Yes', '~/src'))
+  const typed = contextOf(await chooseFolder($, w, '~/src'))
   expect(typed).toContain('"Thanks — the build folder for acme/shop is now ~/src/shop."')
   expect(typed).toContain('It is not cloned yet: ask the person before cloning it there')
   expect(repoEntry(w)).toMatchObject({ path: '~/src', mode: 'clone_into' })
   // Something that is no folder is refused and asked again.
-  expect(contextOf(await askBoth($, w, 'Yes', 'somewhere'))).toContain('"somewhere" is not a folder')
+  expect(contextOf(await chooseFolder($, w, 'somewhere'))).toContain('"somewhere" is not a folder')
 })
 
 test('an answer of No to the factory question does not ask for the folder', async ($, on) => {
   const w = world(on)
   await blockOf($)
-  w.said = { [QUESTION]: 'No' }
-  const no = contextOf(await $.tool.call({ tool: 'AskUserQuestion', questions: [{ question: QUESTION, header: 'Factory', options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }], multiSelect: false }] } as never))
+  w.said = { [QUESTION]: 'No', [FOLDER_Q]: '/work/shop' }
+  const no = contextOf(await $.tool.call({ tool: 'AskUserQuestion', questions: [{ question: QUESTION, header: 'Factory', options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }], multiSelect: false }, { question: FOLDER_Q, header: 'Build folder' }] } as never))
+  expect(w.disk.read()).toBeNull()
   expect(no).toContain('the person said No')
   expect(no).not.toContain(FOLDER_Q)
 })
@@ -203,22 +210,22 @@ test('an answer of No to the factory question does not ask for the folder', asyn
 // ── a location that changed ─────────────────────────────────────────────────
 
 test('a saved folder that is gone, or that is now another repository, is asked for again', async ($, on) => {
-  world(on, {}, { version: 1, repositories: { 'acme/shop': { path: '/old/shop', mode: 'existing', factory: 'f1' } }, factories: {} })
-  expect(String(await blockOf($))).toContain('The build folder saved for acme/shop, /old/shop, is not there any more')
+  const w = world(on, {}, { version: 1, repositories: { 'acme/shop': { path: '/old/shop', mode: 'existing', factory: 'f1' } }, factories: {} })
+  expect(await chooseFactory($, w)).toContain('The build folder saved for acme/shop, /old/shop, is not there any more')
 })
 
 test('another repository in the saved folder is a change too', async ($, on) => {
-  world(on, {}, { version: 1, repositories: { 'acme/shop': { path: '/Users/me/code/api', mode: 'existing', factory: 'f1' } }, factories: {} })
-  expect(String(await blockOf($))).toContain('/Users/me/code/api, is now a checkout of another repository')
+  const w = world(on, {}, { version: 1, repositories: { 'acme/shop': { path: '/Users/me/code/api', mode: 'existing', factory: 'f1' } }, factories: {} })
+  expect(await chooseFactory($, w)).toContain('/Users/me/code/api, is now a checkout of another repository')
 })
 
 test('Claude Code running in another checkout of the same repository asks which one; keeping the saved one is remembered', async ($, on) => {
   const w = world(on, { cwd: '/work/shop-copy' }, { version: 1, repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing', factory: 'f1' } }, factories: {} })
-  const block = String(await blockOf($))
+  const block = await chooseFactory($, w)
   expect(block).toContain('Claude Code now runs in another checkout of acme/shop than the saved build folder, /work/shop.')
   expect(block).toContain('"/work/shop-copy" (This folder')
   expect(block).toContain('"/work/shop" (Keep the saved build folder)')
-  const kept = contextOf(await askBoth($, w, 'Yes', '/work/shop'))
+  const kept = contextOf(await chooseFolder($, w, '/work/shop'))
   expect(kept).toContain('the build folder for acme/shop stays /work/shop')
   expect(repoEntry(w)).toMatchObject({ path: '/work/shop', other_checkouts: ['/work/shop-copy'] })
   await w.clock.advance(6000)
@@ -228,9 +235,11 @@ test('Claude Code running in another checkout of the same repository asks which 
 })
 
 test('the saved folder is the one Claude Code runs in: nothing is asked', async ($, on) => {
-  world(on, {}, { version: 1, repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing', factory: 'f1' } }, factories: {} })
-  const block = String(await blockOf($))
-  expect(block).toContain(`question "${QUESTION}"`)
+  const w = world(on, {}, { version: 1, repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing', factory: 'f1' } }, factories: {} })
+  const initial = String(await blockOf($))
+  expect(initial).toContain(QUESTION)
+  expect(initial).not.toContain(FOLDER_Q)
+  const block = await chooseFactory($, w)
   expect(block).not.toContain(FOLDER_Q)
 })
 
