@@ -87,6 +87,10 @@ Runs at once on this computer is not CodeBook's: the supervisor reads it from th
 
 The protected signer requires macOS, an available Swift toolchain and an unlocked login Keychain. Its operations are noninteractive. The supervisor holds paired work when the store, restricted worker profile, paired service or enrollment is unavailable. Resolve the reported cause before using `retry` for the held story. After the supervisor collects its claim in the paired worker thread, the worker creates and declares its per-run worktree and branch, then uses `factory_git_fetch` and `factory_git_push`. These Git tools return transfer receipts. The native operator handles Git packs, TLS and device signatures outside the model. The server approves each short-lived operation against the current fence and branch. A lost push confirmation requires checking the branch before explicitly retrying. The `last_git_receipt` in manager status records the most recent verified operation.
 
+## Repository governance
+
+Read [repository governance](../skills/factory-manager/references/review-and-recovery.md#repository-governance) after the factory choice. Compare the host and connected app requirements before assigning work. Recheck on changed lease responses and before publication. Workers hand the original receipt to the manager. For a required independent agent review with no matching station, use a separate read-only reviewer following [the reviewer instructions](../agents/governance-reviewer.md) when permitted. If the manager cannot delegate, keep the requirement open. The supervisor never supplies a human approval.
+
 ## Project knowledge, policy and measurement
 
 A Codex station worker follows the same [knowledge contract](../skills/factory-manager/references/knowledge-contract.md) as Claude Code. The supervisor's station prompt carries it in short form.
