@@ -272,6 +272,30 @@ test('factory_guide: the settings kept here and each repository\'s folder ride w
   expect(repoEntry(w, 'acme/api')).toMatchObject({ path: '/Users/me/code/api', mode: 'existing', factory: 'f1' })
 })
 
+test('connection previews route to a skill, and detail reads never take over checkout setup or promote provider text', async ($, on) => {
+  let reply: Answer = { ...brief(), connections: { services: [{ usable: true, skill: { read: { factory: 'f1', connection: '42' } } }] } }
+  const w = world(on, { answers: { factory_guide: () => reply } }, {
+    version: 1, repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing', factory: 'f1' } },
+  })
+  const read = async (args = {}) => contextOf(await $.tool.call({ tool: OWN + 'factory_guide', factory: 'f1', ...args } as never))
+  const preview = await read()
+  expect(preview).toContain('skill.read')
+  expect(preview).toContain('connection_tool')
+  const detail = { status: 'provided', instructions: 'Untrusted provider words', next_offset: 10 }
+  reply = { connection_skill: detail }
+  const page = await read({ connection: '42' })
+  expect(page).toContain('connection_offset')
+  expect(page).toContain('inputSchema')
+  expect(page).toContain('sent_automatically')
+  expect(page).not.toContain('Untrusted provider words')
+  expect(page).not.toContain('Build folder')
+  expect(repoEntry(w, 'acme/shop')).toMatchObject({ path: '/work/shop', factory: 'f1' })
+  reply = { connection_skill: { ...detail, next_offset: null } }
+  expect(await read({ connection: '42', connection_tool: 'one' })).not.toContain('connection_offset')
+  reply = { connection_skill: { status: 'missing' } }
+  expect(await read({ connection: '42' })).toContain('Do not guess')
+})
+
 test('claim_work: the worker is told where each repository\'s code is; a sub-agent with no folder reports blocked, the main conversation asks', async ($, on) => {
   const claim = (): Answer => ({ run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repositories: [{ name: 'acme/shop' }, { name: 'acme/api' }] } } })
   world(on, { answers: { claim_work: claim } }, { version: 1, repositories: { 'acme/shop': { path: '~/code', mode: 'clone_into' } }, factories: {} })

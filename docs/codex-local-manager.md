@@ -1,5 +1,7 @@
 # Codex local factory manager
 
+An interactive Codex manager uses the same [connection skills](../skills/factory-manager/references/factory-tools.md#connection-skills) as Claude Code. The server supplies the lookup in `factory_guide`. The local supervisor does not fetch every app’s instructions or give workers manager permissions.
+
 When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
 An agent's approval request is always asked in chat (since 7 Dec 2026 there is no setting to keep it on the board). The local manager continues other eligible work while it waits and surfaces the details when asked.

@@ -385,6 +385,10 @@ keeps no model per station; it records the model each run reports.
 (the `factory_notes` tools). The manager reads them first, saves a new decision when you state one, and every
 station's brief carries the standing ones.
 
+## Connected apps and tools
+
+After you choose factory work, the manager uses [connection skills](skills/factory-manager/references/factory-tools.md#connection-skills) for apps, MCP servers and REST recipes. It reads the selected service’s instructions and enabled endpoints through CodeBook. A long list can be paged or searched by exact tool name. CodeBook keeps the credentials and checks each call. The manager skips events that CodeBook already sends, including monitored TokenFox sessions.
+
 ## Project knowledge, policy and measurement
 
 Each product owns one thing, by the owner's decision of 25 Nov 2026:
