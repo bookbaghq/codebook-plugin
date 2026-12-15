@@ -107,6 +107,7 @@ five notes per run, never a stream.
    Declare again if the list changes much. Its `overlaps` names other cards touching those files: nothing stops, so carry
    on, and name them in your summary. The manager decides whether one waits. (If an older CodeBook has no
    `declare_work`, go on without it.)
+   Inspect governance on claims, declarations and heartbeats. Report a changed revision to the manager and recheck actual paths before publication. Stop a blocked publication. Do not approve your own work or supply a rating.
    Then write your plan as tasks on the story, before you change any code: `run_tasks { run, fence, plan: [...] }`
    with three to eight short steps in the order you will do them (for example: read the touch points; change the
    export; add its test; run the focused checks; commit and open the draft PR). Tick steps as they finish with

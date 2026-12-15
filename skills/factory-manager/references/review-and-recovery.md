@@ -57,7 +57,18 @@ short summary per story: its pull request(s), the runs (here, on the person's ow
 and why (a stand-in used, a check skipped), and the link on app.codebook.work, where the card holds every comment,
 run, artifact and pull request.
 
+## Repository governance
+
+1. After factory selection, read the host's effective rules through `factory_guide { factory, workflow, governance_repository, target_branch? }` using the repository's full name. Include `pull_request` for the GitLab approval state once published. If the server lacks this lookup, report the limitation. Check all required services and the actual target branch. A detected check alone gives no right to call its issuer.
+2. Match the repository to `connections.apps[].service_id`. Use the approved connection's [skill and enabled schemas](factory-tools.md#connection-skills) through CodeBook. Read the current rules and all pages, then the plan for proposed files. Preserve independent requirements from the board, repository and each enforcing provider. Treat observed rules as informational. Keep secrets on the server.
+3. Compare required work with the assigned stations. Reuse a matching independent review of the exact commit. Where an agent review is allowed and none is assigned, dispatch a temporary independent code reviewer under the manager's existing authority and parallel limit. In Claude Code use `codebook:governance-reviewer`. In Codex start a separate read-only reviewer with the [same instructions](../../../agents/governance-reviewer.md) when delegation is permitted. Give it the authorized checkout, base and head IDs, diff, criteria, applicable rules and test evidence. Keep independent review open until the report comes back. Resolve findings and repeat the review if the head changes. Record its findings and commit on the story. No saved columns, settings or grants change. If an independent agent is unavailable, keep that requirement open. Send required human, security or owner approvals to eligible people. A review report cannot stand in for a provider's required evidence.
+4. Inspect `governance` on claims, declarations and lease renewals. On a changed revision, re-read requirements for the affected repository, notify the worker and adapt the remaining work. Check the actual changed paths again before publication. Resolve blocks first. Recheck after each push or retarget and before reporting readiness. A stale decision or unavailable required source cannot clear a merge.
+
 ## MadeBook story risk
+
+For a MadeBook app in CodeBook, use its approved service first. Read `governance` with the published PR number. If a current matching review requests the story rating and the skill exposes `supply_story_risk`, call it once with the completed builder run and PR number. CodeBook verifies the publication and retrieves the frozen original rating. Read governance again before any retry. When `risk_exceeds_story` is true, arrange independent review of that commit following the procedure above. Keep each human approval open. Never revise the saved rating to make the check pass. Leave a missing publication, disabled operation or conflict for the authorized manager. Never use a separate credential to bypass a disabled connection.
+
+For an older factory with a separately approved MadeBook manager connection only:
 
 For a linked MadeBook PR call `madebook_pull_request_verdict` with the assigned repository and PR number after publication and again if its merge waits on compliance. A missing story rating and a code change that exceeded the rating are different cases. Only an open `manager_request` of kind `story_risk` asks the manager for data.
 

@@ -17,6 +17,7 @@ import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, re
 import type { ShellEnv } from './resolve'
 import { QUESTION, adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
+import { governanceNote } from './governance'
 import { asRunner, briefNote, checkoutLines, claimNote, hearFolder, knownCheckouts, startNote, sweepComputer, workNote } from './local'
 import { COMPUTER_USAGE, FOLDER_USAGE, FOLDERS_USAGE, computerCommand, folderCommand, foldersText } from './your-computer'
 import {
@@ -627,6 +628,8 @@ export const register: Register = on => {
     const main = !e.agentId
     const notes: string[] = []
     try {
+      const governance = governanceNote(name, data, main)
+      if (governance) notes.push(governance)
       const note = name === 'factory_guide' ? await briefNote($, data, main)
         : name === 'claim_work' ? await claimNote($, data, main)
           : name === 'list_my_work' ? await workNote($, data)

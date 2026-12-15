@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.44.1 (2026-12-15)
+
+- Check repository rules and approved connection skills before planning and publication. Respond to changed rules during active work and route missing story ratings through CodeBook.
+
 ## 0.44.0 (2026-12-15)
 
 - Read each approved connection’s skill and enabled endpoint schemas through `factory_guide`. The manager can find tools beyond the preview and checks which events CodeBook already sends before reporting.
