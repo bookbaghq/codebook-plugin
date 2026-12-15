@@ -216,7 +216,7 @@ class Host:
                 data = None
         if result.get("isError"):
             error = data.get("error") if isinstance(data, dict) else None
-            if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS"):
+            if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS", 429):
                 return {"ok": False, "error": {"code": error["code"]}}
             if name == "confirm_stories" and isinstance(error, dict) and error.get("code") == "CONFLICT":
                 route = error.get("goes_alone")
