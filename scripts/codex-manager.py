@@ -577,6 +577,8 @@ def prompt(scope, item):
             routing + "This worker already holds the station lease. Use the attached CodeBook claim receipt, frozen brief "
             "and exact fence, heartbeating during work. Start with the server PR records and investigate only actual gaps, "
             "and finish using complete_work with your valid fence. Follow brief.factory_decisions and the live server response. "
+            'Only if the receipt says agent_monitoring is true, include activity {"agent":"codex"} on complete_work '
+            "and the model ID if known. Your supervisor supplies the measured counters separately. "
             'When decided_by: "manager", follow the manager route and continue within your fence. '
             'Use the true reserved reason (e.g. spending). '
             'An asked: false can be a duplicate. For an ambiguous or lost result read story_status for this story '
@@ -898,6 +900,9 @@ class Manager:
             "fence": worker.get("native_fence") or (worker.get("git") or {}).get("fence") or native_usage.completion_fence(turn, target["run"]),
         }
 
+        if worker.get("agent_monitoring"):
+            pending[key]["activity"] = native_usage.station_activity(turn)
+
     def deliver_usage(self, entry):
         # Separate read-only observer transport. Slow disk, OAuth or network cannot hold a station.
         host = None
@@ -912,10 +917,11 @@ class Manager:
             if not entry.get("usage"):
                 info = host.call("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
                 if info.get("id") == thread and not info.get("forkedFromId") and info.get("path"):
-                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"])
+                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], entry.get("activity"))
             if not entry.get("fence") or entry.get("usage") is None:
                 raise Hold("Final native usage or claim receipt unavailable.")
-            result = host.tool("report_native_usage", run=entry["run"], fence=entry["fence"], usage=entry["usage"])
+            extra = {"activity": entry["activity"]} if entry.get("activity") else {}
+            result = host.tool("report_native_usage", run=entry["run"], fence=entry["fence"], usage=entry["usage"], **extra)
             if result.get("recorded") is not True or result.get("run") != entry["run"]:
                 raise Hold("Native usage delivery is awaiting a receipt.")
             entry["delivered"] = True
@@ -961,7 +967,10 @@ class Manager:
     def observe_workers(self):
         for key, worker in list(self.state["workers"].items()):
             try:
-                page = self.host_for(worker.get("route")).call("thread/turns/list", {"threadId": worker["thread"], "limit": 1})
+                query = {"threadId": worker["thread"], "limit": 1}
+                if worker.get("agent_monitoring"):
+                    query["itemsView"] = "full"
+                page = self.host_for(worker.get("route")).call("thread/turns/list", query)
             except Refused:
                 continue
             except (OSError, Hold):
@@ -1012,7 +1021,8 @@ class Manager:
                         and type(lease.get("fence")) is int and lease["fence"] > 0 and lease.get("expired") is False
                         and lease["fence"] == active.get("native_fence", lease["fence"])):
                     self.state["workers"][active["key"]] = {"thread": thread, "turn": turn["id"], "run": target["run"],
-                            "story": target["story"], "route": target.get("route"), "git": active.get("git", {}), "native_fence": active.get("native_fence")}
+                            "story": target["story"], "route": target.get("route"), "git": active.get("git", {}), "native_fence": active.get("native_fence"),
+                            "agent_monitoring": active.get("agent_monitoring", False)}
                     self.state["notices"][active["key"]]["done"] = True
                     self.state.pop("active")
                     self.last_scan = 0
@@ -1211,6 +1221,7 @@ class Manager:
             fence = (receipt.get("lease") or {}).get("fence")
             verify(receipt.get("run") == run and receipt.get("where") == "here" and type(fence) is int and fence > 0,
                    "CodeBook did not confirm the assigned local claim.")
+            worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
             worker["native_fence"] = fence
             self.record("Recorded this native thread's station claim.")
             return receipt
@@ -1235,6 +1246,7 @@ class Manager:
             verify(receipt.get("run") == run and receipt.get("story") == story and receipt.get("where") == "here"
                    and type(fence) is int and fence > 0 and (receipt.get("brief") or {}).get("station") == "Development",
                    "CodeBook did not return this station worker's exact claim receipt.")
+            worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
             journal.update(claim="held", fence=fence)
             self.record("Recorded the paired worker's station fence.")
             return receipt
@@ -1397,7 +1409,8 @@ class Manager:
                     reason = "No confirmed claim for " + item["key"] + ". Skipped model startup."
                     self.record(reason)
                     continue
-                active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting")
+                active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting",
+                              agent_monitoring=receipt.get("agent_monitoring") is True)
                 if (item.get("route") or {}).get("git_pairing"):
                     active["git"] = {"claim": "held", "fence": active["native_fence"]}
                 self.record("Submitting a model turn for the confirmed station lease.")

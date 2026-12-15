@@ -1,0 +1,74 @@
+import type { EngineInterface } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+import { completionMeter, endMeter, loopKey, notePrompt, noteRequest, noteRequestError, renewMeter, noteTool, startMeter } from '../hooks/monitoring'
+
+test('only a monitored claim receives its own usage, with no session-wide totals or raw content', async () => {
+  const $ = { session: { id: async () => 'unit' } } as unknown as EngineInterface
+  await startMeter($, undefined, 8, 2, false)
+  expect(await completionMeter($, undefined, 8, 2)).toBe(null)
+  await startMeter($, undefined, 8, 2, true)
+  const key = await loopKey($)
+  noteRequest(key, { model: 'test-model', input_tokens: 4, output_tokens: 2, cache_read_input_tokens: 6, cache_creation_input_tokens: 1 }, 'turn')
+  notePrompt(key)
+  noteTool(key, 'Skill', false, false, 'review')
+  noteTool(key, 'mcp__codebook__run_note', false, false)
+  noteTool(key, 'Bash', true, false)
+  noteTool(key, 'Bash', false, true)
+  noteTool(key, 'not a tool name', true, false)
+  noteTool(await loopKey($, 'different'), 'Read', false, false)
+  expect(await completionMeter($, undefined, 8, 1)).toBe(null)
+  expect(await completionMeter($, undefined, 9, 2)).toBe(null)
+  expect(await completionMeter($, undefined, 8, 2)).toEqual({
+    model: 'test-model',
+    activity: {
+      agent: 'claude_code', turns: 1, prompts: 1, skills: [{ name: 'review', uses: 1 }], tokens: { input: 4, output: 2, cache_read: 6, cache_write: 1 },
+      requests: { count: 1 }, tools: [
+        { name: 'Skill', calls: 1, failures: 0, denied: 0 },
+        { name: 'mcp__codebook__run_note', calls: 1, failures: 0, denied: 0 },
+        { name: 'Bash', calls: 2, failures: 1, denied: 1 },
+      ], mcp_servers: [{ name: 'codebook', calls: 1 }],
+    },
+  })
+  endMeter(key, 8)
+  expect(await completionMeter($, undefined, 8, 2)).toBe(null)
+})
+
+test('the hook adds tool measurements only to the monitored claim and stops at completion', async ($, on) => {
+  const own = 'mcp__plugin_codebook_codebook__'
+  mock.store(on)
+  mock.clock(on, { now: 1760000000000 })
+  on('session.id', () => ({ value: 'tools' }))
+  const completions: unknown[] = []
+  on('tool.call', (_, e) => {
+    const tool = String(e.tool)
+    if (tool === own + 'complete_work') completions.push((e as unknown as { activity?: unknown }).activity)
+    const data = tool === own + 'claim_work'
+      ? { run: 12, where: 'here', lease: { fence: 2 }, agent_monitoring: true, brief: {} }
+      : { run: 12, recorded: true }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  await $.tool.call({ tool: own + 'claim_work', run: 12 } as never)
+  await $.tool.call({ tool: 'Read', file_path: 'private' } as never)
+  const complete = () => $.tool.call({ tool: own + 'complete_work', run: 12, fence: 2 } as never)
+  await complete()
+  await complete()
+  expect(completions).toEqual([{ agent: 'claude_code', tools: [{ name: 'Read', calls: 1, failures: 0, denied: 0 }], mcp_servers: [] }, undefined])
+})
+
+test('subagent dollars and request errors stay within the renewed lease', async () => {
+  let time = 10
+  let usd = 2
+  const engine = { session: { id: async () => 'lease' }, clock: { now: async () => time },
+    agent: { list: async () => [{ id: 'child', cost: { usd } }] } } as unknown as EngineInterface
+  await startMeter(engine, 'child', 8, 2, true, 15)
+  const key = await loopKey(engine, 'child')
+  noteRequestError(key)
+  renewMeter(key, 8, 22)
+  time = 18
+  usd = 2.5
+  const billed = await completionMeter(engine, 'child', 8, 2)
+  expect(billed?.activity.cost_usd).toBe(0.5)
+  expect(billed?.activity.requests).toEqual({ count: 1, errors: 1 })
+  time = 22
+  expect(await completionMeter(engine, 'child', 8, 2)).toBe(null)
+})

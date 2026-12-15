@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from native_usage import completion_fence, turn_usage
+from native_usage import completion_fence, turn_usage, station_activity
 
 
 class NativeUsage(unittest.TestCase):
@@ -27,6 +27,35 @@ class NativeUsage(unittest.TestCase):
                 manager.report_usage()
             self.assertEqual(manager.state["local_tokens_used"], 30)
             self.assertEqual(pending, {})
+
+    def test_only_monitored_claims_report_allowlisted_activity(self):
+        manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
+        turn = {"id": "private-turn", "items": [
+            {"type": "userMessage", "content": [{"type": "text", "text": "private"},
+                                                {"type": "skill", "name": "review", "path": "private"}]},
+            {"type": "commandExecution", "exitCode": 1, "command": "private"},
+            {"type": "commandExecution", "status": "declined"},
+            {"type": "mcpToolCall", "server": "codebook", "tool": "run_note", "arguments": {"note": "private"},
+             "result": {"isError": True, "content": "private"}},
+            {"type": "mcpToolCall", "server": "private url", "tool": "bad"}]}
+        failure = station_activity({"error": {"codexErrorInfo": {"responseStreamDisconnected": {}}, "message": "private"}})
+        self.assertEqual(failure["requests"], {"count": 1, "errors": 1})
+        self.assertNotIn("private", json.dumps(failure))
+        self.assertNotIn("requests", station_activity({"error": {"codexErrorInfo": "sandboxError"}}))
+        activity = station_activity(turn)
+        self.assertNotIn("private", json.dumps(activity))
+        self.assertEqual(activity["tools"], [{"name": "shell", "calls": 2, "failures": 1, "denied": 1},
+                                            {"name": "mcp__codebook__run_note", "calls": 1, "failures": 1, "denied": 0}])
+        self.assertEqual(activity["skills"], [{"name": "review", "uses": 1}])
+        self.assertEqual(activity["mcp_servers"], [{"name": "codebook", "calls": 1}])
+        with tempfile.TemporaryDirectory() as directory:
+            manager = manager_type(Path(directory), {}, None)
+            worker = {"thread": "shared", "run": 41, "native_fence": 1}
+            manager.queue_usage(worker, turn)
+            manager.queue_usage({**worker, "run": 42, "agent_monitoring": True}, {**turn, "id": "second"})
+            pending = manager.state["usage_pending"]
+            self.assertNotIn("activity", pending["shared:private-turn"])
+            self.assertEqual(pending["shared:second"]["activity"], activity)
 
     def test_upgrade_preserves_receipts_fences_and_uncertain_operations(self):
         manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
@@ -86,15 +115,17 @@ class NativeUsage(unittest.TestCase):
 
         def meter(n):
             return event("token_count", info={"total_token_usage": {
-                "input_tokens": n * 10, "cached_input_tokens": n * 8, "output_tokens": n, "total_tokens": n * 11}})
+                "input_tokens": n * 10, "reasoning_output_tokens": n - 1, "cached_input_tokens": n * 8, "output_tokens": n, "total_tokens": n * 11}})
         rows = [{"type": "session_meta", "payload": {"id": "own"}}, meter(3),
                 event("task_started", turn_id="station"), meter(5), meter(5), meter(9),
                 event("task_complete", turn_id="station"), meter(10)]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "rollout.jsonl"
             path.write_text("".join(json.dumps(row) + "\n" for row in rows))
-            self.assertEqual(turn_usage(path, "own", "station"), {
+            activity = {}
+            self.assertEqual(turn_usage(path, "own", "station", activity), {
                 "input_tokens": 60, "output_tokens": 6, "cached_tokens": 48, "total_tokens": 66})
+            self.assertEqual(activity, {"requests": {"count": 2}, "tokens": {"reasoning": 6}})
             self.assertIsNone(turn_usage(path, "other", "station"))
             self.assertIsNone(turn_usage(path, "own", "missing"))
             unmetered = [rows[0], event("task_started", turn_id="previous"), event("task_complete", turn_id="previous"), *rows[2:]]

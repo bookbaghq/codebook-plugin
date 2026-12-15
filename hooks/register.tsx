@@ -39,6 +39,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
+import { loopKey, startMeter, renewMeter, notePrompt, noteRequest, noteRequestError, noteTool, completionMeter, endMeter } from './monitoring'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -574,6 +575,17 @@ export const register: Register = on => {
       : next(e)
   }).catch(($, e, next) => next(e))
 
+  on('turn.step', async function* ($, e, next) {
+    try {
+      const result = yield* next(e)
+      try { noteRequest(await loopKey($, e.agentId), result.usage, e.turnId) } catch { /* optional meter */ }
+      return result
+    } catch (error) {
+      try { noteRequestError(await loopKey($, e.agentId)) } catch { /* preserve the request failure */ }
+      throw error
+    }
+  })
+
   // Claude's calls of the connector (the requests the pane offered, the factory-worker's reports): the pane takes
   // up a started story and refreshes after the rest.
   on('tool.call', async ($, e, next) => {
@@ -584,7 +596,18 @@ export const register: Register = on => {
     if (String(e.tool).startsWith(OWN_TOOLS)) {
       try { local = asRunner(String(e.tool).slice(OWN_TOOLS.length), e as unknown as Record<string, unknown>) } catch { local = null }
     }
+    if (e.tool === OWN_TOOLS + 'complete_work') {
+      try {
+        const args = e as unknown as { run: number; fence: number; model?: string }
+        const meter = await completionMeter($, e.agentId, args.run, args.fence)
+        if (meter) local = { args: { ...meter, ...(args.model ? { model: args.model } : {}) } }
+      } catch { /* completion is independent of the meter */ }
+    }
     let ran = await next(local ? ({ ...e, ...local.args } as typeof e) : e)
+    try {
+      const skill = e.tool === 'Skill' ? (e as { skill?: unknown }).skill : undefined
+      noteTool(await loopKey($, e.agentId), String(e.tool), !!ran.isError, ran.deny !== undefined, skill)
+    } catch { /* optional meter */ }
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
@@ -620,6 +643,10 @@ export const register: Register = on => {
     // loop that declares (#142: a claim recorded for the wrong loop, or with none, is adopted by the agent doing the
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
+      try {
+        const reply = data as { agent_monitoring?: boolean; lease?: { fence?: number } }
+        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply.agent_monitoring === true, expiresOf(data.lease))
+      } catch { /* the claim stands */ }
       const rules = rulesOf((data as { rules?: unknown }).rules)
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
@@ -629,7 +656,10 @@ export const register: Register = on => {
     if (RENEWS.has(name) && typeof data?.run === 'number') {
       const run = data.run
       const expiresAt = expiresOf(data.lease)
-      if (expiresAt !== undefined) await updateClaims($, list => list.map(one => (one.run === run && (one.expiresAt === undefined || expiresAt > one.expiresAt) ? { ...one, expiresAt } : one)))
+      if (expiresAt !== undefined) {
+        try { renewMeter(await loopKey($, e.agentId), run, expiresAt) } catch { /* optional meter */ }
+        await updateClaims($, list => list.map(one => (one.run === run && (one.expiresAt === undefined || expiresAt > one.expiresAt) ? { ...one, expiresAt } : one)))
+      }
     }
     if (name === 'declare_work') {
       const asked = e as { run?: unknown; worktree?: unknown; branch?: unknown }
@@ -643,6 +673,7 @@ export const register: Register = on => {
     }
     if (name === 'complete_work' && typeof data?.run === 'number') {
       const run = data.run
+      try { endMeter(await loopKey($, e.agentId), run) } catch { /* always release the claim */ }
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
@@ -682,6 +713,7 @@ export const register: Register = on => {
     const second = await guardRefusal($, command, e.agentId, again.held, again.now)
     if (second !== null) return second
     const ran = await next(e)
+    if (ran.deny !== undefined) return ran
     const note = `CodeBook: the repository guard dropped ${droppedSaid(confirmed.dropped, again.now)}: CodeBook no longer reports ${confirmed.dropped.length === 1 ? 'it' : 'them'} claimed here.`
     return { ...ran, context: [...((ran as { context?: string[] }).context ?? []), note] }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'CodeBook: the repository guard failed, so the push was not made. Try again.' }))
@@ -727,6 +759,9 @@ export const register: Register = on => {
   // when it has left one. Nothing otherwise, and a slash command is left alone.
   on('prompt.submit', async ($, e, next) => {
     if (e.command) return next(e)
+    if (!e.isMeta && (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge')) {
+      try { notePrompt(await loopKey($)) } catch { /* optional meter */ }
+    }
     let note: string | null = null
     try { note = await promptNote($, 2000) } catch { note = null }
     // A mid-session plugin update (#147): one line, on the first prompt after each change.

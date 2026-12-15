@@ -5,7 +5,7 @@ test('Claude attaches proposal routing to the real tool reply and preserves a pa
   const proposal = { proposal: { proposal: 'wo7' }, stories: [{ title: 'Export', criteria: [{ text: 'Export opens' }] }] }
   let payload: object = { ...proposal, goes_alone: grant }
   let refused = false
-  on('tool.call', () => ({ result: { structuredContent: payload }, text: JSON.stringify(payload), isError: refused }))
+  on('tool.call', () => ({ result: { structuredContent: payload }, text: JSON.stringify(payload), ...(refused ? { isError: true as const } : {}) }))
   const call = (tool: string) => $.tool.call({ tool: 'mcp__plugin_codebook_codebook__' + tool } as never)
 
   const held = await call('propose_stories')

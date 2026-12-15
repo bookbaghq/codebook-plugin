@@ -8,6 +8,7 @@ Before you change code here, open a pull request or merge one:
 1. Call the CodeBook connector's `checkout_factory` tool with this repository's origin (what `git remote get-url origin` prints). It answers whether a factory of the signed-in person works on this repository and how its manager works. Do what it answers.
 2. If you have no `checkout_factory` tool, the CodeBook connector is not connected. Stop and tell the person: "This repository is worked by a CodeBook factory, and I am not connected to CodeBook." Ask whether to connect it (https://app.codebook.work/mcp) or to go on outside the factory this once, and change nothing until they answer.
 3. If the tool answers that no factory works on this repository, or that the person works outside the factory here, work as usual.
+4. In interactive Codex, when `factory_work` is true, ask "Use the factory for this?" and wait before each new job. Honor an explicit choice. On No, do the job directly. On Yes, follow the manager instructions. Keep the answer for corrections and follow-ups. Skip the question for assigned stations.
 
 A question or a read needs none of this.
 

@@ -12,6 +12,23 @@ the same story moving, live.
 
 For a dedicated Codex manager on your signed-in ChatGPT plan, see the [local Codex manager guide](docs/codex-local-manager.md).
 
+In a connected checkout, interactive Codex asks **Use the factory for this?** before each new coding job.
+An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.
+
+### TokenFox Agent Monitoring
+
+Set up TokenFox under **Connections › Apps** in CodeBook. Use the workspace connection and leave sharing on.
+A supported server marks the station claim with `agent_monitoring: true`. The plugin sends measurements
+back to CodeBook under that claim. CodeBook delivers one session per finished local station, with retries.
+No personal TokenFox key or global telemetry config is needed. Work outside the factory stays outside this feed.
+
+Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
+It includes an observed subagent cost when the host provides a price. The Codex manager uses its supervised
+turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
+Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
+The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
+or a full approval history. Unmeasured costs stay unknown.
+
 ## Install
 
 From a shell with Claude Code installed, add Bookbag’s public marketplace and install the plugin for your user profile:
