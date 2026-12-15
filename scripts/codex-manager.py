@@ -606,6 +606,9 @@ def prompt(scope, item):
             "measures, and the factory notes are not worker guidance: their standing decisions are in the brief. "
             "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
             "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
+            "For a factory publication, give the manager the run, frozen brief.card key, reference and risk.level "
+            "(or missing), and matching factory_publications receipt. Only the manager answers MadeBook story risk requests. "
+            "Never send the full brief, a fence or credentials in the handoff. "
             "After complete_work, read story_status and report that run's evalbook_trace line (its station in stations); "
             "never ask the person to look at EvalBook to confirm it. "
             "Do not run another station or manager, self-QA, merge or change settings.")
