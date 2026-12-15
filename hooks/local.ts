@@ -13,7 +13,7 @@
 // default" switch and no stations kept elsewhere; an older file's `run_here_by_default` and `cloud_stations` are read
 // past and dropped at its next write.
 //
-// The plugin asks for a missing or moved build folder in the chat (the model's AskUserQuestion, beside "Use the factory
+// The plugin asks for a missing or moved build folder in the chat (the model's AskUserQuestion, after Yes to "Use the factory
 // for this?"), hears the answer, and puts the folder into the manager's and the station workers' context.
 
 import type { EngineInterface } from 'claude-code'

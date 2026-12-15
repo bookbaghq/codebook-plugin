@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.43.1 (2026-12-15)
+
+- Ask “Use the factory for this?” on its own before setup or scope questions. Only a Yes brings the manager instructions and any missing build folder into the checkout prompt. An explicit choice covers the whole job.
+
 ## 0.43.0 (2026-12-15)
 
 - A manager can answer MadeBook’s request for the original story risk on a verified PR head without a TokenFox connection. Workers have no new permissions.

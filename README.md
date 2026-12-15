@@ -12,7 +12,9 @@ the same story moving, live.
 
 For a dedicated Codex manager on your signed-in ChatGPT plan, see the [local Codex manager guide](docs/codex-local-manager.md).
 
-In a connected checkout, interactive Codex asks **Use the factory for this?** before each new coding job.
+In a connected checkout, the first question for each new coding job is **Use the factory for this?**
+Claude Code and interactive Codex wait for your answer before asking about scope, the workflow or a build folder.
+Choose **No** to work directly. Choose **Yes** to start the factory workflow.
 An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.
 
 ### TokenFox Agent Monitoring
@@ -124,8 +126,7 @@ CodeBook factories works on, the plugin finds that out by itself and the session
 
 1. At session start the plugin reads `git remote get-url origin` and asks CodeBook (`checkout_factory`) which of your
    factories work on that repository. It sends the host and `owner/name`, nothing else.
-2. When one does, the conversation's context carries CodeBook's own instructions for that factory's manager: the same
-   words ChatGPT and Codex are given. At the start of each new coding job (a request that changes code, opens a pull
+2. When one does, the plugin holds the manager instructions until you choose Yes. At the start of each new coding job (a request that changes code, opens a pull
    request or merges one, and is not a follow-up of the job at hand) Claude asks you "Use the factory for this?".
    **Yes**: the job becomes a story the factory's agents work (story writer, "proceed?", stations). **No**: Claude does
    that job as usual. The next new job is asked again. A question or a read is answered as usual, without asking, and

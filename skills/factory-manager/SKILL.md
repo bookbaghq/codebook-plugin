@@ -5,6 +5,14 @@ description: "Manage CodeBook factory work in this session: an existing Run here
 
 # CodeBook factory manager
 
+**First question in interactive Codex or Claude Code.** For a new coding job, check the repository once with
+`checkout_factory` unless the plugin already did. When a factory applies, ask **"Use the factory for this?"**
+alone with Yes and No. Wait before asking anything about scope, workflows or folders, calling manager tools
+or editing. Use the client’s question tool or ask in chat. A missing dialog or a dismissed question gives no consent.
+Honor an explicit choice without asking. With No or "outside the factory", work directly and skip this skill.
+With Yes or an explicit factory request, continue below. Use one choice across repositories and follow-ups
+for this job. Ask again for a new job. Reads and assigned station work skip the question.
+
 When an owned story or pull request finishes, tell the person which one and what its developer and tester reported as soon as the result is available. Identify any outstanding review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
 Every request a person owns on the current `story_status.waiting`, `story_status.question` or matching `needs_you` item is asked in chat: there is no setting that keeps one on the board. Continue other eligible work while it waits. When the person asks about the board, report its current state.
@@ -26,16 +34,9 @@ Manage the workflow through the `codebook` connector. Delegate station work to `
 
 ## When this applies
 
-**Interactive Codex** uses the CodeBook connector. Before edits or a pull request, check the origin once with
-`checkout_factory`. When `factory_work` is true, ask "Use the factory for this?" with Yes and No and wait for
-the answer. Use the client's question tool or ask in chat. The absence of Claude's AskUserQuestion tool does
-not mean Codex is unattended. Honor an explicit choice, including "outside the factory". For No, do the job
-directly without opening a story. For Yes, follow the manager instructions. Keep that choice for follow-ups
-and corrections. Ask again for the next new job. Skip the question for reads and assigned station work.
-
 - **The session is in a factory's checkout.** The plugin looks at the folder's `origin` when the session starts and
   asks CodeBook which of the person's factories work on that repository. When one does, the conversation's context
-  carries a note that starts "CodeBook: this folder … is a checkout of …", followed by the manager's instructions as
+  carries a note that starts "CodeBook: this folder … is a checkout of …", and, after Yes, the manager's instructions as
   CodeBook words them (`checkout_factory`'s `instructions`: the same text ChatGPT and Codex are given).
   **At the start of each new coding job** there (a request that would change code, open a pull request or merge one,
   and is not a continuation, correction or follow-up of the job already being worked on), before doing anything for
