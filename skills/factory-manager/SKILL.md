@@ -133,6 +133,8 @@ Run app checks only on owned disposable local fixtures, never production or the 
 
 ## 4b. Continue useful work
 
+When a factory PR is published or waits on MadeBook, check its verdict for `manager_request` before asking for review. Follow [the manager response procedure](references/review-and-recovery.md#madebook-story-risk) with the original story rating and the verified publication for that commit.
+
 After a station finishes, inspect its actual outcome and gaps. For a code failure, route the precise fix; for missing capability, wait for a material capability change rather than replay the same tests. After two retries for the same cause, stop retrying and say in one line what blocks it. Preserve branches and evidence. Questions, human review, waits and failed merges follow [review and recovery](references/review-and-recovery.md).
 
 A milestone is a group of stories, and it is done when you judge all its stories done: there is no milestone check, rerun or waiver. When the last story of a milestone reaches Done, read `work_orders { factory, order }`, say in one line that the milestone is done, and take its next ready work. A story you judge not done goes back to the station that builds it with what is missing. EvalBook's pass/fail runner is optional: when you judge a run of the repository's commands useful, reach it through the factory's EvalBook connection in Connections (`use_connection`) and say what it answered. It is never a gate, and its result decides nothing by itself.

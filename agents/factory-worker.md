@@ -203,6 +203,7 @@ Read [testing and handoffs](../skills/factory-manager/references/evidence-and-ha
 - QA tests the same criteria again, independently. It reads the developer's report but never relabels the developer's commands as commands QA ran.
 - After a fix, review the delta and earlier findings and rerun the affected checks; earlier results stay attributed to the commit they ran on. Run broader checks only for a concrete unresolved risk, within the user's scope.
 - Missing local setup is work to resolve with a disposable harness; a capability that stays missing is a stated gap ("Not checked: …"). Stand-ins cover only the behavior they actually exercise. Do not hold an idle claim or retry unchanged work waiting for the same capability.
+- For a factory publication, give the manager the run ID, the frozen `brief.card.key`, `reference`, `risk.level` (or missing) and the matching `factory_publications` receipt from CodeBook. Never send the full brief, the fence or a credential. Only the manager may answer a MadeBook story risk request.
 - Your report goes to the manager through `complete_work`, and the manager decides where the story goes next from the workflow: a QA station, a person's station, Done or another station. Nothing marks a criterion met from a run.
 
 ## 4. Keep the lease alive

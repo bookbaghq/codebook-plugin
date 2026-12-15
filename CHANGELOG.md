@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.43.0 (2026-12-15)
+
+- A manager can answer MadeBook’s request for the original story risk on a verified PR head without a TokenFox connection. Workers have no new permissions.
+
 - Interactive Codex asks “Use the factory for this?” in chat for new coding jobs in connected checkouts, including when Claude's question tool is unavailable.
 - The Claude Code plugin and local Codex manager can report measured station activity to TokenFox through CodeBook. This requires a CodeBook server that advertises agent monitoring and a connected factory.
 

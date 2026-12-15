@@ -57,6 +57,15 @@ short summary per story: its pull request(s), the runs (here, on the person's ow
 and why (a stand-in used, a check skipped), and the link on app.codebook.work, where the card holds every comment,
 run, artifact and pull request.
 
+## MadeBook story risk
+
+For a linked MadeBook PR call `madebook_pull_request_verdict` with the assigned repository and PR number after publication and again if its merge waits on compliance. A missing story rating and a code change that exceeded the rating are different cases. Only an open `manager_request` of kind `story_risk` asks the manager for data.
+
+1. Verify the original story against `story_status.story`, its frozen run brief and the CodeBook publication receipt. Use the signed-in manager’s own records. Never guess from a branch, PR text, worker opinion, MadeBook’s assessment or a later change to the card.
+2. Run `node scripts/manager-story-risk.mjs` from the installed plugin with a JSON object on standard input. Include only `request` (the manager_request), `story` (story, reference and repository.name from status), `brief` (job and card.key, card.reference, card.risk.level) and `publication` (run, pull_request and head_sha from the matching factory_publications entry). Keep credentials, fences, notes and full briefs out of it. Stop on missing data or a mismatch.
+3. Pass the validated output to `madebook_submit_story_risk` on the manager connection only. If the tool is unavailable, give the authorized manager the verified story ID and original rating for **Enter the manager’s answer** on that MadeBook PR. No TokenFox account is necessary. Never send keys in chat.
+4. Read the current verdict again. A new commit needs its own request and verified publication. A higher code risk, an approval requirement or any other open check still follows its own rule. A manager response can never approve, mark ready or merge a PR. Do not ask anyone to turn off a rule to supply a missing rating.
+
 **A story at Done can still leave work for the person.** Read the current `story_status.done`, `needs_you` and its pull request result. Use CodeBook's publication provenance and merge decision for this PR. A branch prefix proves no ownership. When the factory is checking or reconciling its own PR, follow its result. When `story_status.done.needs_person` is true, show `done.sentence` and the specific pull request link. If the server explicitly leaves an outside PR for the person, explain that remaining review once and continue other work. An older server can record this decision as `merge: "left_for_person"` in `story_trail`. A completed host merge or a current factory-owned merge needs no approval question.
 
 **A merge that failed is not Done.** Where CodeBook merges, a card whose merge fails moves back out of Done:
