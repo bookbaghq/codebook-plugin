@@ -216,6 +216,8 @@ class Host:
                 data = None
         if result.get("isError"):
             error = data.get("error") if isinstance(data, dict) else None
+            if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS"):
+                return {"ok": False, "error": {"code": error["code"]}}
             if name == "confirm_stories" and isinstance(error, dict) and error.get("code") == "CONFLICT":
                 route = error.get("goes_alone")
                 if isinstance(route, dict) and route.get("next_action") == "wait_for_resume":
@@ -923,8 +925,11 @@ class Manager:
 
         if worker.get("agent_monitoring"):
             extended = worker.get("reporting_version") == 2
-            activity = pending[key]["activity"] = native_usage.station_activity(turn, extended)
+            decisions = []
+            activity = pending[key]["activity"] = native_usage.station_activity(turn, extended, decisions)
             if extended:
+                if decisions:
+                    pending[key]["reply_decisions"] = decisions
                 pending[key]["reporting_v2"] = True
                 host = self.development_hosts.get(self.route_key(target["route"])) if target.get("route") else self.host
                 if getattr(host, "startup_lock", None):
@@ -948,7 +953,7 @@ class Manager:
             if not entry.get("usage"):
                 info = host.call("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
                 if info.get("id") == thread and not info.get("forkedFromId") and info.get("path"):
-                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], entry.get("activity"), entry.get("reporting_v2", False))
+                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], entry.get("activity"), entry.get("reporting_v2", False), entry.get("reply_decisions"))
             if not entry.get("fence") or entry.get("usage") is None:
                 raise Hold("Final native usage or claim receipt unavailable.")
             extra = {"activity": entry["activity"]} if entry.get("activity") else {}

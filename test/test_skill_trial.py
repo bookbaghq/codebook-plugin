@@ -1,3 +1,5 @@
+import copy
+import tempfile
 import json
 from pathlib import Path
 import sys
@@ -41,6 +43,65 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(result["state"], "scoring")
         self.assertEqual(self.host.sent.count("submit_skill_trial_output"), 4)
         self.assertEqual(self.host.sent[-2], "seal_skill_trial")
+
+    def test_interrupted_32_slots_conflict_rate_limit_and_scoring_replay(self):
+        trial = self.bundle["trial"]
+        trial["tasks"] = [dict(id=str(i), prompt="Test") for i in range(8)]
+        observations = []
+        for case in trial["tasks"]:
+            for template in self.bundle["observations"]:
+                entry = copy.deepcopy(template)
+                entry["case"] = case["id"]
+                entry["id"] += case["id"]
+                entry["run"]["session_id"] = entry["id"]
+                observations.append(entry)
+        self.bundle["observations"] = observations
+        accepted, attempts, times = {}, [], [0] * 30
+        now = [0]
+        sealed = []
+        lose_ack = [True]
+        def tool(name, **params):
+            if name == "factory_guide":
+                return self.host.tool(name, **params)
+            if sum(t > now[0] - 60 for t in times) >= 30:
+                return {"ok": False, "error": {"code": "RATE_LIMITED"}}
+            times.append(now[0])
+            operation = params["tool"]
+            args = params["arguments"]
+            result = {}
+            if operation == "start_skill_trial":
+                result = {"trial": {"id": "same", "state": "scoring" if sealed else "collecting"}}
+            elif operation == "skill_trial_remaining":
+                result = {"total": 32 - len(accepted)}
+            elif operation == "submit_skill_trial_output":
+                attempts.append(args["id"])
+                self.assertEqual(accepted.setdefault(args["id"], args), args)
+                if len(accepted) == 29 and lose_ack:
+                    lose_ack.pop()
+                    raise OSError("lost acknowledgement")
+            elif operation == "seal_skill_trial":
+                self.assertEqual(len(accepted), 32)
+                sealed.append(True)
+            else:
+                result = {"trial": {"state": "scoring"}}
+            return {"ok": True, "result": json.dumps(result)}
+        host = type("Host", (), {"tool": staticmethod(tool)})()
+        with tempfile.TemporaryDirectory() as folder:
+            def resume():
+                return upload(host, "fixture", "17", self.bundle, Path(folder)/"receipts",
+                              clock=lambda: now[0], sleep=lambda delay: now.__setitem__(0, now[0]+delay))
+            with self.assertRaises(OSError):
+                resume()
+            observations[0]["output"] = "changed"
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                resume()
+            self.assertFalse(sealed)
+            observations[0]["output"] = "found"
+            self.assertEqual(resume()["state"], "scoring")
+            self.assertEqual(resume()["state"], "scoring")
+            self.assertEqual(len(sealed), 1)
+            self.assertEqual(len(attempts), 33)
+            self.assertGreaterEqual(now[0], 122)
 
     def test_no_partial_or_reused_sessions(self):
         self.bundle["observations"][1]["run"]["session_id"] = "baseline0"

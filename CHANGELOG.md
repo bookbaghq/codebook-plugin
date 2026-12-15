@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.45.1 (2026-12-15)
+
+- Preserve structured provider refusal evidence when usage or moderation is missing. Resume paired skill trials from acknowledged observations and pace connection calls.
+
 ## 0.45.0 (2026-12-15)
 
 - Forward observed station security signals and the Codex model under the monitored claim. Report measured checks at completion and support paired skill trial uploads.
