@@ -27,6 +27,33 @@ class NativeUsage(unittest.TestCase):
         self.assertEqual(server_result({"threadId": "a", "status": "failed", "name": "docs", "error": secret}),
                          {"name": "docs", "success": False})
 
+    def test_response_items_merge_current_turn_evidence_privately(self):
+        def event(kind, turn):
+            return {"type": "event_msg", "payload": {"type": kind, "turn_id": turn}}
+
+        def reply(kind):
+            return {"type": "response_item", "payload": {"id": "r", "type": "message", "role": "assistant",
+                    "content": [{"type": kind, "text": "private"}]}}
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events"
+            for kinds, blocked, enabled, expected in [
+                    (["output_text"], False, True, 0), (["output_text"], True, True, 1),
+                    (["refusal", "output_text", "refusal"], False, True, 1),
+                    (["output_text", "refusal"], False, True, 1), (["text"], False, True, None),
+                    (["refusal"], False, False, None)]:
+                decisions = []
+                moderation = {"moderated": True, "display": {"mode": "block"}} if blocked else None
+                activity = station_activity({"items": [{"type": "agentMessage", "id": "r",
+                                            "moderation": moderation}]}, enabled, decisions)
+                rows = [{"type": "session_meta", "payload": {"id": "thread"}}, reply("refusal"),
+                        event("task_started", "mine"), *(reply(kind) for kind in kinds),
+                        event("task_complete", "mine"), reply("refusal")]
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                turn_usage(path, "thread", "mine", activity, enabled, decisions)
+                self.assertEqual(activity.get("model_refusals"), expected)
+                self.assertNotIn("private", json.dumps(activity))
+
     def test_shared_thread_keeps_pending_receipts_for_each_turn(self):
         manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
         with tempfile.TemporaryDirectory() as directory:

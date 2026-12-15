@@ -36,10 +36,31 @@ def server_result(params):
     return None
 
 
-def turn_usage(path, thread, turn, activity=None, reporting_v2=False):
+def record_reply(decisions, item, position, moderation=None):
+    parts = item.get("content") or []
+    types = {p.get("type") for p in parts if isinstance(p, dict) and isinstance(p.get("type"), str)}
+    block = "refusal" in types
+    explicit = isinstance(moderation, dict) and type(moderation.get("moderated")) is bool
+    if explicit:
+        block |= (moderation.get("display") or {}).get("mode") == "block"
+    if explicit or block or "output_text" in types:
+        reply_id = item.get("id")
+        key = (position, reply_id)
+        for old_key in decisions:
+            old_position, old_id = old_key
+            if (reply_id and old_id == reply_id) or (old_position == position and not (reply_id and old_id)):
+                key = old_key
+                break
+        decisions[key] = decisions.get(key, False) or block
+
+
+def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None):
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
               "cached_tokens": "cached_input_tokens", "total_tokens": "total_tokens"}
     reasoning = reasoning_base = None
+    persisted = {(pos, ident): blocked for pos, ident, blocked in (reply_decisions or [])}
+    decisions = persisted.copy()
+    position = 0
     requests = 0
     previous = None
     baseline = None
@@ -53,6 +74,14 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False):
                     if row["payload"].get("id") != thread:
                         return None
                     matched = True
+                continue
+            if active and reporting_v2 and activity is not None and '"response_item"' in prefix:
+                row = json.loads(line)
+                item = row.get("payload") or {}
+                if (row.get("type") == "response_item" and item.get("type") == "message"
+                        and item.get("role") == "assistant" and item.get("status", "completed") == "completed"):
+                    position += 1
+                    record_reply(decisions, item, position)
                 continue
             if active and reporting_v2 and activity is not None and '"turn_context"' in prefix:
                 row = json.loads(line)
@@ -88,6 +117,8 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False):
                     if active:
                         observed = True
             elif active and msg.get("turn_id") == turn and msg.get("type") in ("task_complete", "turn_aborted"):
+                if reporting_v2 and activity is not None and decisions and msg["type"] == "task_complete":
+                    activity["model_refusals"] = min(64, max(activity.get("model_refusals", 0), sum(decisions.values())))
                 if not observed:
                     return None
                 result = {key: previous[key] - baseline[key] for key in fields}
@@ -114,21 +145,20 @@ def completion_fence(turn, run):
     return None
 
 
-def station_activity(turn, reporting_v2=False):
+def station_activity(turn, reporting_v2=False, reply_decisions=None):
     """Allowlist observed tool counts. Never persist call arguments, text, paths or results."""
     tools, servers, skills = {}, {}, {}
-    scans, refusals, observed = [], 0, False
+    scans = []
+    decisions = {}
+    position = 0
     kinds = {"commandExecution": "shell", "fileChange": "file_change", "webSearch": "web_search",
              "collabAgentToolCall": "subagent", "imageView": "image_view"}
     for item in turn.get("items") or []:
         kind = item.get("type")
         name = kinds.get(kind)
         if reporting_v2 and kind == "agentMessage":
-            moderation = item.get("moderation") or {}
-            if isinstance(moderation, dict) and type(moderation.get("moderated")) is bool:
-                observed = True
-                if (moderation.get("display") or {}).get("mode") == "block":
-                    refusals += 1
+            position += 1
+            record_reply(decisions, item, position, item.get("moderation"))
         if reporting_v2 and kind == "userMessage" and len(scans) < 64:
             parts = item.get("content") or []
             if any(isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str) for p in parts):
@@ -166,8 +196,10 @@ def station_activity(turn, reporting_v2=False):
               "mcp_servers": [{"name": k, "calls": n} for k, n in servers.items()]}
     if scans:
         result["prompt_scans"] = scans
-    if observed:
-        result["model_refusals"] = min(refusals, 64)
+    if reply_decisions is not None:
+        reply_decisions.extend([pos, ident, blocked] for (pos, ident), blocked in decisions.items())
+    if decisions:
+        result["model_refusals"] = min(sum(decisions.values()), 64)
     # A terminal provider error is one observed failure. Do not guess the number of internal retries.
     error = turn.get("error") or {}
     info = error.get("codexErrorInfo") if isinstance(error, dict) else None

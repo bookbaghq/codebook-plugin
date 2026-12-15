@@ -75,10 +75,11 @@ export function notePrompt(key: string, text?: unknown) {
 
 export function noteRequest(key: string, usage: TurnUsage | null, turnId: string, stopReason?: unknown) {
   const m = active.get(key)
-  if (!m || !usage) return
+  if (!m) return
   if (m.scans && typeof stopReason === 'string') {
     m.refusals = Math.min(64, (m.refusals ?? 0) + (stopReason === 'refusal' ? 1 : 0))
   }
+  if (!usage) return
   m.requests++
   if (m.lastTurn !== turnId) {
     m.turns++
