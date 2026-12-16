@@ -26,8 +26,8 @@ No personal TokenFox key or global telemetry config is needed. Work outside the 
 
 Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
 For a monitored v2 station, a model step issuing just the matching claim counts once. Responses from
-another agent or a refused claim are excluded. The Codex manager uses its supervised
-turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
+another agent or a refused claim are excluded. The Codex manager reports confirmed usage from
+the supervised turn, including cached and available reasoning tokens, and observed tool activity.
 **What installation sets up.** Claude loads this plugin’s hooks and the manager skill in a new session. Installing the plugin does not authorize a factory, grant repository access, install a background reporter or start a paid sandbox. CodeBook provides the project, planning, Git, verification, retest and improvement assignments. The manager asks for the current skill on demand. A claimed worker keeps its frozen version. The host runs the work and CodeBook sends measured reports to TokenFox only when sharing is enabled.
 
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
@@ -58,8 +58,9 @@ activity format.
 
 #### Recovery after a stop or restart
 
-With **0.49.0** and a claim carrying `native_usage_version: 1`, each host can report the last confirmed
-requests even after an interruption or lease expiry. Only measurements travel on an expired lease.
+With **0.49.0** and a monitored v2 claim carrying `native_usage_version: 1`, both hosts automatically
+report cumulative usage through `report_native_usage` up to the last confirmed request, even after
+an interruption or lease expiry. Only measurements travel on an expired lease.
 The plugin never finishes a station for a stopped worker. A retry reuses the same measurement time and
 counts. CodeBook credits only the increase for that attempt. A replacement gets a separate claim.
 Older servers keep the existing completion path. No counter needs to be submitted by hand.

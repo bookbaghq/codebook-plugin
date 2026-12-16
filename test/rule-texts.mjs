@@ -119,6 +119,28 @@ test('older claims and disconnected stations do not trigger unadvertised reports
   assert.match(hostGuidance('complete_work', {recorded:true, cases_queued:false}), /Do not repeat/)
 })
 
+test('Token reports explain recovery on both hosts and preserve report filters and price sources', () => {
+  const tools = plain(readFileSync(join(root, 'skills/factory-manager/references/factory-tools.md'), 'utf8'))
+  assert.match(tools, /native_usage_version: 1.*Codex.*Claude Code.*cumulative.*report_native_usage/)
+  assert.match(tools, /interruption.*reconnect.*once.*replacement.*separate/i)
+  assert.match(tools, /missing readings unknown.*never submit tokens/)
+  for (const field of ['completed_work', 'work', 'q', 'days', 'coverage', 'next_offset', 'offset', 'item']) {
+    assert.ok(tools.includes('`' + field + '`'), field)
+  }
+  assert.match(tools, /provider charges, metered costs and host estimates/)
+  assert.doesNotMatch(tools + readme, /send a final fenced receipt|turn's final token receipt/)
+})
+
+test('only monitored v2 claims with native usage v1 get automatic recovery guidance', () => {
+  const claim = { brief: { run_here: { execution: {} } }, agent_monitoring: true, reporting_version: 2, native_usage_version: 1 }
+  const note = fields => hostGuidance('claim_work', { ...claim, ...fields })
+  assert.match(note({}), /cumulative.*interruption.*restart.*reconnect.*once.*replacement.*separate/i)
+  assert.match(note({}), /unknown.*never submit tokens/i)
+  for (const fields of [{ agent_monitoring: false }, { reporting_version: 1 }, { native_usage_version: undefined }, { native_usage_version: 2 }]) {
+    assert.doesNotMatch(note(fields), /cumulative|reconnect/)
+  }
+})
+
 const proposed = (route) => ({
   proposal: { proposal: 'wo7' }, stories: [{ item: 1, title: 'Export', criteria: [{ text: 'Export opens' }] }],
   goes_alone: route,

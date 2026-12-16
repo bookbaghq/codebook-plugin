@@ -8,6 +8,11 @@ def station_guidance(receipt):
         return guidance + "Leave monitoring fields out. "
     guidance += 'Include activity {"agent":"codex"} and the model ID if known. The supervisor supplies measured counters. '
     if receipt.get("reporting_version") == 2:
+        if receipt.get("native_usage_version") == 1:
+            guidance += ("The supervisor automatically reports cumulative usage for confirmed requests, even after "
+                         "interruption. It retries after restart or reconnect. CodeBook counts each request once across resume and "
+                         "completion. A replacement claim counts separately. Leave missing readings unknown and never "
+                         "submit tokens manually. ")
         guidance += ("Include verification on complete_work only for checks measured on a clean commit. "
                      "Use the full commit_sha and numeric checks with type, status and metrics. Omit logs and source. ")
         contract = receipt.get("verification_contract") or {}
