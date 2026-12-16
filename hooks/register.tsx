@@ -1,13 +1,13 @@
 // The CodeBook plugin's hooks: the /factory command, the Factory pane beside the chat, the timer that follows the
 // story, the repository guard and a checkout that knows its factory (checkout.ts). The plugin itself only reads
-// CodeBook; every write is a request the person sends and Claude makes (Run here: the codebook:factory-manager skill runs the
-// stations with sub-agents).
+// CodeBook for the pane. The native meter also delivers confirmed usage for monitored claims.
+// Station writes are the worker’s own calls.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { CodebookActive, CodebookClaim, CodebookLink, CodebookStory, CodebookWatch } from '../types'
-import { call, sessionSaid, words } from './connector'
+import { call, ownSavedAnswer, savedAnswer, sessionSaid, words } from './connector'
 import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
@@ -41,7 +41,9 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, finishMeter, checkpointMeter, sweepMeters } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, completionRecorded, confirmedCompletion, beginStep, finishStep, checkpointMeter, sweepMeters } from './monitoring'
+import { recoverPrintWorker, recoverLegacy } from './resume-usage'
+import { flushUsage, settleUsage, unverifiedConnector, usageStatus } from './native-usage'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -416,13 +418,20 @@ async function sweepClaims($: EngineInterface): Promise<void> {
 }
 
 /** A connector result as a tool call answers it: the structured payload, else its text as JSON. */
-function payloadOf(ran: { result?: unknown; text?: string }): unknown {
+async function payloadOf($: EngineInterface, ran: { result?: unknown; text?: string }, boundary: boolean): Promise<unknown> {
   const structured = (ran.result as { structuredContent?: unknown } | undefined)?.structuredContent
   if (structured !== undefined) return structured
   try {
     return ran.text ? JSON.parse(ran.text) : null
   } catch {
-    return null
+    // A large claim may be replaced by a host note. Reuse the exact session
+    // and tool-results path checks that already protect pane calls.
+    const saved = boundary && ran.text && savedAnswer(ran.text)
+    if (!saved) return null
+    try {
+      const owned = await ownSavedAnswer($, saved)
+      return 'real' in owned ? JSON.parse(await $.fs.read(owned.real)) : null
+    } catch { return null }
   }
 }
 
@@ -554,6 +563,9 @@ async function guardRefusal($: EngineInterface, command: string, agentId: string
 }
 
 export const register: Register = on => {
+  // During headless startup the private connector may have a name before a
+  // session is bound. The first step and the timer both run after that point.
+  let starting = false
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
@@ -578,20 +590,25 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('turn.step', async function* ($, e, next) {
-    try { await checkpointMeter($, await loopKey($, e.agentId), true) } catch { /* optional meter */ }
+    if (!e.agentId && starting) {
+      starting = false
+      await recoverLegacy($)
+      await settleUsage($)
+    }
+    try { await beginStep($, await loopKey($, e.agentId)) } catch { /* optional meter */ }
     try {
       const result = yield* next(e)
       try {
         const key = await loopKey($, e.agentId)
         modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses)
-        await checkpointMeter($, key)
+        await finishStep($, key)
       } catch { /* optional meter */ }
       return result
     } catch (error) {
       try {
         const key = await loopKey($, e.agentId)
         noteRequestError(key)
-        await checkpointMeter($, key)
+        await finishStep($, key)
       } catch { /* preserve the request failure */ }
       throw error
     }
@@ -630,9 +647,13 @@ export const register: Register = on => {
       noteTool(await loopKey($, e.agentId), String(e.tool), !!ran.isError, ran.deny !== undefined, skill)
     } catch { /* optional meter */ }
     const tool = String(e.tool)
-    if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
+    if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) {
+      if (ran.deny === undefined && !ran.isError && /^mcp__.*codebook.*__claim_work$/i.test(tool)) unverifiedConnector()
+      return ran
+    }
     const name = tool.slice(OWN_TOOLS.length)
-    const data = payloadOf(ran) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
+    const data = await payloadOf($, ran, !ran.isError && (name === 'claim_work' || name === 'complete_work')) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
+    if (!ran.isError && !['claim_work', 'complete_work', 'report_native_usage'].includes(name) && !OWN_READS.has(tool)) void flushUsage($)
     const guidance = proposalGuidance(name, data)
     if (ran.isError) {
       // A refusal for an argument sent as a string: the session's tool list is older than the server's (SD-392).
@@ -670,7 +691,10 @@ export const register: Register = on => {
     if (name === 'claim_work' && typeof data?.run === 'number') {
       try {
         const reply = data as MeterClaim
-        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease), claimStep)
+        const request = e as unknown as { run?: number }
+        if (request.run === data.run && (!reply.where || reply.where === 'here')) {
+          await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease), claimStep)
+        }
       } catch { /* the claim stands */ }
       const rules = rulesOf((data as { rules?: unknown }).rules)
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
@@ -702,7 +726,12 @@ export const register: Register = on => {
     }
     if (name === 'complete_work' && typeof data?.run === 'number') {
       const run = data.run
-      try { await finishMeter($, await loopKey($, e.agentId), run) } catch { /* always release the claim */ }
+      try {
+        const args = e as unknown as Completion
+        if (args.run === run && confirmedCompletion(args, data)) {
+          await completionRecorded($, await loopKey($, e.agentId), run, args.fence)
+        }
+      } catch { /* always release the claim */ }
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
@@ -805,7 +834,11 @@ export const register: Register = on => {
 
   // Where this session keeps its files (#293): the engine says it on its classic events, and a connector answer too
   // large to hand over is read only from that session's own tool-results folder (connector.ts). Nothing is changed.
-  on('classic.SessionStart', ($, e, next) => { sessionSaid(e); return next(e) }).catch(($, e, next) => next(e))
+  on('classic.SessionStart', async ($, e, next) => {
+    sessionSaid(e)
+    await recoverPrintWorker($, e)
+    return next(e)
+  }).catch(($, e, next) => next(e))
   on('classic.UserPromptSubmit', ($, e, next) => { sessionSaid(e); return next(e) }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
@@ -819,6 +852,9 @@ export const register: Register = on => {
     try { await sweepCheckouts($) } catch { /* next session */ }
     // What gone sessions left of the build-folder questions (local.ts).
     try { await sweepMeters($) } catch { /* the next session sweeps */ }
+    starting = true
+    if (e.isInteractive) $.clock.after(1000, () => { void flushUsage($) })
+    $.clock.every(60000, async () => { await recoverLegacy($); await flushUsage($) })
     try { await sweepComputer($) } catch { /* the next session sweeps */ }
     // The claims of sessions gone for KEEP_SESSION_MS (#146).
     try { await sweepClaims($) } catch { /* the next session sweeps */ }
@@ -919,7 +955,11 @@ export const register: Register = on => {
       if (!got.ok) return { text: got.message }
       return { text: orderReport(got.data) }
     }
-    if (lower === 'status') return statusText($)
+    if (lower === 'status') {
+      void flushUsage($)
+      const status = await statusText($)
+      return { ...status, text: [status.text, ...await usageStatus($)].join('\n') }
+    }
 
     if (lower === 'follow') {
       const generation = await continuationGeneration($)

@@ -149,8 +149,17 @@ python3 scripts/codex_usage.py preview --root /path/to/workspace --since 1797000
 python3 scripts/codex_usage.py sync --root /path/to/workspace --since 1797000000 --run 123
 ```
 
-Each monitored v2 claim requires a successful CodeBook receipt and a matching completion in the same turn.
-The reporter counts the model requests that issued those two calls and all requests between them.
+Each monitored claim needs a successful CodeBook receipt. Older v2 claims also need a matching
+completion in the same turn. On a claim with `native_usage_version: 1`, the reporter counts the request
+that issued the claim and each confirmed request through completion or interruption. It stops at the
+last lease expiry it saw. After an interrupted turn, a later turn must present a matching successful
+fenced operation before counting resumes. An intervening conversation stays out.
+
+The reporter retries from its existing private journal after an outage. A newer cumulative reading
+replaces the previous reading for the same run and fence. CodeBook credits the difference even if a
+network timeout hid its first acknowledgement. The local supervisor can also replay a confirmed
+partial turn after restart from its saved station thread, including when no terminal event survived.
+Restart the same supervisor with its existing settings. Its status lists `usage_pending`.
 Keep `activity.agent` as `codex` when submitting AgentSmith results on a Codex claim. Include
 `verification.harness` set to `agentsmith` only when `verification_contract.harness` is true.
 The reporter accepts the original v2 verification contract and its harness and evidence extensions.
@@ -158,7 +167,7 @@ When you request a compact completion, the reporter matches its story, run, leas
 and completion detail to the monitored claim and tool call. These checks keep the story and detail local.
 It excludes setup, follow-up conversation and other stations in the turn. It skips copied parent history, general chat forks,
 overlapping claims, changed models and inconsistent usage. It sends the model, measured input, cached,
-output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
+output and reasoning tokens and observed request count to `report_native_usage`.
 No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
 
 The supervisor and interactive reporter both read compressed Codex rollouts. They check the entire
@@ -169,7 +178,7 @@ running. Missing measurements or claim receipts remain flagged after eight attem
 Desktop can compress either an active or archived rollout. The reporter checks the indexed file and its
 compressed sibling when the index still names the original. Reading Zstandard requires Python 3.14 or
 a zstd executable in /usr/bin, /opt/homebrew/bin or /usr/local/bin. A spawned worker must have a
-matching parent ID and a new turn with its own claim, completion and consistent counters. The reporter
+matching parent ID and a new turn with its own claim and consistent counters. The reporter
 never tries to infer claims from shell commands, helper scripts or chat text. Use the native CodeBook
 tools for interactive work or the supervisor for assigned turns. Run preview to check a known run.
 A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps.
@@ -177,18 +186,19 @@ A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps
 ### Local Codex commands on macOS
 
 Run `python3 scripts/codex_usage_macos.py refresh` in the installed plugin directory after upgrading
-an existing macOS reporter to 0.48.6. This updates the local host copy used by scripts and preserves
+an existing macOS reporter to 0.49.0. Then run `python3 scripts/codex_usage_macos.py status` to check the linked release. This updates the local host copy used by scripts and preserves
 the approved folders, start time and delivery queue. Direct MCP calls continue to work as before.
 
 A script using the installed local host’s CodeBook observer can now retain a claim or completion even
 if it prints only part of the reply. The host checks the successful server response and the indexed
 working directory. The private command journal stores hashed thread, command and story IDs, the
-operation, run, fence and time. Entries age out of matching after 31 days and are pruned on later
+operation, run, fence, time and supported lease expiry. Entries age out of matching after 31 days and are pruned on later
 writes. No shell arguments, output or chat content enter this journal.
 
-Keep each boundary in its own successful command in the same Codex turn. The reporter needs both
-command IDs in the original rollout, monitoring enabled on the claim, a matching lease and consistent
-native counters. Separate scripts that bypass this host, interrupted commands, concurrent leases and
+Keep each boundary and heartbeat in its own successful command. The reporter needs the original
+command ID in the native rollout, monitoring enabled on the claim, a matching lease and consistent
+native counters. A stopped worker with a confirmed claim can report even without a completion command.
+Pre-upgrade command markers still need the original completion. Separate scripts that bypass this host, interrupted commands, concurrent leases and
 runs without original measurements can still be missing. Refresh cannot recover earlier shell calls.
 
 The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.

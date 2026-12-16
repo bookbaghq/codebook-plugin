@@ -42,7 +42,7 @@ class NativeUsage(unittest.TestCase):
         manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
         with tempfile.TemporaryDirectory() as directory:
             manager = manager_type(Path(directory), {"cwd": directory}, None)
-            manager.queue_usage({"thread": "local", "run": 42, "native_fence": 1}, {"id": "turn"})
+            manager.queue_usage({"agent_monitoring": True, "thread": "local", "run": 42, "native_fence": 1}, {"id": "turn"})
             entry = dict(manager.state["usage_pending"]["local:turn"], attempts=7, usage={"total_tokens": 42})
             with patch.dict(manager.deliver_usage.__globals__, {"Host": lambda cwd: (_ for _ in ()).throw(OSError())}):
                 for changes, held in (({}, False), ({"fence": None}, True), ({"queued_at": time.time() - 32 * 86400}, True)):
@@ -100,8 +100,8 @@ class NativeUsage(unittest.TestCase):
         manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
         with tempfile.TemporaryDirectory() as directory:
             manager = manager_type(Path(directory), {}, None)
-            manager.queue_usage({"thread": "shared", "run": 41, "native_fence": 1}, {"id": "first"})
-            manager.queue_usage({"thread": "shared", "run": 42, "native_fence": 2}, {"id": "second"})
+            manager.queue_usage({"agent_monitoring": True, "thread": "shared", "run": 41, "native_fence": 1}, {"id": "first"})
+            manager.queue_usage({"agent_monitoring": True, "thread": "shared", "run": 42, "native_fence": 2}, {"id": "second"})
             pending = manager.state["usage_pending"]
             self.assertEqual(set(pending), {"shared:first", "shared:second"})
             receipts = []
@@ -140,7 +140,7 @@ class NativeUsage(unittest.TestCase):
             manager.queue_usage(worker, turn)
             manager.queue_usage({**worker, "run": 42, "agent_monitoring": True}, {**turn, "id": "second"})
             pending = manager.state["usage_pending"]
-            self.assertNotIn("activity", pending["shared:private-turn"])
+            self.assertNotIn("shared:private-turn", pending)
             self.assertEqual(pending["shared:second"]["activity"], activity)
 
     def test_upgrade_preserves_receipts_fences_and_uncertain_operations(self):

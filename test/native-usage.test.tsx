@@ -1,0 +1,214 @@
+import type { EngineInterface } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+import { resumedReading } from '../hooks/resume-usage'
+import { beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, checkpointMeter } from '../hooks/monitoring'
+import { saveUsage, flushUsage, usageStatus } from '../hooks/native-usage'
+
+const tool = 'mcp__plugin_codebook_codebook__'
+const now = 1797328800000
+const usage = { input_tokens: 4, output_tokens: 3, cache_read_input_tokens: 10, cache_creation_input_tokens: 6, model: 'model' }
+const monitored = { run: 4, where: 'here', agent_monitoring: true, reporting_version: 2, native_usage_version: 1, lease: { fence: 7, expires_at: now + 300000 } }
+const tokens = { input: 4, output: 3, cache_read: 10, cache_write: 6 }
+const agent = 'claude_code'
+
+type Report = { run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
+function engine(send: (report: Report) => unknown) {
+  const store = new Map<string, unknown>()
+  let time = now
+  const $ = {
+    session: { id: async () => 'private-id' },
+    clock: { now: async () => time, sleep: () => new Promise(() => {}) },
+    store: {
+      get: async (key: string) => store.get(key),
+      keys: async () => [...store.keys()],
+      set: async (key: string, value: unknown) => store.set(key, JSON.parse(JSON.stringify(value))),
+      delete: async (key: string) => store.delete(key),
+    },
+    mcp: {
+      connect: async () => ({ isConnected: true, server: 'plugin:codebook:codebook' }),
+      call: async (server: string, name: string, args: Report) => {
+        if (server !== 'plugin:codebook:codebook' || name !== 'report_native_usage') throw new Error('untrusted')
+        const data = await send(args)
+        return { content: [], isError: !data, structuredContent: data ?? { error: { code: 'UNAVAILABLE' } } }
+      },
+    },
+  } as unknown as EngineInterface
+  return { $, advance: (ms: number) => { time += ms } }
+}
+
+test('the native host replays exactly the confirmed reading and keeps the store private', async () => {
+  const attempts: unknown[] = []
+  const { $ } = engine(args => { attempts.push({ tool: 'report_native_usage', args }); return { recorded: true, run: 4 } })
+  await startMeter($, undefined, 4, 7, monitored, now + 300000)
+  const key = await loopKey($)
+  noteRequest(key, usage, 'private-turn')
+  await checkpointMeter($, key)
+  await checkpointMeter($, key, true)
+  endMeter(key, 4)
+  const stored = (await $.store.keys()).filter(k => k.startsWith('codebook-native'))
+  expect(stored.length).toBe(1)
+  expect(JSON.stringify(await $.store.get(stored[0]!)).includes('private')).toBe(false)
+  expect((await completionMeter($, undefined, { run: 4, fence: 7 }))?.activity.tokens).toEqual(tokens)
+  await flushUsage($)
+  await flushUsage($)
+  expect(await usageStatus($)).toEqual([])
+  endMeter(key, 4)
+  expect(attempts).toEqual([{ tool: 'report_native_usage', args: {
+    run: 4, fence: 7, measured_at: now,
+    usage: { input_tokens: 20, cached_tokens: 10, output_tokens: 3, total_tokens: 23 },
+    activity: { agent, model: 'model', requests: { count: 1 }, tokens },
+  } }])
+})
+
+test('the dispatch of both boundary tools can precede the final step reading', async (host, on) => {
+  mock.store(on)
+  mock.clock(on, { now })
+  on('session.id', () => ({ value: 'ordering' }))
+  const reports: unknown[] = []
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
+  on('mcp.call', (_, e) => {
+    if (e.tool === 'report_native_usage') reports.push(e.args)
+    return { value: { content: [], isError: false, structuredContent: { recorded: true, run: 4 } } }
+  })
+  on('tool.call', async ($, e) => {
+    const data = String(e.tool) === tool + 'claim_work' ? monitored : { run: 4, recorded: true, where: 'here' }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  on('turn.step', async function* (_, e) {
+    const name = tool + (e.index === 0 ? 'claim_work' : 'complete_work')
+    const input = e.index === 0 ? { run: 4 } : { run: 4, fence: 7 }
+    if (e.index !== 1) await host.tool.call({ tool: name, ...input } as never)
+    return { turnId: 'turn', index: e.index, answer: '', toolUses: e.index === 1 ? [] : [{ name, input }],
+      stopReason: 'tool_use' as const, usage }
+  })
+  for (const index of [0, 1, 2]) {
+    const step = host.turn.step({ turnId: 'turn', index, model: 'model', messageCount: 1 })
+    while (!(await step.next()).done) { /* drain the native generator */ }
+  }
+  expect(reports.at(-1)).toEqual({
+    run: 4, fence: 7, measured_at: now + 2,
+    usage: { input_tokens: 60, cached_tokens: 30, output_tokens: 9, total_tokens: 69 },
+    activity: { agent, model: 'model', requests: { count: 3 }, tokens: { input: 12, output: 9, cache_read: 30, cache_write: 18 } },
+  })
+})
+
+test('outage, late acknowledgement, completion and a replacement preserve both cumulative totals', async () => {
+  const attempts: Report[] = []
+  const ledger = new Map<number, number>()
+  // Stand-in for the receiver. Completion, old and new readings all share this accounting.
+  const record = (fence: number, total: number) => ledger.set(fence, Math.max(ledger.get(fence) ?? 0, total))
+  const base = { run: 9, fence: 1, tokens, measured_at: now, requests: 1 }
+  const { $, advance } = engine(async report => {
+    attempts.push(report)
+    if (attempts.length === 1) return
+    if (attempts.length === 2) {
+      await saveUsage($, { ...base, tokens: { ...tokens, output: 6 }, measured_at: now + 60000, requests: 2 })
+    }
+    record(report.fence, report.usage.total_tokens)
+    return { recorded: true, run: report.run }
+  })
+  await saveUsage($, base)
+  await flushUsage($)
+  await flushUsage($)
+  expect(attempts.length).toBe(1)
+  advance(60000)
+  await flushUsage($)
+  expect(attempts[1]).toEqual(attempts[0])
+  record(1, 26)
+  await saveUsage($, { ...base, fence: 2 })
+  await flushUsage($)
+  await saveUsage($, base)
+  await flushUsage($)
+  expect(attempts.map(a => a.usage.total_tokens)).toEqual([23, 23, 26, 23])
+  expect([...ledger.values()]).toEqual([26, 23])
+})
+
+test('a long outage retains more than 64 attempts, bounded by time, and preserves measured zero', async () => {
+  const reports: Report[] = []
+  const { $, advance } = engine(report => { reports.push(report); return { recorded: true, run: report.run } })
+  const zero = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+  for (let run = 1; run <= 68; run++) await saveUsage($, { run, fence: 1, tokens: zero, measured_at: now, requests: 1 })
+  advance(30 * 86400000)
+  for (let i = 0; i < 9; i++) await flushUsage($)
+  expect(reports.length).toBe(68)
+  expect(reports[0]?.usage.total_tokens).toBe(0)
+  await saveUsage($, { run: 69, fence: 1, tokens, measured_at: now, requests: 1 })
+  advance(2 * 86400000)
+  await flushUsage($)
+  expect(reports.length).toBe(68)
+  expect((await usageStatus($))[0]).toContain('expired')
+})
+
+test('unknown readings withdraw undelivered totals and unmonitored or incompatible claims never queue', async () => {
+  const reports: Report[] = []
+  const { $ } = engine(report => { reports.push(report) })
+  for (const claim of [monitored, { ...monitored, agent_monitoring: false }, { ...monitored, native_usage_version: undefined }]) {
+    const id = 'child-' + String(claim.native_usage_version) + String(claim.agent_monitoring)
+    await startMeter($, id, 4, 7, claim, now + 300000)
+    const key = await loopKey($, id)
+    noteRequest(key, usage, 'turn')
+    await checkpointMeter($, key)
+    if (claim === monitored) {
+      noteRequest(key, null, 'turn', 'end_turn')
+      await checkpointMeter($, key)
+    }
+    await flushUsage($)
+    endMeter(key, 4)
+  }
+  expect(reports).toEqual([])
+})
+
+test('a multi-tool claim step is excluded, another worker cannot inherit it and expiry freezes the last reading', async () => {
+  const reports: Report[] = []
+  const { $, advance } = engine(report => { reports.push(report); return { run: report.run, recorded: true } })
+  const key = await loopKey($, 'worker')
+  await beginStep($, key)
+  await startMeter($, 'worker', 4, 7, monitored, now + 1000)
+  modelStep(key, usage, 'turn', 'tool_use', [{ name: tool + 'claim_work', input: { run: 4 } }, { name: 'Read', input: {} }])
+  await finishStep($, key)
+  await flushUsage($)
+  expect(reports).toEqual([])
+  modelStep(key, usage, 'turn', 'tool_use', [{ name: 'Read', input: {} }, { name: 'Read', input: {} }])
+  await checkpointMeter($, key)
+  noteRequest(await loopKey($, 'other'), usage, 'turn')
+  advance(2000)
+  noteRequest(await loopKey($, 'worker'), usage, 'expired')
+  await flushUsage($)
+  expect(reports.map(a => a.usage.total_tokens)).toEqual([23])
+})
+
+test('resuming a print worker needs the original session and both successful private connector receipts', () => {
+  const row = { sessionId: 'worker', isSidechain: false, timestamp: new Date(now).toISOString() }
+  const step = (id: string, name: string, input: unknown, modelUsage: unknown = usage) => ({ ...row, type: 'assistant',
+    requestId: 'request-' + id, message: { id, role: 'assistant', model: 'model', stop_reason: 'tool_use',
+      usage: modelUsage, content: [{ type: 'tool_use', id, name, input }] } })
+  const result = (id: string, data: unknown) => ({ ...row, type: 'user', message: { role: 'user',
+    content: [{ type: 'tool_result', tool_use_id: id, content: JSON.stringify(data) }] } })
+  const start = step('a', tool + 'claim_work', { run: 4 })
+  const middle = step('b', 'Read', { file: 'private' })
+  const extra = { ...middle, message: { ...middle.message, content: [{ type: 'text', text: 'private' }] } }
+  const end = step('c', tool + 'complete_work', { run: 4, fence: 7 })
+  const reply = result('c', { run: 4, where: 'here', recorded: true, status: 'completed' })
+  const rows = [start, result('a', monitored), middle, extra, end, reply]
+  const read = (values: unknown[], session = 'worker') =>
+    resumedReading(values.map(v => JSON.stringify(v)).join('\n'), session, false)
+  expect(read(rows)?.requests).toBe(3)
+  expect(read(rows)?.tokens.output).toBe(9)
+  expect(read(rows, 'other')).toBe(undefined)
+  expect(read(rows.slice(0, -1))).toBe(undefined)
+  expect(read([...rows, reply])).toBe(undefined)
+  expect(read([step('a', 'mcp__foreign__claim_work', { run: 4 }), ...rows.slice(1)])).toBe(undefined)
+  expect(read([start, result('a', { ...monitored, agent_monitoring: false }), ...rows.slice(2)])).toBe(undefined)
+  expect(read([...rows.slice(0, 2), step('b', 'Read', {}, null), end, reply])).toBe(undefined)
+  expect(read([...rows.slice(0, 4), step('c', tool + 'complete_work', { run: 4, fence: 8 }), reply])).toBe(undefined)
+})
+
+test('compact completion closes only on the same successful disposition', () => {
+  const request = { run: 4, fence: 7, format: 'compact', outcome: 'pass' }
+  const receipt = { story: 'story', status: 'completed', outcome: 'pass',
+    detail: { tool: 'station_detail', arguments: { story: 'story', id: 4, kind: 'completion' } } }
+  expect(confirmedCompletion(request, receipt)).toBe(true)
+  expect(confirmedCompletion(request, { ...receipt, recorded: false })).toBe(false)
+  expect(confirmedCompletion({ ...request, run: 6 }, receipt)).toBe(false)
+  expect(confirmedCompletion(request, { ...receipt, story: 'other' })).toBe(false)
+})

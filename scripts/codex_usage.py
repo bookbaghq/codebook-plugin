@@ -22,7 +22,7 @@ METERS = ("input_tokens", "output_tokens", "cached_input_tokens", "total_tokens"
 # Desktop sometimes clips a large MCP result between the pretty-printed receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
-MONITORING = re.compile(r',\s*"(?:agent_monitoring|reporting_version|verification_contract)"\s*:')
+MONITORING = re.compile(r',\s*"(?:agent_monitoring|native_usage_version|reporting_version|verification_contract)"\s*:')
 CASES = dict(version=1, cases=True, max_checks=50, max_cases=500)
 
 
@@ -59,6 +59,8 @@ def clipped_claim(text):
     fields = envelope["structuredContent"]
     # Require the known contract exactly, including JSON types (True == 1 in Python).
     allowed = {"agent_monitoring": True, "reporting_version": 2}
+    if "native_usage_version" in fields:
+        allowed["native_usage_version"] = 1
     if "verification_contract" in fields:
         contract = fields["verification_contract"]
         if not isinstance(contract, dict):
@@ -72,7 +74,7 @@ def clipped_claim(text):
             or not isinstance(header.get("lease"), dict) or type(header.get("run")) is not int):
         return {}
     return dict(run=header["run"], story=header["story"], where=header.get("where"),
-                lease={"fence": header["lease"].get("fence")}, **fields)
+                lease=header["lease"], **fields)
 
 
 def receipt(result):
@@ -135,7 +137,11 @@ def fork_start(meta):
 
 
 def reports(path, thread, since=0, roots=(), markers=None):
-    """Count only requests from a verified claim through its matching completion, inclusive."""
+    """Count only confirmed requests in a verified claim. An open interval ends at the
+    last complete native reading. Never carry its baseline into another conversation."""
+    snapshot = None
+    expires = None
+    resumed = None
     previous = (0,) * len(METERS)
     claim_story = None
     turn = model = active = None
@@ -174,6 +180,12 @@ def reports(path, thread, since=0, roots=(), markers=None):
             if row.get("type") != "event_msg":
                 continue
             kind = p.get("type")
+            if kind in ("task_started", "task_complete", "turn_aborted") and active:
+                if snapshot:
+                    yield snapshot
+                    # A subsequent turn needs a new fenced receipt before counting again.
+                    resumed = (active, snapshot, model, expires)
+                snapshot = active = None
             if kind == "task_started":
                 if born and p.get("thread_id") not in (None, thread):
                     return
@@ -185,16 +197,17 @@ def reports(path, thread, since=0, roots=(), markers=None):
                 item = p.get("item") or {}
                 op = operation(item)
                 boundary = None
+                lease_end = None
                 if markers and item.get("type") == "CommandExecution" and isinstance(item.get("id"), str):
                     boundary = markers.get(command_receipts.digest(item["id"]))
                     if boundary:
-                        op, marked_run, marked_fence = boundary
-                        if (op not in ("claim_work", "complete_work") or item.get("status") != "completed"
+                        op, marked_run, marked_fence, lease_end = boundary
+                        if (op not in ("claim_work", "complete_work", *command_receipts.RENEWALS) or item.get("status") != "completed"
                                 or item.get("exit_code") != 0 or not command_receipts.positive(marked_run)
                                 or not command_receipts.positive(marked_fence)):
                             active, overlap = None, True
                             continue
-                if op in ("claim_work", "complete_work"):
+                if op in ("claim_work", "complete_work", *command_receipts.RENEWALS):
                     if boundary:
                         # Only the host with the full reply can record this boundary.
                         run, fence, valid, story = marked_run, marked_fence, True, None
@@ -205,14 +218,40 @@ def reports(path, thread, since=0, roots=(), markers=None):
                         data = receipt(item.get("result") or {})
                         run, story = args.get("run"), data.get("story")
                         valid = type(run) is int and run > 0 and type(data.get("run")) is int and data["run"] == run
+                        lease = data.get("lease") or {}
                         if op == "claim_work":
-                            fence = (data.get("lease") or {}).get("fence")
+                            fence = lease.get("fence")
+                            if type(data.get("native_usage_version")) is int and data["native_usage_version"] == 1:
+                                lease_end = native_usage.unix_ms(lease.get("expires_at"))
+                                valid = valid and bool(lease_end) and not lease.get("expired")
                             valid = (valid and data.get("where") == "here" and data.get("agent_monitoring") is True
                                      and data.get("reporting_version") == 2)
+                        elif op in command_receipts.RENEWALS:
+                            fence = args.get("fence")
+                            valid = valid and type(fence) is int and lease.get("fence") == fence
+                            lease_end = native_usage.unix_ms(lease.get("expires_at"))
                         else:
                             fence = args.get("fence")
                             valid = valid and confirms_completion(args, data, claim_story)
-                    if op == "claim_work":
+                    if op != "claim_work" and valid and resumed and not active and not overlap:
+                        prior, saved, old_model, until = resumed
+                        at = native_usage.unix_ms(row.get("timestamp"))
+                        if (prior == {"run": run, "fence": fence} and model == old_model and previous
+                                and at and at <= until and (op == "complete_work" or lease_end)):
+                            # Exclude any intervening requests. Only the fenced request reopens it.
+                            usage = saved["usage"]
+                            offset = (usage["input_tokens"], usage["output_tokens"], usage["cached_tokens"],
+                                      usage["total_tokens"], saved["activity"]["tokens"]["reasoning"])
+                            base = tuple(n - d for n, d in zip(previous, offset))
+                            active, snapshot, expires = prior, saved, until
+                            items, requests, finished = [], saved["activity"]["requests"]["count"], False
+                            resumed = None
+                    if op in command_receipts.RENEWALS:
+                        if (valid and expires and active == {"run": run, "fence": fence} and lease_end
+                                and (native_usage.unix_ms(row.get("timestamp")) or expires + 1) <= expires):
+                            expires = max(expires, lease_end)
+                    elif op == "claim_work":
+                        resumed = snapshot = None
                         if active:
                             active, overlap = None, True
                         if (not valid or overlap or type(fence) is not int or fence < 1 or previous is None
@@ -220,7 +259,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                             overlap = True  # No trustworthy boundary for the next lease in this turn.
                             continue
                         active = {"run": run, "fence": fence}
-                        claim_story = story
+                        claim_story, expires = story, lease_end
                         base, items, requests, finished = previous, [], 0, False
                     elif active:
                         if (not valid or run != active["run"] or type(fence) is not int
@@ -234,7 +273,15 @@ def reports(path, thread, since=0, roots=(), markers=None):
             elif kind == "token_count":
                 info = p.get("info") or {}
                 old, previous = previous, counts(info.get("total_token_usage") or {})
-                if not active:
+                if not active or p.get("turn_id", turn) != turn or p.get("thread_id", thread) != thread:
+                    if active:
+                        active = None
+                    continue
+                at = native_usage.unix_ms(row.get("timestamp"))
+                if expires and (not at or at > expires):
+                    if snapshot:
+                        yield snapshot
+                    active = snapshot = None
                     continue
                 last = counts(info.get("last_token_usage") or {})
                 # Duplicate cumulative snapshots are common. A zero receipt
@@ -245,14 +292,22 @@ def reports(path, thread, since=0, roots=(), markers=None):
                     active = None
                     continue
                 requests += 1
-                if finished:
+                if finished or expires:
                     inp, out, cached, total, reasoning = (n - b for n, b in zip(previous, base))
-                    if completed >= since and 0 <= total <= 2147483647:
-                        activity = native_usage.station_activity({"items": items})
+                    if (at / 1000 if expires else completed) >= since and 0 <= total <= 2147483647:
+                        activity = {"agent": "codex", "turns": 1} if expires else native_usage.station_activity({"items": items})
                         activity.update(model=model, requests={"count": requests}, tokens={"reasoning": reasoning})
-                        yield dict(active, usage=dict(input_tokens=inp, output_tokens=out, cached_tokens=cached,
-                                                      total_tokens=total), activity=activity)
-                    active = None
+                        report = dict(active, usage=dict(input_tokens=inp, output_tokens=out, cached_tokens=cached,
+                                                         total_tokens=total), activity=activity)
+                        if expires:
+                            report["measured_at"] = max(at, snapshot["measured_at"] + 1 if snapshot else 0)
+                        snapshot = report
+                    if finished:
+                        if snapshot:
+                            yield snapshot
+                        snapshot = active = None
+    if active and snapshot:
+        yield snapshot
 
 
 
@@ -335,15 +390,20 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.execute("CREATE TABLE IF NOT EXISTS receipt (scope TEXT, run INTEGER, fence INTEGER, created INTEGER, "
                    "pending TEXT, attempts INTEGER DEFAULT 0, retry INTEGER DEFAULT 0, PRIMARY KEY(scope,run,fence))")
         db.execute("BEGIN IMMEDIATE")
+        if not any(r[1] == "measured_at" for r in db.execute("PRAGMA table_info(receipt)")):
+            db.execute("ALTER TABLE receipt ADD COLUMN measured_at INTEGER DEFAULT 0")
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
-        cursor = fingerprint + ":archives-v1"
+        cursor = fingerprint + ":native-v1"
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
         for report in discover(home, roots, cutoff, changed, runs, directory):
-            db.execute("INSERT OR IGNORE INTO receipt(scope,run,fence,created,pending) VALUES(?,?,?,?,?)",
-                       (fingerprint, report["run"], report["fence"], now, json.dumps(report)))
+            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at) VALUES(?,?,?,?,?,?) "
+                       "ON CONFLICT(scope,run,fence) DO UPDATE SET pending=excluded.pending, "
+                       "measured_at=excluded.measured_at, attempts=0, retry=0 "
+                       "WHERE excluded.measured_at > receipt.measured_at",
+                       (fingerprint, report["run"], report["fence"], now, json.dumps(report), report.get("measured_at", 0)))
         db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (cursor, now))
         due = db.execute("SELECT pending FROM receipt WHERE scope=? AND pending IS NOT NULL AND retry<=? "
                          "ORDER BY retry LIMIT 12", (fingerprint, now)).fetchall()
@@ -354,8 +414,8 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.commit()
 
         def acknowledge(report, duplicate):
-            db.execute("UPDATE receipt SET pending=NULL WHERE scope=? AND run=? AND fence=?",
-                       (fingerprint, report["run"], report["fence"]))
+            db.execute("UPDATE receipt SET pending=NULL WHERE scope=? AND run=? AND fence=? AND measured_at=?",
+                       (fingerprint, report["run"], report["fence"], report.get("measured_at", 0)))
             db.commit()
             print(json.dumps({"run": report["run"], "recorded": True, "duplicate": duplicate}))
 

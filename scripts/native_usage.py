@@ -6,6 +6,8 @@ import subprocess
 import re
 from pathlib import Path
 
+from command_receipts import RENEWALS, read_result, unix_ms
+
 
 # Report only category names, never matches or prompt text.
 PATTERNS = {
@@ -100,7 +102,11 @@ def rollout(path):
         raise OSError("Incomplete Codex archive") from error
 
 
-def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None):
+def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None, attempt=None):
+    """An opted-in supervisor has an independent, persisted claim before turn/start.
+    For that worker only, EOF or interruption can seal the last confirmed reading."""
+    measured_at = None
+    expires = attempt.get("expires") if attempt else None
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
               "cached_tokens": "cached_input_tokens", "total_tokens": "total_tokens"}
     reasoning = reasoning_base = None
@@ -113,6 +119,8 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
     active = observed = matched = prior_turn = False
     with rollout(path) as stream:
         for line in stream:
+            if not line.endswith("\n") and attempt:
+                break
             prefix = line[:320]
             if '"session_meta"' in prefix and not matched:
                 row = json.loads(line)
@@ -134,8 +142,29 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 context = row.get("payload") or {}
                 if (row.get("type") == "turn_context" and context.get("turn_id") == turn
                         and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}", context.get("model") or "")):
+                    if attempt and activity.get("model") not in (None, context["model"]):
+                        return None
                     activity["model"] = context["model"]
                     continue
+            if active and attempt and '"item_completed"' in prefix:
+                row = json.loads(line)
+                payload = row.get("payload") or {}
+                item = payload.get("item") or {}
+                if (row.get("type") == "event_msg" and payload.get("thread_id") == thread
+                        and payload.get("turn_id") == turn and item.get("type") == "McpToolCall"
+                        and item.get("server") == "codebook" and item.get("status") == "completed"
+                        and not item.get("error") and not (item.get("result") or {}).get("isError")):
+                    if item.get("tool") == "claim_work":
+                        return None  # A different station entered the supervisor's turn.
+                    if item.get("tool") in RENEWALS:
+                        args = item.get("arguments") or {}
+                        data = read_result(item.get("result") or {})
+                        lease = data.get("lease") or {}
+                        if (data.get("run") == args.get("run") == attempt["run"]
+                                and lease.get("fence") == args.get("fence") == attempt["fence"]
+                                and expires and (unix_ms(row.get("timestamp")) or expires + 1) <= expires):
+                            expires = max(expires, unix_ms(lease.get("expires_at")) or expires)
+                continue
             if not matched or '"event_msg"' not in prefix or not any(
                     tag in prefix for tag in ('"token_count"', '"task_started"', '"task_complete"', '"turn_aborted"')):
                 continue
@@ -144,6 +173,8 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 continue
             msg = row.get("payload") or {}
             if msg.get("type") == "task_started":
+                if active and attempt:
+                    break
                 if active:
                     return None
                 active = msg.get("turn_id") == turn
@@ -154,6 +185,12 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                     baseline = previous or dict.fromkeys(fields, 0)
                     reasoning_base = reasoning if previous is not None else 0
             elif msg.get("type") == "token_count":
+                if active and attempt:
+                    stamp = unix_ms(row.get("timestamp"))
+                    if not stamp or msg.get("turn_id", turn) != turn or msg.get("thread_id", thread) != thread:
+                        return None
+                    if expires and stamp > expires:
+                        break
                 counts = (msg.get("info") or {}).get("total_token_usage") or {}
                 if (not all(type(counts.get(key)) is int and counts[key] >= 0 for key in fields.values())
                         or counts["cached_input_tokens"] > counts["input_tokens"]
@@ -168,27 +205,45 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 if active and previous and any(counts[raw] < previous[key] for key, raw in fields.items()):
                     return None  # A reset breaks the cumulative interval.
                 if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
+                    last = (msg.get("info") or {}).get("last_token_usage")
+                    if attempt and last is not None and any(
+                            type(last.get(raw)) is not int or last[raw] != counts[raw] - (previous or baseline)[key]
+                            for key, raw in fields.items()):
+                        return None
                     requests += 1
+                    if attempt:
+                        measured_at = stamp
+                elif active and attempt and not observed:
+                    last = (msg.get("info") or {}).get("last_token_usage") or {}
+                    if all(type(last.get(k)) is int and last[k] == 0 for k in fields.values()):
+                        measured_at, requests = stamp, 1
                 previous = {key: counts[raw] for key, raw in fields.items()}
                 if active:
                     observed = True
             elif active and msg.get("turn_id") == turn and msg.get("type") in ("task_complete", "turn_aborted"):
                 if reporting_v2 and activity is not None and decisions and msg["type"] == "task_complete":
                     activity["model_refusals"] = min(64, max(activity.get("model_refusals", 0), sum(decisions.values())))
-                if not observed:
-                    return None
-                result = {key: previous[key] - baseline[key] for key in fields}
-                if (min(result.values()) < 0 or result["cached_tokens"] > result["input_tokens"]
-                        or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]):
-                    return None
-                if activity is not None:
-                    failed = activity.get("requests", {}).get("errors", 0)
-                    if requests or failed:
-                        activity.setdefault("requests", {})["count"] = requests + failed
-                    if type(reasoning) is int and type(reasoning_base) is int and 0 <= reasoning - reasoning_base <= result["output_tokens"]:
-                        activity["tokens"] = {"reasoning": reasoning - reasoning_base}
-                return result
-    return None
+                break
+        else:
+            if not attempt:
+                return None
+    if attempt:
+        if not measured_at:
+            return None
+        attempt["measured_at"] = measured_at
+    if not observed:
+        return None
+    result = {key: previous[key] - baseline[key] for key in fields}
+    if (min(result.values()) < 0 or result["cached_tokens"] > result["input_tokens"]
+            or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]):
+        return None
+    if activity is not None:
+        failed = activity.get("requests", {}).get("errors", 0)
+        if requests or failed:
+            activity.setdefault("requests", {})["count"] = requests + failed
+        if type(reasoning) is int and type(reasoning_base) is int and 0 <= reasoning - reasoning_base <= result["output_tokens"]:
+            activity["tokens"] = {"reasoning": reasoning - reasoning_base}
+    return result
 
 
 def completion_fence(turn, run):

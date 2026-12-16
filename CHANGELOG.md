@@ -5,6 +5,12 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.49.0 (2026-12-16)
+
+- Codex and Claude Code now deliver confirmed usage for interrupted monitored attempts to compatible CodeBook servers. A restart, a later completion and an earlier receipt all reconcile against the original claim. A replacement worker keeps its own usage.
+- Claude Code handles tools dispatched before their final model readings and can recover a completed print worker on an exact resume. Use the private plugin connector when multiple CodeBook connectors appear.
+- On macOS, run `python3 scripts/codex_usage_macos.py refresh` in the updated user plugin to refresh an existing local command host. The timer, approved folders, start time and receipts stay in place.
+
 ## 0.48.6 (2026-12-16)
 
 - The macOS Codex reporter can match successful claims and completions made through the installed local CodeBook host to the exact Codex command IDs. Run `python3 scripts/codex_usage_macos.py refresh` once for an existing timer to update the local host copy. Existing folders and the original start time stay unchanged.
