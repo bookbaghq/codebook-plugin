@@ -15,14 +15,14 @@
 // What is sent to CodeBook: the repository's host and "owner/name", never the address as git holds it (which may
 // carry a user name or a token) and never the folder.
 //
-// What is kept on this computer only (local.ts): the build folder of each repository, asked for beside "Use the
+// What is kept on this computer only (local.ts): the build folder of each repository, asked for after Yes to "Use the
 // factory for this?" when none is saved or it has moved, and "I always work outside the factory in this repository"
 // (/factory outside always), which CodeBook no longer keeps.
 
 import type { EngineInterface } from 'claude-code'
 
 import { call } from './connector'
-import { FOLDER_HEADER, folderAsk, folderNeed, folderQuestion, isOutsideAlways, noteAsked, repoKey, setOutsideAlways } from './local'
+import { folderAsk, folderNeed, folderQuestion, isOutsideAlways, noteAsked, repoKey, setOutsideAlways } from './local'
 
 /** What `checkout_factory` answers, as far as this module reads it. */
 export type CheckoutAnswer = {
@@ -331,7 +331,7 @@ const names = (known: Known): string => known.factories.map(name => `"${name}"`)
 /** The one line about the factory's standing decisions: how many, when CodeBook said, and where they are. */
 export function standingLine(known: Known): string {
   const count = typeof known.standing === 'number' ? `The factory has ${known.standing} standing decision${known.standing === 1 ? '' : 's'}; ` : ''
-  return `Standing decisions: ${count}manager_brief carries them in manager_brief.memory. Read it before anything else.`
+  return `Standing decisions: ${count}factory_guide carries them in factory_guide.memory. Read it before anything else.`
 }
 
 /** The line that keeps the question asked at each new job, after an answer. */
@@ -339,19 +339,23 @@ const askAgain = `At the next new coding job, ask "${QUESTION}" again.`
 
 /**
  * What the model reads when the session is in a factory's checkout: CodeBook's own words, then what only Claude Code
- * adds. With no answer yet it asks "Use the factory for this?" at each new coding job; after Yes it is the manager's
+ * adds. With no answer yet it gives only the routing question; after Yes it is the manager's
  * note for this job; after No, one line: this job works as usual.
  */
 export function contextText(checkout: Checkout, known: Known, answer: Answer | null = null, folder: string | null = null): string {
   if (answer === 'no') return `CodeBook: the person said No: this job works as usual, not through the factory. ${askAgain}`
-  const first = answer === 'yes'
-    ? [
-        `CodeBook: this folder (${checkout.top}) is a checkout of ${known.repository}, which the CodeBook factory ${names(known)} works on. In this session you are that factory's manager for every request that changes code, opens a pull request or merges one: use the codebook:factory-manager skill for it, and do not make the change yourself. A question or a read needs no story.`,
-        `The person said Yes: this job goes through the factory. ${askAgain}`,
-      ]
-    : [`CodeBook: this folder (${checkout.top}) is a checkout of ${known.repository}, which the CodeBook factory ${names(known)} works on. At the start of each new coding job here, before you do anything for it, ask the person with the AskUserQuestion tool: question "${QUESTION}", header "Factory", options "Yes" and "No". A new coding job is a request that would change code, open a pull request or merge one, and is not a continuation, correction or follow-up of the job you are already working on. Do not ask for a question, an explanation or a read, and do not ask again within the same job. An explicit request for the factory (/factory run, manage or follow, or "run this in the factory") is a Yes: do not ask. If nobody can be asked (you have no AskUserQuestion tool), work through the factory as the instructions below say: you are its manager for the request, use the codebook:factory-manager skill, and do not make the change yourself.`]
+  const here = `CodeBook: this folder (${checkout.top}) is a checkout of ${known.repository}, which the CodeBook factory ${names(known)} works on.`
+  // An earlier server may send unconditional manager instructions. Keep them out of
+  // the initial prompt, including when the answer arrives after session start.
+  if (answer === null) return [
+    here,
+    `For each new coding job (edit, PR or merge), your first question must be asked alone. Ask the person with the AskUserQuestion tool: question "${QUESTION}", header "Factory", options "Yes" and "No". If the tool is unavailable in interactive chat, ask there. Wait for the answer before scope, workflow, folder or story questions, manager calls or edits. Silence is not consent.`,
+    'Honor an explicit choice without asking. No or "outside the factory" means work directly without a story or manager calls. Yes or an explicit factory request means use the codebook:factory-manager skill. Only unattended Claude Code (claude -p) defaults to factory work.',
+    'Keep the choice across repositories, follow-ups and corrections for this job. Skip the question for reads, explanations and assigned station work. /factory outside turns off these prompts for this session.',
+  ].join('\n')
   return [
-    ...first,
+    `${here} In this session you are that factory's manager for every request that changes code, opens a pull request or merges one: use the codebook:factory-manager skill for it, and do not make the change yourself. A question or a read needs no story.`,
+    `The person said Yes: this job goes through the factory. ${askAgain}`,
     known.instructions ?? `Call the CodeBook connector's checkout_factory tool (repository "${checkout.name}", host "${checkout.host}") for the manager's instructions before the first such request.`,
     [
       'In Claude Code:',
@@ -370,14 +374,11 @@ export function contextText(checkout: Checkout, known: Known, answer: Answer | n
  * the saved one. Not after a No (the job works as usual), and not after "Not now" in this session.
  */
 export async function folderNote($: EngineInterface, checkout: Checkout, known: Known, answer: Answer | null): Promise<string | null> {
-  if (answer === 'no') return null
+  if (answer !== 'yes') return null
   const need = await folderNeed($, checkout.name, checkout.top)
   if (need === null) return null
   await noteAsked($, checkout.name, known.factoryIds?.[0] ?? null)
-  const when = answer === 'yes'
-    ? 'Before the factory\'s work here starts, ask for the build folder.'
-    : `When you ask "${QUESTION}", ask this as a second question in the same AskUserQuestion call (header "${FOLDER_HEADER}"); after a No, drop it.`
-  return `CodeBook plugin, build folder: ${folderAsk(known.repository, need, checkout.top)} ${when} After the answer, confirm it in one line as the plugin's note says. The question is "${folderQuestion(known.repository)}" word for word.`
+  return `CodeBook plugin, build folder: ${folderAsk(known.repository, need, checkout.top)} After the answer, confirm it in one line as the plugin's note says. The question is "${folderQuestion(known.repository)}" word for word.`
 }
 
 /** One line for a session that has left a factory's checkout it was told about. */

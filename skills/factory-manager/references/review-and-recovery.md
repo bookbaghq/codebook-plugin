@@ -31,7 +31,8 @@ Read the relevant case for a person review, waiting question, failed run or fina
   Never `approve_station` in place of an answer.
 - **A story waiting for another story** (`waiting.on: "story"`): nothing for you or the worker to do. Say which story it waits
   for (`waiting.waits_for`); a fresh run starts by itself when that one is through. Only the person lifts the wait, on the card.
-- **A station in CodeBook's cloud** (`runs: "cloud"`): say it runs there and keep following.
+- **A station worked outside** (`runs: "outside"`, an outside runtime such as Cursor or Devin on the person's own
+  account): say it runs there and keep following.
 - **Stuck or failed**: read the station's summary and decide. Retry a failed run with guidance that names what
   failed (`start_card { story, guidance }`), or send the story to the station that can fix it (`send_card`). After two
   retries for the same cause, stop retrying and say in one line what blocks it (`stop_card` when a run is still
@@ -43,10 +44,10 @@ To steer a Run here story use `assign_work`, `start_card`, `send_card`, `stop_ca
 description?, priority?, labels?, story_points? }`, `delete_card { factory, card, confirm_title }` (rule 1). To ask the
 person for a decision or information only they can provide about a card, `ask_person { factory, card, question,
 choices? }` (it goes on the card and in their `needs_you`), and ask it in the chat too: one sentence that says what
-only they can give. Never a question about delivery. To ask an agent a question use
-`ask_agent`: its `answer_here` names the agent, the call that fetches its skill (`manager_brief { factory, agent }`)
-and the call for its reply (`story_comment { story, agent }`); spawn a sub-agent with that skill to answer, and post
-the answer with `story_comment` as that agent.
+only they can give. Never a question about delivery. To learn what an agent's station did or found, read its run
+(`story_status`: the run's summary) or the card's `story_trail` (its notes, comments and artifacts). When that does
+not answer, fetch the agent's skill (`factory_guide { factory, agent }`), spawn a sub-agent with it to answer, and post
+the answer with `story_comment { story, agent }` as that agent.
 
 ## 6. Finish
 
@@ -55,6 +56,26 @@ short summary per story: its pull request(s), the runs (here, on the person's ow
 (test reports), what you decided on the way (each split, order, retry and model, one line each), what was not checked
 and why (a stand-in used, a check skipped), and the link on app.codebook.work, where the card holds every comment,
 run, artifact and pull request.
+
+## Repository governance
+
+1. After factory selection, read the host's effective rules through `factory_guide { factory, workflow, governance_repository, target_branch? }` using the repository's full name. Include `pull_request` for the GitLab approval state once published. If the server lacks this lookup, report the limitation. Check all required services and the actual target branch. A detected check alone gives no right to call its issuer.
+2. Match the repository to `connections.apps[].service_id`. Use the approved connection's [skill and enabled schemas](factory-tools.md#connection-skills) through CodeBook. Read the current rules and all pages, then the plan for proposed files. Preserve independent requirements from the board, repository and each enforcing provider. Treat observed rules as informational. Keep secrets on the server.
+3. Compare required work with the assigned stations. Reuse a matching independent review of the exact commit. Where an agent review is allowed and none is assigned, dispatch a temporary independent code reviewer under the manager's existing authority and parallel limit. In Claude Code use `codebook:governance-reviewer`. In Codex start a separate read-only reviewer with the [same instructions](../../../agents/governance-reviewer.md) when delegation is permitted. Give it the authorized checkout, base and head IDs, diff, criteria, applicable rules and test evidence. Keep independent review open until the report comes back. Resolve findings and repeat the review if the head changes. Record its findings and commit on the story. No saved columns, settings or grants change. If an independent agent is unavailable, keep that requirement open. Send required human, security or owner approvals to eligible people. A review report cannot stand in for a provider's required evidence.
+4. Inspect `governance` on claims, declarations and lease renewals. On a changed revision, re-read requirements for the affected repository, notify the worker and adapt the remaining work. Check the actual changed paths again before publication. Resolve blocks first. Recheck after each push or retarget and before reporting readiness. A stale decision or unavailable required source cannot clear a merge.
+
+## MadeBook story risk
+
+For a MadeBook app in CodeBook, use its approved service first. Read `governance` with the published PR number. If a current matching review requests the story rating and the skill exposes `supply_story_risk`, call it once with the completed builder run and PR number. CodeBook verifies the publication and retrieves the frozen original rating. Read governance again before any retry. When `risk_exceeds_story` is true, arrange independent review of that commit following the procedure above. Keep each human approval open. Never revise the saved rating to make the check pass. Leave a missing publication, disabled operation or conflict for the authorized manager. Never use a separate credential to bypass a disabled connection.
+
+For an older factory with a separately approved MadeBook manager connection only:
+
+For a linked MadeBook PR call `madebook_pull_request_verdict` with the assigned repository and PR number after publication and again if its merge waits on compliance. A missing story rating and a code change that exceeded the rating are different cases. Only an open `manager_request` of kind `story_risk` asks the manager for data.
+
+1. Verify the original story against `story_status.story`, its frozen run brief and the CodeBook publication receipt. Use the signed-in manager’s own records. Never guess from a branch, PR text, worker opinion, MadeBook’s assessment or a later change to the card.
+2. Run `node scripts/manager-story-risk.mjs` from the installed plugin with a JSON object on standard input. Include only `request` (the manager_request), `story` (story, reference and repository.name from status), `brief` (job and card.key, card.reference, card.risk.level) and `publication` (run, pull_request and head_sha from the matching factory_publications entry). Keep credentials, fences, notes and full briefs out of it. Stop on missing data or a mismatch.
+3. Pass the validated output to `madebook_submit_story_risk` on the manager connection only. If the tool is unavailable, give the authorized manager the verified story ID and original rating for **Enter the manager’s answer** on that MadeBook PR. No TokenFox account is necessary. Never send keys in chat.
+4. Read the current verdict again. A new commit needs its own request and verified publication. A higher code risk, an approval requirement or any other open check still follows its own rule. A manager response can never approve, mark ready or merge a PR. Do not ask anyone to turn off a rule to supply a missing rating.
 
 **A story at Done can still leave work for the person.** Read the current `story_status.done`, `needs_you` and its pull request result. Use CodeBook's publication provenance and merge decision for this PR. A branch prefix proves no ownership. When the factory is checking or reconciling its own PR, follow its result. When `story_status.done.needs_person` is true, show `done.sentence` and the specific pull request link. If the server explicitly leaves an outside PR for the person, explain that remaining review once and continue other work. An older server can record this decision as `merge: "left_for_person"` in `story_trail`. A completed host merge or a current factory-owned merge needs no approval question.
 

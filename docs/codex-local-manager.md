@@ -1,5 +1,7 @@
 # Codex local factory manager
 
+An interactive Codex manager uses the same [connection skills](../skills/factory-manager/references/factory-tools.md#connection-skills) as Claude Code. The server supplies the lookup in `factory_guide`. The local supervisor does not fetch every app’s instructions or give workers manager permissions.
+
 When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
 An agent's approval request is always asked in chat (since 7 Dec 2026 there is no setting to keep it on the board). The local manager continues other eligible work while it waits and surfaces the details when asked.
@@ -16,9 +18,9 @@ python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 
 Run here workers use the signed-in local subscription. CodeBook records actual native usage as receipts arrive. The `local_tokens_used` status field counts acknowledged gross tokens. Pending measurements can arrive while other workers are running. The provider's subscription limits, access permissions, factory pause and configured concurrency still apply.
 
-To upgrade a supervisor that has a saved token ceiling, use its existing script to stop it and wait until `status` shows `running: false`. Install the updated plugin, then run its `start` command with the same factory, workflow and checkout. Remove `--local-token-budget` from any old launch command. The supervisor retires the old ceiling and preserves the event cursor, assigned work, fences, usage receipts and pending operator decisions. A previous trial checkpoint is retained under `previous_token_trial`.
+To upgrade a supervisor started with `--local-token-budget`, use its existing script to stop it and wait until `status` shows `running: false`. Install the updated plugin, then run its `start` command with the same factory, workflow and checkout, without `--local-token-budget`. The supervisor drops the old budget and preserves the event cursor, assigned work, fences, usage receipts and pending operator decisions. A previous trial checkpoint is retained under `previous_token_trial`.
 
-When the factory advertises local harness connections, the signed-in Codex supervisor registers its station capability. A Claude Code session running `/factory manage` registers the same capability with its Claude subscription. Use `--manage-ready` on the Codex supervisor to take web-started station assignments. Select the connection in the factory settings. The local manager checks the selection before dispatch, and the server checks the selected connection again when the worker claims the station. Both clients support station work. A standalone manager-chat model request requires a connection that advertises that additional capability.
+CodeBook runs no agent itself (since 12 December 2026): every agent station is worked by a connected session, so there is no connection to register or select. Use `--manage-ready` on the Codex supervisor to take web-started station assignments that wait for you; the server checks the claim when the worker claims the station. A Claude Code session running `/factory manage` watches a workflow the same way. Both clients support station work.
 
 A first start with no assignments observes CodeBook events with zero model calls. To follow a single existing story in this mode, select its ID with the following command. Any active station lease stays with its current worker.
 
@@ -28,7 +30,7 @@ python3 scripts/codex-manager.py follow --factory FACTORY_ID --workflow wf22 --s
 
 To manage the whole local workflow, add `--manage-ready` when starting the supervisor. It rechecks CodeBook’s current Run here assignments for this account and dispatches an unclaimed agent station even when another signed-in client confirmed the story. It also confirms manager-ready local backlog items after checking the approval and dependency rules. The confirmation journal records which stories this supervisor created. Each station worker still needs its own live claim. Human decisions, existing leases and repository capability holds stay visible in their normal locations. Subsequent starts preserve the saved workflow opt-in. With explicit story assignments alone, the supervisor limits dispatch to those stories and its previously adopted work.
 
-The supervisor lists pending station decisions, budget and governance holds, draft publication and personal story questions for followed stories or the managed workflow under `settings_questions` in `status`. It refreshes these from CodeBook, even while a station is waiting for an execution connection. On a macOS or Linux desktop with notifications enabled, the notification tells you that a decision is waiting. The question itself appears in your chat. Continue your CodeBook-connected Factory manager chat in Codex or ChatGPT as usual. On its next Factory turn the manager reads addressed questions, shows what each one would authorize and asks for your answer. An idle chat stays idle until its next turn. The `questions_in_chat` field in `status` gives the exact connector call for this workflow and works with the supervisor stopped.
+The supervisor lists pending station decisions, budget and governance holds, draft publication and personal story questions for followed stories or the managed workflow under `settings_questions` in `status`. It refreshes these from CodeBook. On a macOS or Linux desktop with notifications enabled, the notification tells you that a decision is waiting. The question itself appears in your chat. Continue your CodeBook-connected Factory manager chat in Codex or ChatGPT as usual. On its next Factory turn the manager reads addressed questions, shows what each one would authorize and asks for your answer. An idle chat stays idle until its next turn. The `questions_in_chat` field in `status` gives the exact connector call for this workflow and works with the supervisor stopped.
 
 To receive notifications alongside an older supervisor, run these commands from the updated plugin package. The watcher uses the saved manager checkout and follows its current story and workflow ownership. It reads the signed-in person’s questions every three minutes. Starting and stopping the watcher leaves station controls and workers alone.
 
@@ -79,11 +81,15 @@ python3 scripts/codex-manager.py git-enroll --factory FACTORY_ID --workflow wf22
 python3 scripts/codex-manager.py git-status --factory FACTORY_ID --workflow wf22 --repo OWNER/NAME
 ```
 
-Enrollment creates one Ed25519 device identity for the factory, workflow, repository and canonical clone in the operator’s local login Keychain. Repeating the command displays the same public information. Pair it with the connector's `pair_run_here_git` tool (from the manager chat): that repository, the printed clone path and public key; compare its SHA-256 fingerprint. The supervisor reads the pairing back from `manager_brief.you.git_pairings`. The signed-in status command reports whether the local identity matches the saved pairing. Each repository needs its own enrollment. Removing the pairing with `unpair_run_here_git { factory, repository }` withdraws access for that clone. A changed clone requires an explicit enrollment and pairing.
+Enrollment creates one Ed25519 device identity for the factory, workflow, repository and canonical clone in the operator’s local login Keychain. Repeating the command displays the same public information. Pair it with the connector's `pair_run_here_git` tool (from your Codex or Claude Code session): that repository, the printed clone path and public key; compare its SHA-256 fingerprint. The supervisor reads the pairing back from `factory_guide.you.git_pairings`. The signed-in status command reports whether the local identity matches the saved pairing. Each repository needs its own enrollment. Removing the pairing with `unpair_run_here_git { factory, repository }` withdraws access for that clone. A changed clone requires an explicit enrollment and pairing.
 
-Runs at once on this computer and the stations kept in CodeBook's cloud are not CodeBook's: the supervisor reads them from the CodeBook plugin's file on this computer, `~/.codebook/your-computer.json` (`CODEBOOK_COMPUTER_FILE` names another), which `/factory computer` in Claude Code writes. Without it, at most 3 runs work at once and no station is kept in the cloud. A run waiting here at a station kept in the cloud is moved there with `set_station_cloud`.
+Runs at once on this computer is not CodeBook's: the supervisor reads it from the CodeBook plugin's file on this computer, `~/.codebook/your-computer.json` (`CODEBOOK_COMPUTER_FILE` names another), which `/factory computer` in Claude Code writes. Without it, at most 3 runs work at once.
 
 The protected signer requires macOS, an available Swift toolchain and an unlocked login Keychain. Its operations are noninteractive. The supervisor holds paired work when the store, restricted worker profile, paired service or enrollment is unavailable. Resolve the reported cause before using `retry` for the held story. After the supervisor collects its claim in the paired worker thread, the worker creates and declares its per-run worktree and branch, then uses `factory_git_fetch` and `factory_git_push`. These Git tools return transfer receipts. The native operator handles Git packs, TLS and device signatures outside the model. The server approves each short-lived operation against the current fence and branch. A lost push confirmation requires checking the branch before explicitly retrying. The `last_git_receipt` in manager status records the most recent verified operation.
+
+## Repository governance
+
+Read [repository governance](../skills/factory-manager/references/review-and-recovery.md#repository-governance) after the factory choice. Compare the host and connected app requirements before assigning work. Recheck on changed lease responses and before publication. Workers hand the original receipt to the manager. For a required independent agent review with no matching station, use a separate read-only reviewer following [the reviewer instructions](../agents/governance-reviewer.md) when permitted. If the manager cannot delegate, keep the requirement open. The supervisor never supplies a human approval.
 
 ## Project knowledge, policy and measurement
 
@@ -93,7 +99,7 @@ A Codex station worker follows the same [knowledge contract](../skills/factory-m
 - MadeBook supplies only the policy and approval constraints configured for this factory.
 - EvalBook supplies measurement: whether agents and changes produce better results.
 
-The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reports missing or stale guidance with `report_knowledge_gap`. When the connection does not offer one of them, it names the missing operation, records the gap with `run_note` and continues. The supervisor's own notes and your private manager memory are never handed to a worker.
+The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reports missing or stale guidance with `report_knowledge_gap`. When the connection does not offer one of them, it names the missing operation, records the gap with `run_note` and continues. The supervisor's own notes and the factory notes are never handed to a worker, beyond the standing decisions in its brief.
 
 **Check what you have.** Record what you observe, not what a guide says:
 
@@ -114,3 +120,88 @@ The supervisor reads the final native counters for its assigned turn and sends o
 Each new station starts a fresh thread with a 64,000-token automatic compaction threshold. This applies only to supervisor-created threads. Store the task checkpoint, repository revision and evidence on the story so the next station can retrieve what it needs.
 
 A personal question carries the affected story and an exact question ID. The supervisor delivers it to the owning chat even when its blocker has no matching action. The interactive manager records the person’s words and follows their guidance there. A refusal or deferral keeps the story on hold.
+
+## Interactive Codex usage
+
+When Codex Desktop or a CLI worker claims a station directly, the manager does not own its thread.
+The optional reporter reads Codex’s local index and native meter records for the checkout trees you choose.
+Use Python 3.9 or newer and the signed-in Codex CLI with your trusted CodeBook OAuth server named `codebook`.
+Run the following from the installed plugin directory on macOS.
+
+```sh
+python3 scripts/codex_usage_macos.py install --root /path/to/workspace --root /path/to/checkouts
+launchctl print "gui/$(id -u)/work.codebook.codex-usage"
+python3 scripts/codex_usage_macos.py status
+python3 scripts/codex_usage_macos.py refresh
+python3 scripts/codex_usage_macos.py remove
+```
+
+The first command starts reporting from installation time. The second checks the timer. The last stops
+it and removes its private program copy. Linked installs follow upgrades automatically. Keeping the same
+roots preserves the start time. The timer runs every 90 seconds while signed in and catches up after sleep.
+
+On macOS or Linux, preview a specific past run locally. Replace the timestamp with the earliest completion
+time in Unix seconds. Use `sync` to submit the same selection. To automate on Linux, schedule the sync
+command with a fixed start time and omit `--run`. Only reports from the last 31 days are eligible.
+
+```sh
+python3 scripts/codex_usage.py preview --root /path/to/workspace --since 1797000000 --run 123
+python3 scripts/codex_usage.py sync --root /path/to/workspace --since 1797000000 --run 123
+```
+
+Each monitored v2 claim requires a successful CodeBook receipt and a matching completion in the same turn.
+The reporter counts the model requests that issued those two calls and all requests between them.
+Keep `activity.agent` as `codex` when submitting AgentSmith results on a Codex claim. Include
+`verification.harness` set to `agentsmith` only when `verification_contract.harness` is true.
+The reporter accepts the original v2 verification contract and its harness and evidence extensions.
+When you request a compact completion, the reporter matches its story, run, lease fence, outcome
+and completion detail to the monitored claim and tool call. These checks keep the story and detail local.
+It excludes setup, follow-up conversation and other stations in the turn. It skips copied parent history, general chat forks,
+overlapping claims, changed models and inconsistent usage. It sends the model, measured input, cached,
+output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
+No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
+
+The supervisor and interactive reporter both read compressed Codex rollouts. They check the entire
+compressed file before accepting a receipt. The supervisor keeps new measured receipts with a valid
+claim fence in its private queue for retries for up to 31 days, backing off to hourly retries while
+running. Missing measurements or claim receipts remain flagged after eight attempts.
+
+Desktop can compress either an active or archived rollout. The reporter checks the indexed file and its
+compressed sibling when the index still names the original. Reading Zstandard requires Python 3.14 or
+a zstd executable in /usr/bin, /opt/homebrew/bin or /usr/local/bin. A spawned worker must have a
+matching parent ID and a new turn with its own claim, completion and consistent counters. The reporter
+never tries to infer claims from shell commands, helper scripts or chat text. Use the native CodeBook
+tools for interactive work or the supervisor for assigned turns. Run preview to check a known run.
+A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps.
+
+### Local Codex commands on macOS
+
+Run `python3 scripts/codex_usage_macos.py refresh` in the installed plugin directory after upgrading
+an existing macOS reporter to 0.48.6. This updates the local host copy used by scripts and preserves
+the approved folders, start time and delivery queue. Direct MCP calls continue to work as before.
+
+A script using the installed local host’s CodeBook observer can now retain a claim or completion even
+if it prints only part of the reply. The host checks the successful server response and the indexed
+working directory. The private command journal stores hashed thread, command and story IDs, the
+operation, run, fence and time. Entries age out of matching after 31 days and are pruned on later
+writes. No shell arguments, output or chat content enter this journal.
+
+Keep each boundary in its own successful command in the same Codex turn. The reporter needs both
+command IDs in the original rollout, monitoring enabled on the claim, a matching lease and consistent
+native counters. Separate scripts that bypass this host, interrupted commands, concurrent leases and
+runs without original measurements can still be missing. Refresh cannot recover earlier shell calls.
+
+The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.
+Acknowledgement clears the pending measurements. A failed sync backs off up to one hour between attempts.
+The server checks the signed-in person, run and claim fence and deduplicates retries. No model turn is started.
+
+### Following plugin updates on macOS
+
+Installing from the enabled user plugin in the default Claude cache links
+the timer to that installation. A first installation still needs the folders
+you approve. For an existing timer, run `python3 scripts/codex_usage_macos.py refresh`
+once after updating the user plugin. The launch schedule, folders and receipt
+history stay unchanged. Future ticks use the current enabled release. A disabled,
+missing or inconsistent plugin pauses reporting. Run `status` to check the link.
+Refresh never creates a timer. A checkout or custom Claude directory can still
+use a standalone copy with `install`. Use `remove` to stop and remove the timer.

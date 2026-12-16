@@ -137,15 +137,15 @@ test('gh pr merge is read like a push and a pull request: where it runs and the 
   expect(readCommand('sh -c "gh pr merge 12"')).toBeNull()
 })
 
-test('in a factory\'s checkout the conversation is given the manager\'s instructions as CodeBook words them, and CodeBook is told only the host and the name', async ($, on) => {
+test('the initial prompt holds back manager instructions and the lookup sends only host and name', async ($, on) => {
   const w = world(on)
   await $.session.start({ cwd: '/work/shop' } as never)
   const text = await blockOf($)
   expect(text).toContain('this folder (/work/shop) is a checkout of acme/shop, which the CodeBook factory "Shop" works on')
   // With no answer yet the note asks "Use the factory for this?" first; the manager's skill is for a Yes (or nobody to ask).
-  expect(text).toContain(`ask the person with the AskUserQuestion tool: question "${QUESTION}"`)
+  expect(text).toContain(`Ask the person with the AskUserQuestion tool: question "${QUESTION}"`)
   expect(text).toContain('use the codebook:factory-manager skill')
-  expect(text).toContain(INSTRUCTIONS)
+  expect(text).not.toContain(INSTRUCTIONS)
   expect(text).toContain('/factory outside')
   // Asked once, by host and name: not the address git holds (it carries a token here) and not the folder.
   expect(w.asked).toEqual([{ repository: 'Acme/Shop', host: 'github.com' }])
@@ -157,17 +157,18 @@ test('in a factory\'s checkout the conversation is given the manager\'s instruct
   expect(w.asked.length).toBe(1)
 })
 
-test('session.start adds one standing-decisions line in a factory checkout and none elsewhere', async ($, on) => {
-  world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, standing_decisions: 3 }] }) })
+test('only Yes adds the standing-decisions line in a factory checkout and none elsewhere', async ($, on) => {
+  const w = world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, standing_decisions: 3 }] }) })
   await $.session.start({ cwd: '/work/shop' } as never)
-  const text = await blockOf($)
-  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; manager_brief carries them in manager_brief.memory. Read it before anything else.'])
+  expect(await blockOf($)).not.toContain('Standing decisions:')
+  const text = (await ask($, w, 'Yes')).context?.[0]
+  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; factory_guide carries them in factory_guide.memory. Read it before anything else.'])
   expect(await noteOf($)).toEqual([])
 })
 
-test('session.start adds the standing-decisions line without a count when CodeBook sent none, and none elsewhere', async ($, on) => {
+test('Yes adds the standing-decisions line without a count when CodeBook sent none, and none elsewhere', async ($, on) => {
   const w = world(on)
-  expect(await blockOf($)).toContain('Standing decisions: manager_brief carries them in manager_brief.memory.')
+  expect((await ask($, w, 'Yes')).context?.[0]).toContain('Standing decisions: factory_guide carries them in factory_guide.memory.')
   w.cwd = '/tmp/notes'
   expect(await blockOf($)).toBeNull()
 })
@@ -208,7 +209,7 @@ test('signed out, nothing is added, nothing fails, and CodeBook is not tried aga
   await w.clock.advance(6 * 60 * 1000)
   const late = await noteOf($, 'now signed in')
   expect(late.length).toBe(1)
-  expect(late[0]).toContain(INSTRUCTIONS)
+  expect(late[0]).toContain(QUESTION)
 })
 
 test('offline, a prompt waits two seconds at most, once, and goes on with nothing added', async ($, on) => {
@@ -238,7 +239,7 @@ test('moving to another folder says the factory\'s rules no longer apply, once; 
   await w.clock.advance(61 * 1000)
   const back = await noteOf($, 'back again')
   expect(back.length).toBe(1)
-  expect(back[0]).toContain(INSTRUCTIONS)
+  expect(back[0]).toContain(QUESTION)
 })
 
 test('outside a station\'s run, a push, a pull request and a merge in the checkout are put to the person; everything else runs as the engine decides', async ($, on) => {
@@ -393,13 +394,13 @@ test('what the model itself asked CodeBook is kept, so the plugin does not ask a
   const w = world(on)
   // The model called checkout_factory (as the connector's instructions tell every host to): no second question from the plugin.
   await $.tool.call({ tool: OWN + 'checkout_factory', repository: 'https://github.com/acme/shop.git' } as never)
-  expect((await noteOf($))[0]).toContain(INSTRUCTIONS)
+  expect((await noteOf($))[0]).toContain(QUESTION)
   expect(w.asked).toEqual([])
 })
 
 test('the note says what only Claude Code does, and falls back to the tool when CodeBook sent no text', async () => {
   const checkout = { top: '/work/shop', host: 'github.com', name: 'Acme/Shop', key: 'github.com/acme/shop' }
-  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, outside: false, factories: ['Shop', 'Billing'], instructions: null })
+  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, outside: false, factories: ['Shop', 'Billing'], instructions: null }, 'yes')
   expect(bare).toContain('the CodeBook factory "Shop", "Billing" works on')
   expect(bare).toContain('Call the CodeBook connector\'s checkout_factory tool (repository "Acme/Shop", host "github.com")')
   expect(bare).toContain('A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.')
@@ -407,20 +408,20 @@ test('the note says what only Claude Code does, and falls back to the tool when 
 
 // ── "Use the factory for this?" at the start of every new coding job (SD-402) ──
 
-test('the note asks "Use the factory for this?" at the start of every new coding job and still carries CodeBook\'s instructions', async ($, on) => {
+test('the first question stands alone even with an older server that sends unconditional manager instructions', async ($, on) => {
   world(on)
   await $.session.start({ cwd: '/work/shop' } as never)
   const text = await blockOf($)
-  expect(text).toContain('CodeBook: this folder (/work/shop) is a checkout of acme/shop, which the CodeBook factory "Shop" works on. At the start of each new coding job here, before you do anything for it, ask the person with the AskUserQuestion tool: question "Use the factory for this?", header "Factory", options "Yes" and "No".')
-  expect(text).toContain('A new coding job is a request that would change code, open a pull request or merge one, and is not a continuation, correction or follow-up of the job you are already working on.')
-  expect(text).toContain('Do not ask for a question, an explanation or a read, and do not ask again within the same job.')
-  expect(text).toContain('An explicit request for the factory (/factory run, manage or follow, or "run this in the factory") is a Yes: do not ask.')
-  expect(text).toContain('If nobody can be asked (you have no AskUserQuestion tool), work through the factory as the instructions below say: you are its manager for the request, use the codebook:factory-manager skill, and do not make the change yourself.')
-  // CodeBook's own words follow unchanged, then what only Claude Code adds, then the standing decisions.
-  expect(text).toContain(INSTRUCTIONS)
-  expect(text).toContain('In Claude Code:')
-  expect(text).toContain('Standing decisions:')
-  // No answer yet: the manager's own sentence is not given, and a push is still put to the person as today.
+  expect(text).toContain('first question must be asked alone')
+  expect(text).toContain(`question "${QUESTION}", header "Factory", options "Yes" and "No"`)
+  expect(text).toContain('Wait for the answer before scope')
+  expect(text).toContain('outside the factory')
+  expect(text).toContain('follow-ups and corrections')
+  expect(text).toContain('Skip the question for reads, explanations and assigned station work')
+  expect(text).toContain('unavailable in interactive chat, ask there')
+  expect(text).not.toContain(INSTRUCTIONS)
+  expect(text).not.toContain('Standing decisions:')
+  expect(text).not.toContain('Build folder for')
   expect(text).not.toContain(MANAGER)
   expect((await check($, 'git push origin main')).decision).toBe('ask')
   expect(await noteOf($)).toEqual([])

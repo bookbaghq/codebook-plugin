@@ -137,6 +137,8 @@ class Host:
         self.git_requests = queue.Queue()
         self.accept_git = bool(development and development.get("git_pairing"))
         self.serial = 0
+        self.startup = {}
+        self.startup_lock = threading.Lock()
         self.approval_threads = set()
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -148,6 +150,17 @@ class Host:
         try:
             for line in self.proc.stdout:
                 message = json.loads(line)
+                if message.get("method") == "mcpServer/startupStatus/updated":
+                    params = message.get("params") or {}
+                    connection = native_usage.server_result(params)
+                    if connection:
+                        with self.startup_lock:
+                            if len(self.startup) >= 128 and params["threadId"] not in self.startup:
+                                self.startup.pop(next(iter(self.startup)))
+                            events = self.startup.setdefault(params["threadId"], [])
+                            if len(events) < 64:
+                                events.append(connection)
+                    continue
                 if (message.get("method") == "item/tool/call" and "id" in message and ((message.get("params") or {}).get("tool") == CLAIM_TOOL
                         or (self.accept_git and (message.get("params") or {}).get("tool") in paired_git.TOOLS))):
                     self.git_requests.put(message)
@@ -174,6 +187,16 @@ class Host:
             elif msg.get("id") == self.serial:
                 if "error" in msg:
                     raise Refused(f"Codex refused {method} (RPC {msg['error'].get('code')}); inspect the dedicated thread.")
+                if (method == "mcpServer/tool/call" and params.get("server") == "codebook"
+                        and params.get("tool") in ("claim_work", "complete_work")
+                        and getattr(self, "observer", None) and params.get("threadId") == self.observer
+                        and os.environ.get("CODEX_TOOL_CALL_ID")):
+                    try:
+                        import command_receipts
+                        command_receipts.observe(params, msg["result"])
+                    except Exception:
+                        # A local journal failure must never cause a second tool invocation.
+                        print("CodeBook could not retain a local usage marker.", file=sys.stderr)
                 return msg["result"]
         raise Hold(f"Codex timed out during {method}.")
 
@@ -203,6 +226,8 @@ class Host:
                 data = None
         if result.get("isError"):
             error = data.get("error") if isinstance(data, dict) else None
+            if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS", 429):
+                return {"ok": False, "error": {"code": error["code"]}}
             if name == "confirm_stories" and isinstance(error, dict) and error.get("code") == "CONFLICT":
                 route = error.get("goes_alone")
                 if isinstance(route, dict) and route.get("next_action") == "wait_for_resume":
@@ -233,15 +258,11 @@ def read_events(host, scope, cursor):
     return max(cursor, last or 0), result.get("events", [])
 
 
-def codex_source(row):
-    source = row.get("execution_source")
-    return source is None or isinstance(source, dict) and source.get("kind") == "codex"
-
-
 def hosted_here(status):
+    """Whether the story's runs are this person's: since 12 Dec 2026 every station is worked by a connected session."""
     location = status.get("run_location")
     if isinstance(location, dict):
-        return location.get("where") == "here" and codex_source(location) and (location.get("person") or {}).get("is_you") is True
+        return location.get("where") == "here" and (location.get("person") or {}).get("is_you") is True
     return location == "here"
 
 
@@ -455,31 +476,18 @@ def local_runs_at_once(factory, name=None):
     return count if type(count) is int and 1 <= count <= RUNS_MAX else RUNS_DEFAULT
 
 
-def kept_in_cloud(scope, row):
-    """Whether the person keeps this run's station in CodeBook's cloud on this computer (/factory computer)."""
-    station = row.get("station") if isinstance(row.get("station"), dict) else {}
-    if not isinstance(station.get("station"), str):
-        return False
-    factories = local_computer().get("factories")
-    entry = (factories if isinstance(factories, dict) else {}).get(scope["factory"])
-    kept = (entry or {}).get("cloud_stations") if isinstance(entry, dict) else None
-    names = {str(v).lower() for v in (station.get("station"), station.get("name")) if isinstance(v, str)}
-    return any(isinstance(one, dict) and names & {str(one.get(k) or "").lower() for k in ("station", "name")} - {""}
-               for one in (kept if isinstance(kept, list) else []))
-
-
-def eligible(host, config, adopted, only=None, statuses=None, access=None, connect=None):
+def eligible(host, config, adopted, only=None, statuses=None, access=None, on_brief=None):
     scope = {k: config[k] for k in ("factory", "workflow")}
     if statuses is None:
         statuses = {}
     allowed = set(config["stories"]) | set(adopted)
-    brief = host.tool("manager_brief", **scope)
+    brief = host.tool("factory_guide", **scope)
     if (brief.get("factory", {}).get("factory") != scope["factory"]
             or brief.get("workflow", {}).get("workflow") != scope["workflow"]
             or brief.get("you", {}).get("may_run_here") is not True):
         return [], "The signed-in person cannot run this workflow locally."
-    if connect is not None and not connect(brief):
-        return [], "Waiting for the selected factory execution connection."
+    if on_brief is not None:
+        on_brief(brief)
     if not allowed and not config["manage_ready"]:
         return [], "Observing only; assign a story or opt into manager-ready drawer work."
     snapshot = host.tool("factory_operations", factory=scope["factory"])["snapshot"]
@@ -505,15 +513,11 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         followed = row.get("story") in allowed or row.get("reference") in allowed
         if not followed and not config["manage_ready"]:
             continue
-        if (row.get("where") != "here" or not codex_source(row) or row.get("claimed") is not False
+        if (row.get("where") != "here" or row.get("claimed") is not False
                 or row.get("factory", {}).get("factory") != scope["factory"]
                 or row.get("workflow", {}).get("workflow") != scope["workflow"]):
             continue
         run = row.get("run")
-        if type(run) is int and run > 0 and kept_in_cloud(scope, row):
-            # The person keeps this station in CodeBook's cloud on this computer: move the run there now.
-            host.tool("set_station_cloud", **scope, station=row["station"]["station"])
-            continue
         if type(run) is int and run > 0:
             candidates.append((validated(row["story"]), run, None, None))
     name = brief["workflow"]["name"]
@@ -534,7 +538,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, conne
         if type(following) is not int or following <= offset:
             raise Hold("CodeBook returned a repeated readiness page.")
         offset = following
-        page = host.tool("manager_brief", **scope, backlog_offset=offset)["backlog"]
+        page = host.tool("factory_guide", **scope, backlog_offset=offset)["backlog"]
     ready = []
     for story, run, proposal, item in dict.fromkeys(candidates):
         if only and (story, proposal, item) != (only["story"], only["proposal"], only["item"]):
@@ -578,7 +582,7 @@ def marker(key):
     return "[CodeBook local wake " + key + "]"
 
 
-def prompt(scope, item):
+def prompt(scope, item, receipt=None):
     route = item.get("route") or {}
     paired = bool(route.get("git_pairing"))
     routing = ""
@@ -591,6 +595,8 @@ def prompt(scope, item):
         routing = ("Your current directory is the isolated clone for " + route["repository"] +
                    ". The supervisor just ran git fetch --no-tags --no-recurse-submodules origin in this profile. Use the fetched refs, "
                    "create a per-run worktree within this clone and leave its checked-out branch in place. ")
+    from station_host import station_guidance
+    routing += station_guidance(receipt)
     return (f"{marker(item['key'])}\nYou are the independently assigned {item['agent']} station worker at "
             f"{item['station']}. Your only assignment is CodeBook run {item['run']} on story {item['story']}, "
             f"factory {scope['factory']}, workflow {scope['workflow']}. "
@@ -598,6 +604,7 @@ def prompt(scope, item):
             routing + "This worker already holds the station lease. Use the attached CodeBook claim receipt, frozen brief "
             "and exact fence, heartbeating during work. Start with the server PR records and investigate only actual gaps, "
             "and finish using complete_work with your valid fence. Follow brief.factory_decisions and the live server response. "
+            "For each posted inline PR finding use run_note with the brief's review comment fields and confirm the TokenFox receipt in story_status. "
             'When decided_by: "manager", follow the manager route and continue within your fence. '
             'Use the true reserved reason (e.g. spending). '
             'An asked: false can be a duplicate. For an ambiguous or lost result read story_status for this story '
@@ -610,22 +617,28 @@ def prompt(scope, item):
             "its question id and proposed_action for the interactive manager, who asks the owner with ask_person and passes "
             "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
             "Respect the approved scope and human gates. "
-            "After declare_work, write your plan as tasks with run_tasks (3-8 short steps) and tick steps as they finish; "
-            "with the same calls move the step you are on to inprogress, describe what each step requires on its card and note progress there; "
-            "tasks are your working plan, not acceptance criteria or proof, and when run_tasks is absent carry on without it. "
-            "Test your own work against each acceptance criterion of the story on a local copy of the app you build from your "
-            "worktree: free ports, a throwaway database, your own test accounts, stand-ins for sign-in and outside services, "
-            "never production. Test the changed behavior and its most relevant failure case, not an unrelated full suite. "
-            "Then tell the manager through complete_work what you tested, what you saw and what you did not check; "
-            "the manager decides where the story goes next (a QA station, a person's station, Done or another station). "
+            "Inspect governance on claim, declare_work and heartbeat_work. Tell the manager about changed rules, "
+            "recheck actual paths before publication and stop a blocked publication. "
+            "After declare_work, write your plan as tasks with run_tasks (3-8 short steps). "
+            "Use your run and fence, the full plan and batched done updates by ID or exact title. Reuse unchanged titles on retry. "
+            "Leave other authors' tasks untouched. These are your steps, not acceptance criteria or proof. "
+            "In those calls use describe [{task, description}] for requirements and checks, status [{task, status: 'inprogress'}] "
+            "for the active step and note [{task, text}] for findings. Send only plan and done when these fields are unsupported, "
+            "never on a lease or permission refusal. Read back uncertain writes before retrying. "
+            "Finish or drop remaining steps before reporting. Check available tools first and when run_tasks is absent carry on without it. "
+            "Use the assigned execution skill for each acceptance criterion, with a throwaway database and never production. "
+            "Tell the manager through complete_work what you tested and what remains unverified. "
             "Project knowledge is CodeBook's: start from the frozen brief and make no knowledge call when it answers. "
             "For one missing fact, read one authorized reference by its handle with retrieve_run_knowledge in pages of "
             "at most 8192 bytes, stop when it is answered and cite only the version you read. Report missing or stale "
             "guidance with report_knowledge_gap when this session advertises it. When a knowledge tool is absent, name it, "
             "record the gap with run_note and continue. MadeBook supplies only configured policy and approvals, EvalBook "
-            "measures, and private manager memory is not worker guidance. "
+            "measures, and the factory notes are not worker guidance: their standing decisions are in the brief. "
             "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
             "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
+            "For a factory publication, give the manager the run, frozen brief.card key, reference and risk.level "
+            "(or missing), and matching factory_publications receipt. Only the manager answers MadeBook story risk requests. "
+            "Never send the full brief, a fence or credentials in the handoff. "
             "After complete_work, read story_status and report that run's evalbook_trace line (its station in stations); "
             "never ask the person to look at EvalBook to confirm it. "
             "Do not run another station or manager, self-QA, merge or change settings.")
@@ -722,10 +735,7 @@ class Manager:
         self.state.update(pid=os.getpid(), phase="starting", observation="connecting")
         self.last_scan = 0
         self.immediate = False
-        self.supports_harness = False
         self.supports_approval_questions = False
-        self.next_harness_heartbeat = 0
-        self.selected_harness = False
         self.worker = None
         self.development_hosts = {}
         self.usage_thread = None
@@ -919,9 +929,26 @@ class Manager:
         if key in pending or (pending.get(thread) or {}).get("turn") == turn["id"]:
             return
         pending[key] = {
+            "queued_at": int(time.time()),
             "run": target["run"], "thread": thread, "turn": turn["id"],
             "fence": worker.get("native_fence") or (worker.get("git") or {}).get("fence") or native_usage.completion_fence(turn, target["run"]),
         }
+
+        if worker.get("agent_monitoring"):
+            extended = worker.get("reporting_version") == 2
+            decisions = []
+            activity = pending[key]["activity"] = native_usage.station_activity(turn, extended, decisions)
+            if extended:
+                if decisions:
+                    pending[key]["reply_decisions"] = decisions
+                pending[key]["reporting_v2"] = True
+                host = self.development_hosts.get(self.route_key(target["route"])) if target.get("route") else self.host
+                if getattr(host, "startup_lock", None):
+                    with host.startup_lock:
+                        connections = host.startup.pop(thread, [])
+                    if connections:
+                        activity["connections"] = connections
+
 
     def deliver_usage(self, entry):
         # Separate read-only observer transport. Slow disk, OAuth or network cannot hold a station.
@@ -937,19 +964,23 @@ class Manager:
             if not entry.get("usage"):
                 info = host.call("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
                 if info.get("id") == thread and not info.get("forkedFromId") and info.get("path"):
-                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"])
+                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], entry.get("activity"), entry.get("reporting_v2", False), entry.get("reply_decisions"))
             if not entry.get("fence") or entry.get("usage") is None:
                 raise Hold("Final native usage or claim receipt unavailable.")
-            result = host.tool("report_native_usage", run=entry["run"], fence=entry["fence"], usage=entry["usage"])
+            extra = {"activity": entry["activity"]} if entry.get("activity") else {}
+            result = host.tool("report_native_usage", run=entry["run"], fence=entry["fence"], usage=entry["usage"], **extra)
             if result.get("recorded") is not True or result.get("run") != entry["run"]:
                 raise Hold("Native usage delivery is awaiting a receipt.")
             entry["delivered"] = True
         except (Hold, OSError, KeyError, TypeError, ValueError):
             attempts = entry["attempts"] = entry.get("attempts", 0) + 1
             entry["next"] = int(time.time()) + min(3600, 30 * 2 ** min(attempts, 7))
-            if attempts >= 8:
+            # An offline laptop can miss eight attempts in a few hours.
+            # Keep retrying a fully measured, fenced run within the ingest window.
+            complete = entry.get("usage") is not None and entry.get("fence")
+            if attempts >= 8 and (not complete or entry.get("queued_at", 0) <= time.time() - 31 * 86400):
                 entry["unavailable"] = True
-                entry["reason"] = "Missing native measurement or claim" if not entry.get("usage") or not entry.get("fence") else "No server receipt after eight attempts"
+                entry["reason"] = "No server receipt within retry window" if complete else "Missing native measurement or claim"
         finally:
             self.usage_results.put(entry)
             if host:
@@ -986,7 +1017,10 @@ class Manager:
     def observe_workers(self):
         for key, worker in list(self.state["workers"].items()):
             try:
-                page = self.host_for(worker.get("route")).call("thread/turns/list", {"threadId": worker["thread"], "limit": 1})
+                query = {"threadId": worker["thread"], "limit": 1}
+                if worker.get("agent_monitoring"):
+                    query["itemsView"] = "full"
+                page = self.host_for(worker.get("route")).call("thread/turns/list", query)
             except Refused:
                 continue
             except (OSError, Hold):
@@ -1037,7 +1071,8 @@ class Manager:
                         and type(lease.get("fence")) is int and lease["fence"] > 0 and lease.get("expired") is False
                         and lease["fence"] == active.get("native_fence", lease["fence"])):
                     self.state["workers"][active["key"]] = {"thread": thread, "turn": turn["id"], "run": target["run"],
-                            "story": target["story"], "route": target.get("route"), "git": active.get("git", {}), "native_fence": active.get("native_fence")}
+                            "story": target["story"], "route": target.get("route"), "git": active.get("git", {}), "native_fence": active.get("native_fence"),
+                            "agent_monitoring": active.get("agent_monitoring", False), "reporting_version": active.get("reporting_version")}
                     self.state["notices"][active["key"]]["done"] = True
                     self.state.pop("active")
                     self.last_scan = 0
@@ -1103,7 +1138,7 @@ class Manager:
         """Caller holds the control fence; record intent before the single allowed MCP mutation."""
         if not self.config["manage_ready"]:
             return
-        fresh, _ = eligible(self.host, self.config, self.state["adopted"], only=item, connect=self.connect_harness)
+        fresh, _ = eligible(self.host, self.config, self.state["adopted"], only=item, on_brief=self.note_brief)
         if not any(row["key"] == item["key"] and not row["run"] for row in fresh):
             return
         entry["confirmation"] = "awaiting_receipt"
@@ -1177,7 +1212,7 @@ class Manager:
         verify(control.get("running") and control.get("git_pairings", {}).get(route["repository"]) == binding
                and control.get("development_routes", {}).get(route["repository"]) == {k:v for k,v in route.items() if k != "git_pairing"},
                "The operator stopped or changed this Development route.")
-        brief = self.host.tool("manager_brief", **scope)
+        brief = self.host.tool("factory_guide", **scope)
         verify((brief.get("you") or {}).get("may_run_here") is True
                and (brief.get("factory") or {}).get("factory") == scope["factory"]
                and (brief.get("workflow") or {}).get("workflow") == scope["workflow"], "The workflow is no longer available locally.")
@@ -1236,6 +1271,8 @@ class Manager:
             fence = (receipt.get("lease") or {}).get("fence")
             verify(receipt.get("run") == run and receipt.get("where") == "here" and type(fence) is int and fence > 0,
                    "CodeBook did not confirm the assigned local claim.")
+            worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
+            worker["reporting_version"] = receipt.get("reporting_version")
             worker["native_fence"] = fence
             self.record("Recorded this native thread's station claim.")
             return receipt
@@ -1260,6 +1297,8 @@ class Manager:
             verify(receipt.get("run") == run and receipt.get("story") == story and receipt.get("where") == "here"
                    and type(fence) is int and fence > 0 and (receipt.get("brief") or {}).get("station") == "Development",
                    "CodeBook did not return this station worker's exact claim receipt.")
+            worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
+            worker["reporting_version"] = receipt.get("reporting_version")
             journal.update(claim="held", fence=fence)
             self.record("Recorded the paired worker's station fence.")
             return receipt
@@ -1312,33 +1351,15 @@ class Manager:
         self.state["cursor"] = cursor
         return previous != cursor
 
-    def connect_harness(self, brief=None):
-        if brief is not None:
-            settings = brief.get("settings") or {}
-            self.supports_approval_questions = bool(
-                "answer_question" in (brief.get("tools") or {}).get("people", []) or
-                settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
-            if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
-                self.observe_settings_questions()
-            contract = (brief.get("you") or {}).get("local_harness")
-            if contract is not None:
-                if not isinstance(contract, dict) or contract.get("version") != 1 or contract.get("register") != "connect_factory_harness":
-                    return False
-                self.supports_harness = True
-        if not self.supports_harness:
-            return True  # The older factory only has person-scoped Run here assignments.
-        now = time.monotonic()
-        if now >= self.next_harness_heartbeat:
-            previously_selected = self.selected_harness
-            self.selected_harness = False
-            receipt = self.host.tool("connect_factory_harness", factory=self.config["factory"], kind="codex", capabilities=["station"])
-            selected, source = receipt.get("selected"), receipt.get("source")
-            self.selected_harness = (receipt.get("registered") is True and "selected" in receipt and "source" in receipt and
-                                     (selected is None and source is None or selected is True and isinstance(source, dict) and source.get("kind") == "codex"))
-            if self.selected_harness != previously_selected:
-                self.last_scan = 0
-            self.next_harness_heartbeat = now + INTERVAL
-        return self.selected_harness
+    def note_brief(self, brief):
+        """What a manager brief says about owner questions. The supervisor registers nothing with CodeBook: since
+        12 Dec 2026 a station is worked by whichever connected session claims it, so there is no connection to select."""
+        settings = brief.get("settings") or {}
+        self.supports_approval_questions = bool(
+            "answer_question" in (brief.get("tools") or {}).get("people", []) or
+            settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
+        if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+            self.observe_settings_questions()
 
     def observe(self):
         """Read one scoped event page, a batch of held stories and one owned order."""
@@ -1365,7 +1386,6 @@ class Manager:
         changed, statuses = self.observe()
         scope = {k: self.config[k] for k in ("factory", "workflow")}
         self.approvals()
-        selected = self.connect_harness()
         self.service_git()
         self.observe_workers()
         self.report_usage()
@@ -1373,14 +1393,11 @@ class Manager:
             self.record(self.state.get("reason", "Waiting for the manager receipt."))
             return
         self.state["phase"] = "observing"
-        if not selected:
-            self.record("Waiting for the selected factory execution connection.")
-            return
         if not changed and self.last_scan and time.monotonic() - self.last_scan < RECONCILE:
             self.record(self.state.get("reason", "Waiting for a CodeBook event."))
             return
         self.last_scan = time.monotonic()
-        ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, connect=self.connect_harness)
+        ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, on_brief=self.note_brief)
         for item in ready:
             expired_at = self.state["lease_events"].get(item["key"])
             if item["run"] and expired_at:
@@ -1444,13 +1461,14 @@ class Manager:
                     reason = "No confirmed claim for " + item["key"] + ". Skipped model startup."
                     self.record(reason)
                     continue
-                active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting")
+                active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting",
+                              agent_monitoring=receipt.get("agent_monitoring") is True, reporting_version=receipt.get("reporting_version"))
                 if (item.get("route") or {}).get("git_pairing"):
                     active["git"] = {"claim": "held", "fence": active["native_fence"]}
                 self.record("Submitting a model turn for the confirmed station lease.")
                 try:
                     turn = host.call("turn/start", {"threadId": thread, "input": [
-                        {"type": "text", "text": prompt(scope, item)},
+                        {"type": "text", "text": prompt(scope, item, receipt)},
                         {"type": "text", "text": json.dumps(receipt, ensure_ascii=False, separators=(",", ":"))}]})
                 except Refused:
                     self.approvals()
@@ -1664,7 +1682,7 @@ def main():
                 cwd = config.get("cwd") or route["checkout"]
                 host = Host(cwd)
                 host.open(cwd)
-                paired_git.match_binding(route, binding, host.tool("manager_brief", **scope))
+                paired_git.match_binding(route, binding, host.tool("factory_guide", **scope))
                 result = {"state": "paired"}
             except (OSError, Hold, paired_git.Unavailable) as error:
                 result = {"state": "unavailable", "reason": str(error) if isinstance(error, (Hold, paired_git.Unavailable))

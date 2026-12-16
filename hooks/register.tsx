@@ -6,18 +6,20 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CodebookActive, CodebookClaim, CodebookLink, CodebookMode, CodebookStory, CodebookWatch } from '../types'
+import type { CodebookActive, CodebookClaim, CodebookLink, CodebookStory, CodebookWatch } from '../types'
 import { call, sessionSaid, words } from './connector'
+import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
-import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, ownsHarnessRegistration, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
+import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
 import { rulesOf, ruleVerdict, ruleReason, type AgentRules } from './rules'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
-import { adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
+import { QUESTION, adoptCheckout, askAtStart, askBefore, checkoutLine, contextBlock, hearAnswer, outsideCommand, promptNote, sweepCheckouts } from './checkout'
 import type { Reach } from './checkout'
-import { briefNote, checkoutLines, claimNote, hearFolder, hereByDefault, knownCheckouts, startNote, sweepComputer, workNote } from './local'
+import { governanceNote } from './governance'
+import { asRunner, briefNote, checkoutLines, claimNote, hearFolder, knownCheckouts, startNote, sweepComputer, workNote } from './local'
 import { COMPUTER_USAGE, FOLDER_USAGE, FOLDERS_USAGE, computerCommand, folderCommand, foldersText } from './your-computer'
 import {
   adopt,
@@ -27,10 +29,9 @@ import {
   refresh,
   refreshWatched,
   setLink,
-  setMode,
   splitRun,
   startRequest,
-  STORE_MODE,
+  STORE_MODE_BEFORE,
   restoreSession,
   KEEP_SESSION_MS,
   takePollSoon,
@@ -39,15 +40,14 @@ import {
 import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
-import { overnightArguments, overnightRequest, overnightUsage } from './overnight'
 import { drawPane, PANE } from './pane'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, finishMeter, checkpointMeter, sweepMeters } from './monitoring'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
-const mode = atom({ plugin: 'codebook', key: 'mode' } as const, 'here' as CodebookMode)
 const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-1' })
-const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-4' })
+const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-5' })
 const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-1' })
 const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-1' })
 const link = atom({ plugin: 'codebook', key: 'link' } as const, { state: 'idle' } as CodebookLink, {
@@ -100,11 +100,16 @@ async function openPane($: EngineInterface): Promise<boolean> {
   return opened.isPlaced
 }
 
+/**
+ * The one line for `/factory here`, `/factory cloud`, `/factory overnight` and `--cloud`: since 12 Dec 2026 CodeBook
+ * runs no agent itself, so there is no other place for a station to run and nothing to choose. Nothing is changed.
+ */
+export const ONE_PLACE = 'Every agent station is worked by your session now (CodeBook runs no agent itself), so there is nothing to choose: /factory run starts a story and this session works its stations.'
+
 const HELP = [
   '/factory — open the Factory pane (pick a factory, follow a story)',
-  '/factory report <factory> <WO-7> — read milestones, spending limits and production holds',
-  overnightUsage + ' — propose a cloud work order with milestones',
-  '/factory run <factory> "<story title>" [--here | --cloud] — start a story and follow it',
+  '/factory report <factory> <WO-7> — read a work order: milestones, deadline and open questions',
+  '/factory run <factory> "<story title>" — start a story, follow it, and work its stations in this session',
   "/factory status — where the followed story is, and where each repository's code is on this computer",
   FOLDERS_USAGE,
   FOLDER_USAGE,
@@ -113,7 +118,6 @@ const HELP = [
   backlogUsage + ' — list unplaced stories and pending proposals',
   '/factory list — the factories you can see',
   '/factory follow <story> [<factory>] — follow a story on the board or in the backlog (#57 needs the factory)',
-  '/factory here | cloud — where agent stations of the next story run',
   '/factory stop — stop following the story',
   '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no "Use the factory for this?", no question before a push), or through it again (counts as Yes for the job at hand)',
   '/factory outside always | inside always — the same for this repository in every session on this computer (kept here only)',
@@ -195,8 +199,7 @@ const OWN_READS = new Set(
     'work_orders',
     'story_status',
     'list_my_work',
-    'manager_brief',
-    'read_agent_conversations',
+    'factory_guide',
     'story_trail',
     'factory_events',
     // Which of the person's factories work on the repository this session is in (checkout.ts): asked by the plugin itself.
@@ -569,24 +572,63 @@ export const register: Register = on => {
       if (verdict?.decision === 'ask') return { decision: 'ask', reason: ruleReason(verdict) }
       return next(e)
     }
-    if (next.origin.plugin === $.plugin.name && e.tool === OWN_TOOLS + 'connect_factory_harness' && await ownsHarnessRegistration($, e.input)) {
-      return {decision: 'allow', reason: 'The signed-in subscription is available for the workflow you chose to manage.'}
-    }
     return next.origin.plugin === $.plugin.name && OWN_READS.has(e.tool)
       ? { decision: 'allow', reason: 'The CodeBook Factory pane following the story you chose (read only).' }
       : next(e)
   }).catch(($, e, next) => next(e))
 
+  on('turn.step', async function* ($, e, next) {
+    try { await checkpointMeter($, await loopKey($, e.agentId), true) } catch { /* optional meter */ }
+    try {
+      const result = yield* next(e)
+      try {
+        const key = await loopKey($, e.agentId)
+        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses)
+        await checkpointMeter($, key)
+      } catch { /* optional meter */ }
+      return result
+    } catch (error) {
+      try {
+        const key = await loopKey($, e.agentId)
+        noteRequestError(key)
+        await checkpointMeter($, key)
+      } catch { /* preserve the request failure */ }
+      throw error
+    }
+  })
+
   // Claude's calls of the connector (the requests the pane offered, the factory-worker's reports): the pane takes
   // up a started story and refreshes after the rest.
   on('tool.call', async ($, e, next) => {
     const generation = await continuationGeneration($)
-    // The person's own default on this computer (local.ts): their stories in this factory run here.
-    let local: { args: Record<string, unknown>; note: string } | null = null
+    // A story is always worked here (local.ts): start_story and confirm_stories without run_location get "here", so
+    // CodeBook makes this person the story's runner.
+    let local: { args: Record<string, unknown> } | null = null
     if (String(e.tool).startsWith(OWN_TOOLS)) {
-      try { local = await hereByDefault($, String(e.tool).slice(OWN_TOOLS.length), e as unknown as Record<string, unknown>) } catch { local = null }
+      try { local = asRunner(String(e.tool).slice(OWN_TOOLS.length), e as unknown as Record<string, unknown>) } catch { local = null }
+    }
+    if (e.tool === OWN_TOOLS + 'complete_work') {
+      try {
+        const args = e as unknown as Completion
+        const meter = await completionMeter($, e.agentId, args)
+        if (meter) {
+          // CodeBook stores the station total separately from the TokenFox breakdown.
+          const t = meter.activity.tokens
+          const total = t && t.input + t.output + t.cache_read + t.cache_write
+          local = { args: { ...meter, ...(args.model ? { model: args.model } : {}),
+            tokens: total !== undefined && total <= 2000000000 ? total : undefined } }
+        }
+      } catch { /* completion is independent of the meter */ }
+    }
+    let claimStep
+    if (e.tool === OWN_TOOLS + 'claim_work') {
+      try { claimStep = takeClaimStep(await loopKey($, e.agentId), (e as unknown as { run?: number }).run) } catch { /* optional meter */ }
     }
     let ran = await next(local ? ({ ...e, ...local.args } as typeof e) : e)
+    try {
+      const skill = e.tool === 'Skill' ? (e as { skill?: unknown }).skill : undefined
+      noteTool(await loopKey($, e.agentId), String(e.tool), !!ran.isError, ran.deny !== undefined, skill)
+    } catch { /* optional meter */ }
     const tool = String(e.tool)
     if (!tool.startsWith(OWN_TOOLS) || ran.deny !== undefined) return ran
     const name = tool.slice(OWN_TOOLS.length)
@@ -604,9 +646,13 @@ export const register: Register = on => {
     // What only this computer knows (local.ts): the person's settings for the factory and each repository's build
     // folder, put beside the answers the manager and its workers read (a missing or moved folder is asked for).
     const main = !e.agentId
-    const notes: string[] = local ? [local.note] : []
+    const notes: string[] = []
     try {
-      const note = name === 'manager_brief' ? await briefNote($, data, main)
+      const guidanceForHost = hostGuidance(name, data)
+      if (guidanceForHost) notes.push(guidanceForHost)
+      const governance = governanceNote(name, data, main)
+      if (governance) notes.push(governance)
+      const note = name === 'factory_guide' ? await briefNote($, data, main)
         : name === 'claim_work' ? await claimNote($, data, main)
           : name === 'list_my_work' ? await workNote($, data)
             : name === 'start_story' || name === 'confirm_stories' ? await startNote($, local?.args ?? (e as unknown as Record<string, unknown>), data)
@@ -622,6 +668,10 @@ export const register: Register = on => {
     // loop that declares (#142: a claim recorded for the wrong loop, or with none, is adopted by the agent doing the
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
+      try {
+        const reply = data as MeterClaim
+        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease), claimStep)
+      } catch { /* the claim stands */ }
       const rules = rulesOf((data as { rules?: unknown }).rules)
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
@@ -631,7 +681,14 @@ export const register: Register = on => {
     if (RENEWS.has(name) && typeof data?.run === 'number') {
       const run = data.run
       const expiresAt = expiresOf(data.lease)
-      if (expiresAt !== undefined) await updateClaims($, list => list.map(one => (one.run === run && (one.expiresAt === undefined || expiresAt > one.expiresAt) ? { ...one, expiresAt } : one)))
+      if (expiresAt !== undefined) {
+        try {
+          const key = await loopKey($, e.agentId)
+          renewMeter(key, run, expiresAt)
+          await checkpointMeter($, key)
+        } catch { /* optional meter */ }
+        await updateClaims($, list => list.map(one => (one.run === run && (one.expiresAt === undefined || expiresAt > one.expiresAt) ? { ...one, expiresAt } : one)))
+      }
     }
     if (name === 'declare_work') {
       const asked = e as { run?: unknown; worktree?: unknown; branch?: unknown }
@@ -645,6 +702,7 @@ export const register: Register = on => {
     }
     if (name === 'complete_work' && typeof data?.run === 'number') {
       const run = data.run
+      try { await finishMeter($, await loopKey($, e.agentId), run) } catch { /* always release the claim */ }
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
@@ -658,13 +716,10 @@ export const register: Register = on => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError) return ran
-    // A build folder answered in the same dialog (local.ts) is saved first, so the factory note below already has it.
-    let folder: string | null = null
-    try { folder = await hearFolder($, e, ran.result) } catch { folder = null }
-    let note: string | null = null
-    try { note = await hearAnswer($, e, ran.result) } catch { note = null }
-    const added = [folder, note].filter((one): one is string => one !== null)
-    return added.length === 0 ? ran : { ...ran, context: [...(ran.context ?? []), ...added] }
+    // Never act on a folder bundled with the routing question, even by an older client.
+    const routing = e.questions.some(q => q.question === QUESTION)
+    const note = routing ? await hearAnswer($, e, ran.result).catch(() => null) : await hearFolder($, e, ran.result).catch(() => null)
+    return note === null ? ran : { ...ran, context: [...(ran.context ?? []), note] }
   }).catch(($, e, next) => next(e))
 
   // The repository guard (G5 decision 6), per run (P2): a run's lease is the agent loop's that claimed it. That loop
@@ -684,6 +739,7 @@ export const register: Register = on => {
     const second = await guardRefusal($, command, e.agentId, again.held, again.now)
     if (second !== null) return second
     const ran = await next(e)
+    if (ran.deny !== undefined) return ran
     const note = `CodeBook: the repository guard dropped ${droppedSaid(confirmed.dropped, again.now)}: CodeBook no longer reports ${confirmed.dropped.length === 1 ? 'it' : 'them'} claimed here.`
     return { ...ran, context: [...((ran as { context?: string[] }).context ?? []), note] }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'CodeBook: the repository guard failed, so the push was not made. Try again.' }))
@@ -729,6 +785,9 @@ export const register: Register = on => {
   // when it has left one. Nothing otherwise, and a slash command is left alone.
   on('prompt.submit', async ($, e, next) => {
     if (e.command) return next(e)
+    if (!e.isMeta && (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge')) {
+      try { notePrompt(await loopKey($), (e as { text?: unknown }).text) } catch { /* optional meter */ }
+    }
     let note: string | null = null
     try { note = await promptNote($, 2000) } catch { note = null }
     // A mid-session plugin update (#147): one line, on the first prompt after each change.
@@ -754,11 +813,12 @@ export const register: Register = on => {
     await $.command.register({
       name: 'factory',
       description: 'CodeBook factories: open the Factory pane, start a story (run), or show its status',
-      argumentHint: '[overnight <factory> "<goal>" [--max-usd <amount>] [--deadline <ISO time>] | report <factory> <WO-7> | manage <factory> [--workflow <id>] | backlog <factory> | run <factory> "<story>" | status | follow <story> | folders | folder <repo> <path> | computer | here | cloud | stop | outside [always] | inside [always] | prove]',
+      argumentHint: '[report <factory> <WO-7> | manage <factory> [--workflow <id>] | backlog <factory> | run <factory> "<story>" | status | follow <story> | folders | folder <repo> <path> | computer | stop | outside [always] | inside [always]]',
     })
     // Which factory works on this folder's repository, asked now so the first prompt need not wait (never awaited, never fatal).
     try { await sweepCheckouts($) } catch { /* next session */ }
     // What gone sessions left of the build-folder questions (local.ts).
+    try { await sweepMeters($) } catch { /* the next session sweeps */ }
     try { await sweepComputer($) } catch { /* the next session sweeps */ }
     // The claims of sessions gone for KEEP_SESSION_MS (#146).
     try { await sweepClaims($) } catch { /* the next session sweeps */ }
@@ -769,8 +829,8 @@ export const register: Register = on => {
     await update($, startVersion, () => started)
     await update($, noticedVersion, () => null)
     void askAtStart($, e.cwd).catch(() => null)
-    const storedMode = await $.store.get(STORE_MODE)
-    if (storedMode === 'here' || storedMode === 'cloud') await update($, mode, () => storedMode)
+    // The choice an older version kept of where stations run: there is one place now.
+    try { await $.store.delete(STORE_MODE_BEFORE) } catch { /* the next session */ }
     await restoreSession($, generation)
     await restoreContinuation($, generation)
     const followed = await read($, active)
@@ -816,18 +876,16 @@ export const register: Register = on => {
       return { text: lines.join('\n') }
     }
 
-    if (lower === 'run' || lower === 'start' || lower === 'overnight') {
-      const overnight = lower === 'overnight'
-      const usage = overnight ? overnightUsage : '/factory run <factory> "<story title>"'
-      const options = overnight ? overnightArguments(rest) : { args: rest, limits: {} }
-      if ('error' in options) return { text: options.error }
-      let where = await read($, mode)
-      const args = options.args.filter(word => {
-        if (word === '--here') where = 'here'
-        else if (word === '--cloud') where = 'cloud'
-        else return true
-        return false
-      })
+    // No cloud and no overnight cloud order (12 Dec 2026): one line, nothing changed. /factory manage keeps this
+    // session working a workflow's stories while you are away.
+    if (lower === 'here' || lower === 'cloud') return { text: ONE_PLACE }
+    if (lower === 'overnight') return { text: `${ONE_PLACE} To keep this session taking a workflow's ready stories while you are away: ${manageUsage}.` }
+
+    if (lower === 'run' || lower === 'start') {
+      const usage = '/factory run <factory> "<story title>"'
+      if (rest.includes('--cloud')) return { text: ONE_PLACE }
+      // --here is what every story does now: accepted and dropped.
+      const args = rest.filter(word => word !== '--here')
       if (args.length === 0) return { text: `Usage: ${usage}\n\n${HELP}` }
       const failed = await loadFactories($)
       if (failed) return { text: failed }
@@ -841,19 +899,12 @@ export const register: Register = on => {
           text: `Which factory? Start with one of yours: ${names.map(name => `"${name}"`).join(', ')}.\nUsage: ${usage}`,
         }
       }
-      if (overnight) {
-        const request = overnightRequest(split.factory, split.title, options.limits)
-        const filled = await $.prompt.fill({ text: request, mode: 'replace' })
-        return { text: filled.isFilled ? 'Press Enter to draft the overnight plan. You can review its milestones before work starts.' : request }
-      }
-      const request = startRequest(split.factory, split.title, where)
+      const request = startRequest(split.factory, split.title)
       const filled = await $.prompt.fill({ text: request, mode: 'replace' })
       await openPane($)
       return {
         text: filled.isFilled
-          ? where === 'here'
-            ? 'The request is in your prompt box: press Enter. Claude, as the factory manager, will write the stories, ask "proceed?", then run the stations here.'
-            : 'The request to start the story is in your prompt box: press Enter to send it. The Factory pane follows the story once CodeBook has it.'
+          ? 'The request is in your prompt box: press Enter. Claude, as the factory manager, will write the stories, ask "proceed?", then run the stations here.'
           : `Send this in the chat to start the story: ${request}`,
       }
     }
@@ -892,15 +943,6 @@ export const register: Register = on => {
       }, generation)) return { text: 'Following was cancelled by /factory stop.' }
       await openPane($)
       return { text: `Following ${s.story.reference} "${s.story.title}" in ${s.factory.name}.` }
-    }
-
-    if (lower === 'here' || lower === 'cloud') {
-      const moved = await setMode($, lower)
-      const next =
-        lower === 'here'
-          ? "Agent stations of the stories you start run here, with your Claude, in each repository's build folder on this computer (/factory folders)."
-          : "Agent stations of the stories you start run in CodeBook's cloud."
-      return { text: moved ? `${next}\n${moved}` : next }
     }
 
     if (lower === 'outside' || lower === 'inside') {

@@ -1,0 +1,15 @@
+from pathlib import Path
+import runpy
+
+guide = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/station_host.py"))["station_guidance"]
+for receipt in (None, {}, {"reporting_version": 2}, {"agent_monitoring": True}):
+    assert "Include verification" not in guide(receipt)
+legacy = dict(agent_monitoring=True, reporting_version=2)
+assert "Include verification" in guide(legacy) and "cases_queued" not in guide(legacy)
+assert "cases_queued" in guide(dict(legacy, verification_contract={"cases": True}))
+capability = {"verification_contract": {"harness": True}}
+for receipt in (legacy, capability, dict(legacy, verification_contract={"harness": False}), dict(legacy, **capability, reporting_version=1)):
+    assert "verification.harness" not in guide(receipt)
+hosted = guide(dict(legacy, **capability))
+assert "verification.harness to agentsmith" in hosted and "activity.agent as codex" in hosted
+print("PASS Codex connected, legacy and disconnected station claims")

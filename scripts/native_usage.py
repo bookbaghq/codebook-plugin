@@ -1,15 +1,117 @@
 """Read only native meter events for one supervisor-owned Codex station turn."""
+from contextlib import contextmanager
 import json
+import os
+import subprocess
+import re
 from pathlib import Path
 
 
-def turn_usage(path, thread, turn):
+# Report only category names, never matches or prompt text.
+PATTERNS = {
+    "aws_access_key": r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+    "github_token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b",
+    "private_key": r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+    "slack_token": r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b",
+    "stripe_live_key": r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b",
+    "api_key": r"\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}\b",
+}
+
+
+def scan_prompt(parts):
+    kinds = []
+    for part in parts:
+        if not isinstance(part, dict) or part.get("type") != "text" or not isinstance(part.get("text"), str):
+            continue
+        for name, pattern in PATTERNS.items():
+            for _ in re.finditer(pattern, part["text"]):
+                kinds.append(name)
+                if len(kinds) == 12:
+                    return kinds
+    return kinds
+
+
+def server_result(params):
+    name = params.get("name")
+    if (params.get("threadId") and params.get("status") in ("ready", "failed")
+            and isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name)):
+        return {"name": name, "success": params["status"] == "ready"}
+    return None
+
+
+def record_reply(decisions, item, position, moderation=None):
+    parts = item.get("content") or []
+    types = {p.get("type") for p in parts if isinstance(p, dict) and isinstance(p.get("type"), str)}
+    block = "refusal" in types
+    explicit = isinstance(moderation, dict) and type(moderation.get("moderated")) is bool
+    if explicit:
+        block |= (moderation.get("display") or {}).get("mode") == "block"
+    if explicit or block or "output_text" in types:
+        reply_id = item.get("id")
+        key = (position, reply_id)
+        for old_key in decisions:
+            old_position, old_id = old_key
+            if (reply_id and old_id == reply_id) or (old_position == position and not (reply_id and old_id)):
+                key = old_key
+                break
+        decisions[key] = decisions.get(key, False) or block
+
+
+@contextmanager
+def rollout(path):
+    """Read in place, including when Desktop has compressed the indexed path."""
+    path = Path(path)
+    if path.suffix == ".jsonl" and not path.exists():
+        path = path.with_suffix(".jsonl.zst")
+    if path.is_symlink():
+        raise OSError("Unexpected Codex rollout link")
+    if path.suffix != ".zst":
+        with path.open(encoding="utf8") as stream:
+            yield stream
+        return
+    try:
+        from compression import zstd
+    except ImportError:
+        # launchd's PATH excludes Homebrew. Do not execute a program supplied
+        # by the checkout or a relative path from the environment.
+        executable = next((p for p in ("/usr/bin/zstd", "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd")
+                           if os.access(p, os.X_OK)), None)
+        if not executable:
+            raise OSError("Zstandard reader unavailable")
+        with subprocess.Popen([executable, "-qdc", "--", str(path)], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, encoding="utf8") as proc:
+            try:
+                yield proc.stdout
+                # A supervised turn can finish before the archive ends.
+                # Drain and check the entire frame before accepting it.
+                while proc.stdout.read(65536):
+                    pass
+                if proc.wait() != 0:
+                    raise OSError("Incomplete Codex archive")
+            finally:
+                proc.stdout.close()
+        return
+    try:
+        with zstd.open(path, "rt", encoding="utf8") as stream:
+            yield stream
+            while stream.read(65536):
+                pass
+    except (zstd.ZstdError, EOFError) as error:
+        raise OSError("Incomplete Codex archive") from error
+
+
+def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None):
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
               "cached_tokens": "cached_input_tokens", "total_tokens": "total_tokens"}
+    reasoning = reasoning_base = None
+    persisted = {(pos, ident): blocked for pos, ident, blocked in (reply_decisions or [])}
+    decisions = persisted.copy()
+    position = 0
+    requests = 0
     previous = None
     baseline = None
     active = observed = matched = prior_turn = False
-    with Path(path).open(encoding="utf8") as stream:
+    with rollout(path) as stream:
         for line in stream:
             prefix = line[:320]
             if '"session_meta"' in prefix and not matched:
@@ -19,6 +121,21 @@ def turn_usage(path, thread, turn):
                         return None
                     matched = True
                 continue
+            if active and reporting_v2 and activity is not None and '"response_item"' in prefix:
+                row = json.loads(line)
+                item = row.get("payload") or {}
+                if (row.get("type") == "response_item" and item.get("type") == "message"
+                        and item.get("role") == "assistant" and item.get("status", "completed") == "completed"):
+                    position += 1
+                    record_reply(decisions, item, position)
+                continue
+            if active and reporting_v2 and activity is not None and '"turn_context"' in prefix:
+                row = json.loads(line)
+                context = row.get("payload") or {}
+                if (row.get("type") == "turn_context" and context.get("turn_id") == turn
+                        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}", context.get("model") or "")):
+                    activity["model"] = context["model"]
+                    continue
             if not matched or '"event_msg"' not in prefix or not any(
                     tag in prefix for tag in ('"token_count"', '"task_started"', '"task_complete"', '"turn_aborted"')):
                 continue
@@ -35,18 +152,41 @@ def turn_usage(path, thread, turn):
                 prior_turn = True
                 if active:
                     baseline = previous or dict.fromkeys(fields, 0)
+                    reasoning_base = reasoning if previous is not None else 0
             elif msg.get("type") == "token_count":
                 counts = (msg.get("info") or {}).get("total_token_usage") or {}
-                if all(type(counts.get(key)) is int and counts[key] >= 0 for key in fields.values()):
-                    previous = {key: counts[raw] for key, raw in fields.items()}
+                if (not all(type(counts.get(key)) is int and counts[key] >= 0 for key in fields.values())
+                        or counts["cached_input_tokens"] > counts["input_tokens"]
+                        or counts["total_tokens"] != counts["input_tokens"] + counts["output_tokens"]):
+                    # A malformed final snapshot must never leave the earlier
+                    # partial reading looking like the completed turn's total.
                     if active:
-                        observed = True
+                        return None
+                    previous = None
+                    continue
+                reasoning = counts.get("reasoning_output_tokens")
+                if active and previous and any(counts[raw] < previous[key] for key, raw in fields.items()):
+                    return None  # A reset breaks the cumulative interval.
+                if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
+                    requests += 1
+                previous = {key: counts[raw] for key, raw in fields.items()}
+                if active:
+                    observed = True
             elif active and msg.get("turn_id") == turn and msg.get("type") in ("task_complete", "turn_aborted"):
+                if reporting_v2 and activity is not None and decisions and msg["type"] == "task_complete":
+                    activity["model_refusals"] = min(64, max(activity.get("model_refusals", 0), sum(decisions.values())))
                 if not observed:
                     return None
                 result = {key: previous[key] - baseline[key] for key in fields}
-                if min(result.values()) < 0 or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]:
+                if (min(result.values()) < 0 or result["cached_tokens"] > result["input_tokens"]
+                        or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]):
                     return None
+                if activity is not None:
+                    failed = activity.get("requests", {}).get("errors", 0)
+                    if requests or failed:
+                        activity.setdefault("requests", {})["count"] = requests + failed
+                    if type(reasoning) is int and type(reasoning_base) is int and 0 <= reasoning - reasoning_base <= result["output_tokens"]:
+                        activity["tokens"] = {"reasoning": reasoning - reasoning_base}
                 return result
     return None
 
@@ -60,3 +200,69 @@ def completion_fence(turn, run):
                 and isinstance(args, dict) and args.get("run") == run and type(args.get("fence")) is int):
             return args["fence"]
     return None
+
+
+def station_activity(turn, reporting_v2=False, reply_decisions=None):
+    """Allowlist observed tool counts. Never persist call arguments, text, paths or results."""
+    tools, servers, skills = {}, {}, {}
+    scans = []
+    decisions = {}
+    position = 0
+    kinds = {"commandExecution": "shell", "fileChange": "file_change", "webSearch": "web_search",
+             "collabAgentToolCall": "subagent", "imageView": "image_view"}
+    for item in turn.get("items") or []:
+        kind = item.get("type")
+        name = kinds.get(kind)
+        if reporting_v2 and kind == "agentMessage":
+            position += 1
+            record_reply(decisions, item, position, item.get("moderation"))
+        if reporting_v2 and kind == "userMessage" and len(scans) < 64:
+            parts = item.get("content") or []
+            if any(isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str) for p in parts):
+                scans.append(scan_prompt(parts))
+        if kind == "userMessage":
+            for part in item.get("content") or []:
+                if not isinstance(part, dict) or part.get("type") != "skill":
+                    continue
+                skill = part.get("name")
+                if isinstance(skill, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,100}", skill) and (skill in skills or len(skills) < 32):
+                    skills[skill] = skills.get(skill, 0) + 1
+        if kind == "dynamicToolCall":
+            tool = item.get("tool")
+            if isinstance(tool, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", tool):
+                name = tool
+        if kind == "mcpToolCall":
+            server, tool = item.get("server"), item.get("tool")
+            if not all(isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,45}", v) for v in (server, tool)):
+                continue
+            name = f"mcp__{server}__{tool}"
+            if server in servers or len(servers) < 32:
+                servers[server] = servers.get(server, 0) + 1
+        if not name or (name not in tools and len(tools) >= 32):
+            continue
+        entry = tools.setdefault(name, {"name": name, "calls": 0, "failures": 0, "denied": 0})
+        entry["calls"] += 1
+        if item.get("status") in ("declined", "denied"):
+            entry["denied"] += 1
+        elif (item.get("status") == "failed" or item.get("error") or item.get("success") is False
+              or (kind == "commandExecution" and item.get("exitCode") not in (0, None))
+              or (kind == "mcpToolCall" and isinstance(item.get("result"), dict) and item["result"].get("isError"))):
+            entry["failures"] += 1
+    result = {"agent": "codex", "turns": 1, "tools": list(tools.values()),
+              "skills": [{"name": k, "uses": n} for k, n in skills.items()],
+              "mcp_servers": [{"name": k, "calls": n} for k, n in servers.items()]}
+    if scans:
+        result["prompt_scans"] = scans
+    if reply_decisions is not None:
+        reply_decisions.extend([pos, ident, blocked] for (pos, ident), blocked in decisions.items())
+    if decisions:
+        result["model_refusals"] = min(sum(decisions.values()), 64)
+    # A terminal provider error is one observed failure. Do not guess the number of internal retries.
+    error = turn.get("error") or {}
+    info = error.get("codexErrorInfo") if isinstance(error, dict) else None
+    if isinstance(info, dict):
+        info = next(iter(info), None)
+    if info in ("responseStreamDisconnected", "responseStreamConnectionFailed", "responseTooManyFailedAttempts",
+                "serverOverloaded", "modelNotFound", "rateLimitExceeded", "contextWindowExceeded"):
+        result["requests"] = {"count": 1, "errors": 1}
+    return result

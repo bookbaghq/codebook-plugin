@@ -5,9 +5,93 @@ not yet in a released version.
 
 ## Unreleased
 
-## 0.42.0 (10 December 2026)
+## 0.48.7 (2026-12-16)
 
-- Workers and the manager use task cards and swimlanes. Each task is now its own card in CodeBook: the factory worker moves the step it starts to In Progress with `run_tasks` `status`, writes what each step requires on its card with `describe` and notes progress there with `note`, in the same batched calls as its plan and ticks; acceptance criteria are never tasks. The manager skill names `story_tasks`, `update_tasks` (removing a task needs its exact title and the owner's yes), `card_template`, the task progress and lanes on `factory_board` and `story_status`, and `board_swimlanes` / `set_board_swimlanes`: the board's lanes are a view setting the manager may change itself, never a way to move a story between stations or start a run (factory-tools §10). The Codex worker instructions say the same in one sentence. Needs CodeBook with swimlanes (bookbaghq/codebook-app#698); against an older one that refuses `status`, `describe` and `note`, the worker sends its plan and ticks alone.
+- Claude Code and Codex workers can describe task cards, mark the current step in progress and record findings. Older connectors still receive plans and completion updates.
+- Managers can review and edit tasks, check the workflow’s card template and preview board swimlanes. Removing a task requires its exact title and the owner’s approval. Grouping leaves stations and runs unchanged.
+
+## 0.48.6 (2026-12-16)
+
+- The macOS Codex reporter can match successful claims and completions made through the installed local CodeBook host to the exact Codex command IDs. Run `python3 scripts/codex_usage_macos.py refresh` once for an existing timer to update the local host copy. Existing folders and the original start time stay unchanged.
+
+## 0.48.5 (2026-12-16)
+
+- Claude Code saves live claim counters across hook reloads. A complete measurement now accompanies the CodeBook completion as well as the TokenFox session. Interrupted steps and overlapping claims leave totals unknown.
+- The supervised Codex worker reads compressed rollouts, rejects incomplete archives and retries delivery of verified receipts during extended outages.
+
+## 0.48.4 (2026-12-16)
+
+Codex recognizes monitored claims with the evidence verification contract and matches compact completion receipts by story, run, lease and outcome. The story and station detail stay local.
+
+## 0.48.3 (2026-12-16)
+
+The Codex reporter reads compressed Desktop rollouts and measures a spawned worker’s own monitored claims while excluding copied history. Claude Code includes the model request that issued a single matching monitored v2 claim. Monitoring settings, watched folders and prior receipts stay in place.
+
+## 0.48.2 (2026-12-16)
+
+Claude Code and Codex can report AgentSmith checks under the correct test harness while keeping session usage with the agent that held the claim. Claude omits incomplete token totals and preserves measured zeros. Codex recognizes both verification contracts in clipped claims, finds large completion receipts and rejects incomplete readings.
+
+## 0.48.1 (2026-12-15)
+
+Codex now recognizes clipped monitored claims with the current verification contract. The factory manager skill covers the TokenFox story and PR reports. Claude Code tests verify that the completion hook sends input, output and both cache counts once.
+
+## 0.48.0 (2026-12-15)
+
+The macOS Codex reporter can follow the enabled Claude user plugin after one opt-in. Refresh preserves the original folders, timestamp and pending receipts. Disabling the linked plugin pauses the reporter. Standalone installations include the station adapter.
+
+## 0.47.0 (2026-12-15)
+
+The manager requests CodeBook agent skills for planning, Git, verification, retests and improvement. The harness executes the frozen station brief. Connected factories can report measured cases with checks and track delivery separately.
+
+## 0.46.0 (2026-12-15)
+
+- Report native model, token, request and tool usage for monitored interactive Codex claims, including desktop subagents. Add a scoped preview, retry queue and optional macOS timer.
+
+## 0.45.2 (2026-12-15)
+
+- Resume skill comparison uploads after a structured numeric 429 using the existing rate-limit retry policy.
+
+## 0.45.1 (2026-12-15)
+
+- Preserve structured provider refusal evidence when usage or moderation is missing. Resume paired skill trials from acknowledged observations and pace connection calls.
+
+## 0.45.0 (2026-12-15)
+
+- Forward observed station security signals and the Codex model under the monitored claim. Report measured checks at completion and support paired skill trial uploads.
+
+## 0.44.1 (2026-12-15)
+
+- Check repository rules and approved connection skills before planning and publication. Respond to changed rules during active work and route missing story ratings through CodeBook.
+
+## 0.44.0 (2026-12-15)
+
+- Read each approved connection’s skill and enabled endpoint schemas through `factory_guide`. The manager can find tools beyond the preview and checks which events CodeBook already sends before reporting.
+
+## 0.43.1 (2026-12-15)
+
+- Ask “Use the factory for this?” on its own before setup or scope questions. Only a Yes brings the manager instructions and any missing build folder into the checkout prompt. An explicit choice covers the whole job.
+
+## 0.43.0 (2026-12-15)
+
+- A manager can answer MadeBook’s request for the original story risk on a verified PR head without a TokenFox connection. Workers have no new permissions.
+
+- Interactive Codex asks “Use the factory for this?” in chat for new coding jobs in connected checkouts, including when Claude's question tool is unavailable.
+- The Claude Code plugin and local Codex manager can report measured station activity to TokenFox through CodeBook. This requires a CodeBook server that advertises agent monitoring and a connected factory.
+
+## 0.42.0 (2026-12-12)
+
+Bring your own agent: every station is worked by your session; no cloud mode, no model picks, no manager chats or sub-managers.
+
+- CodeBook runs no agent of its own any more. Every agent station is worked by the Claude Code or Codex session that follows the story, as this session's sub-agents, on your own plan. The manager skill still delegates each station to `codebook:factory-worker`.
+- `/factory here`, `/factory cloud` and `/factory overnight`, and `/factory run --cloud`, answer in one line that every station is worked by your session now, and change nothing. `/factory computer <factory> here …` and `… cloud <station> …` answer the same way. The pane's choice between "Run here" and "Run in CodeBook" is gone; a story you run is always worked here.
+- `start_story` and `confirm_stories` always get `run_location: "here"` when a call leaves it out, so CodeBook makes you the runner. Your old "run here by default" and "stations kept in the cloud" settings in `~/.codebook/your-computer.json` are ignored and dropped at the next write; "runs at once" stays.
+- Your session picks each worker's model from what the client offers and says which in one line. The skill no longer reads a model per station or calls `set_station_model`, and the worker no longer compares its model with the station's.
+- `/factory report` shows a work order's milestones, deadline, any operation it held, open questions and the cost the working sessions reported. It no longer shows a dollar limit, a remaining balance, a sandbox or production decisions.
+- The manager no longer reads or messages manager chats, opens sub-managers, raises ceilings, asks an agent through CodeBook or plans with CodeBook's planner. To learn what a station found it reads the run or `story_trail`. The manager's memory is called "factory notes" in what you read.
+- The Codex supervisor and a `/factory manage` watch register nothing with CodeBook (no harness connection) and treat any run waiting for you as one to work here; the supervisor no longer moves runs to the cloud.
+- The plugin calls the renamed tools `factory_guide` (was `manager_brief`), `factory_notes`, `save_factory_note`, `delete_factory_note` and `set_factory_notes` (were the `manager_memory` tools). It needs a CodeBook server that has them; the server keeps the old names for one release.
+- The manager's rule about what it decides names the agent for a station, not a model.
+- Removed: the overnight hook, the cloud work-order reference, the cloud picture, and the committed Python bytecode; `__pycache__/` is now ignored.
 
 ## 0.41.0 (9 December 2026)
 

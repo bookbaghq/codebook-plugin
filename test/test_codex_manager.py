@@ -63,7 +63,7 @@ def fake_server():
                 assert params["threadId"] == "observe"
             if tool == "factory_events":
                 data = {"last_event": cfg["cursor"], "events": cfg.get("events", [])}
-            elif tool == "manager_brief":
+            elif tool == "factory_guide":
                 rows = [{"ready": ready, "workflow": "Software", "story": story,
                          "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}], decided_by: "manager" }}',
                          "proposal": {"proposal": "wo2", "item": item}} for story, item, ready in
@@ -344,7 +344,7 @@ def obsolete_operator_holds():
         def tool(self, name, **args):
             if name == "factory_events":
                 return {"last_event": 99}
-            if name == "manager_brief":
+            if name == "factory_guide":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
                         "you": {"may_run_here": True}}
             if name == "factory_operations":
@@ -515,7 +515,7 @@ def development_routing():
             if name == "factory_events":
                 cursor += 1
                 return {"last_event": cursor}
-            if name == "manager_brief":
+            if name == "factory_guide":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
                         "repositories": declared, "you": {"may_run_here": True}}
             if name == "factory_operations":
@@ -955,18 +955,23 @@ def developer_testing_prompt():
     item = dict(key="story:1", story="story", run=1, station="Development", agent="Alex")
     text = api["prompt"](dict(SCOPE), item)
     assert "acceptance criterion" in text and "never production" in text and "throwaway database" in text
-    assert "complete_work what you tested" in text and "the manager decides where the story goes next" in text
+    assert "complete_work what you tested" in text and "what remains unverified" in text
     assert "OWNER_APPROVAL_REQUIRED" in text
     # #421: the plan as tasks, after declare_work, never proof, and carried on without on an older CodeBook.
     assert "After declare_work, write your plan as tasks with run_tasks" in text
     assert "not acceptance criteria or proof" in text and "when run_tasks is absent carry on without it" in text
-    assert text.index("run_tasks") < text.index("Test your own work against each acceptance criterion")
+    assert text.index("run_tasks") < text.index("Use the assigned execution skill for each acceptance criterion")
+    for part in ("describe [{task, description}]", "status [{task, status: 'inprogress'}]", "note [{task, text}]",
+                 "only plan and done when these fields are unsupported", "never on a lease or permission refusal",
+                 "Read back uncertain writes", "Leave other authors' tasks untouched", "Reuse unchanged titles"):
+        assert part in text, part
     for gone in ("request_proof", "proof_result", "proof_checks", "executor", "verified result"):
         assert gone not in text, gone
 
 
 def local_capacity():
-    """Runs at once and stations kept in the cloud come from the plugin's file on this computer, not from CodeBook."""
+    """Runs at once come from the plugin's file on this computer, not from CodeBook. An older file's stations "kept in
+    the cloud" move nothing: every station is worked by a connected session since 12 Dec 2026."""
     api = runpy.run_path(str(SCRIPT))
     with tempfile.TemporaryDirectory(prefix="codebook-computer-") as scratch:
         file = Path(scratch)/"your-computer.json"
@@ -976,11 +981,12 @@ def local_capacity():
                 "factoryA": {"name": "Shop", "runs_at_once": 2, "cloud_stations": [{"station": "review"}]}}}))
             assert api["local_runs_at_once"]("factoryA") == 2 and api["local_runs_at_once"]("other", "shop") == 2
             assert api["local_runs_at_once"]("other") == 3
-            moved = []
+            called = []
 
             class Host:
                 def tool(self, name, **args):
-                    if name == "manager_brief":
+                    called.append(name)
+                    if name == "factory_guide":
                         return {"factory": {"factory": "factoryA", "name": "Shop"}, "workflow": {"workflow": "wf9", "name": "Software"},
                                 "you": {"may_run_here": True}, "repositories": []}
                     if name == "factory_operations":
@@ -988,9 +994,8 @@ def local_capacity():
                     if name == "list_my_work":
                         return {"work": [dict(row, where="here", factory={"factory": "factoryA"}, workflow={"workflow": "wf9"},
                                               runtime="Codex") for row in held]}
-                    if name == "set_station_cloud":
-                        moved.append(args)
-                        return {"moved": [{"run": 7, "to": "cloud"}]}
+                    if name == "story_status":
+                        return {}
                     raise AssertionError(name)
 
             config = {"factory": "factoryA", "workflow": "wf9", "stories": [], "manage_ready": True}
@@ -999,8 +1004,11 @@ def local_capacity():
             assert api["eligible"](Host(), config, set()) == ([], "The local worker capacity is full.")
             held = [{"story": "s1", "run": 1, "claimed": True, "claimed_by_you": True},
                     {"story": "s7", "run": 7, "claimed": False, "claimed_by_you": False, "station": {"station": "col2", "name": "Review"}}]
+            called.clear()
             api["eligible"](Host(), config, set())
-            assert moved == [{"factory": "factoryA", "workflow": "wf9", "station": "col2"}], moved
+            # The waiting run is a candidate like any other (its story is read), and nothing is moved anywhere.
+            assert "story_status" in called and "set_station_cloud" not in called, called
+            assert "kept_in_cloud" not in api and "codex_source" not in api
 
 
 if __name__ == "__main__":
@@ -1038,5 +1046,5 @@ if __name__ == "__main__":
         owner_declined_not_retried()
         print("ok 13 - codex manager does not retry an action the owner declined")
         local_capacity()
-        print("ok 14 - runs at once and stations kept in the cloud come from the plugin's file on this computer")
+        print("ok 14 - runs at once come from the plugin's file on this computer; no station is moved to a cloud")
         print("1..14")

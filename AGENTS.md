@@ -8,16 +8,17 @@ Before you change code here, open a pull request or merge one:
 1. Call the CodeBook connector's `checkout_factory` tool with this repository's origin (what `git remote get-url origin` prints). It answers whether a factory of the signed-in person works on this repository and how its manager works. Do what it answers.
 2. If you have no `checkout_factory` tool, the CodeBook connector is not connected. Stop and tell the person: "This repository is worked by a CodeBook factory, and I am not connected to CodeBook." Ask whether to connect it (https://app.codebook.work/mcp) or to go on outside the factory this once, and change nothing until they answer.
 3. If the tool answers that no factory works on this repository, or that the person works outside the factory here, work as usual.
+4. In interactive Codex, when `factory_work` is true, ask "Use the factory for this?" and wait before each new job. Honor an explicit choice. On No, do the job directly. On Yes, follow the manager instructions. Keep the answer for corrections and follow-ups. Skip the question for assigned stations.
 
 A question or a read needs none of this.
 
 When you manage the factory's work here:
 
-- You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent or model works a station, and whether to retry a failed run.
+- You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent works a station, and whether to retry a failed run.
 - Ask a person only for these: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station. Everything else about delivering the work you decide yourself.
 - New stories follow the factory's own setting for how far you go alone. Where it says to ask, show the person each new story and ask "proceed?" before it starts. Where it lets you, confirm the stories you wrote yourself, say so in one line, and start the next ready story when one finishes. During a factory pause, wait for resume before confirming delegated stories. The same manager still decides.
 - When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.
-- `manager_brief` says which setting this factory has (`goes_alone`). Where it and this block differ, it wins.
+- `factory_guide` says which setting this factory has (`goes_alone`). Where it and this block differ, it wins.
 
 When you work or test a story here:
 

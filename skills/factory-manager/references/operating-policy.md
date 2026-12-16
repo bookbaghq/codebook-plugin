@@ -3,8 +3,8 @@
 Read when a decision requires distinguishing delivery authority from person-only actions, or before changing factory setup/settings.
 
 Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them to every assistant (in
-`manager_brief` and in `checkout_factory`'s instructions), so Claude Code and Codex read the same ones. Where
-`manager_brief.rules` words one differently, the server wins.
+`factory_guide` and in `checkout_factory`'s instructions), so Claude Code and Codex read the same ones. Where
+`factory_guide.rules` words one differently, the server wins.
 
 **How you decide each delivery question:**
 
@@ -16,8 +16,8 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 - **A fix.** It goes back to the story that caused it while that story is open: send that story to the station that
   builds it, with what to fix (`send_card { story, station, reason }`, or `start_card { story, guidance }` when it
   is still at that station). Once that story has merged, the fix is a new story.
-- **Agent and model.** The station's own agent works its cards. The model is CodeBook's pick for the station unless
-  the work plainly needs another (section 4, "The model").
+- **Agent and model.** The station's own agent works its cards. You pick the model each worker runs on, from what
+  this client has; CodeBook picks none (section 4, "The model").
 - **Retry.** Retry a failed run with guidance that names what failed (`start_card { story, guidance }`). After two
   retries for the same cause, stop retrying and say in one line what blocks it. Then take the next story.
 
@@ -25,10 +25,8 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 
 Ask about any other blocker when progress requires the person’s decision or information. A predefined action or category is optional.
 
-1. **Spending money.** Anything that is billed: a story or station run in CodeBook's cloud (`run_location: "cloud"`,
-   `set_station_cloud`, an overnight work order), the planner (`plan_work_order`), a sub-manager or a message that
-   starts work in a manager chat (`open_sub_manager`, `message_manager_chat`), a paid service, a higher ceiling. A run here is on the person's own plan and is not
-   billed: it needs no yes.
+1. **Spending money.** Anything that is billed: a paid service, an outside runtime started on the person's own
+   account, a paid plan or seat. A run here is on the person's own plan and is not billed: it needs no yes.
 2. **Touching production data.** Reading it, changing it, or testing against it. No station tests against production.
 3. **Deleting things.** A card (`delete_card`, rule 1), a work order's item or a cancelled work order, a branch, a
    folder, data. Parking a card in the Backlog or stopping a run deletes nothing: those are yours.
@@ -57,13 +55,13 @@ factory's settings, only after the owner's yes (below). `pause_factory`, `report
 You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried.
 
 Factory settings › Controls is only the factory's Pause now. What you may do alone is your own manager agent's rules
-(`manager_brief.settings.manager_rules`), which the owner sets on the agent's page or you propose with
+(`factory_guide.settings.manager_rules`), which the owner sets on the agent's page or you propose with
 `set_agent_rules`, run on their yes:
 
 - `allow confirm_stories(decided_by=manager)`: you go alone with the stories you wrote (`goes_alone` level `full`).
   Without it you ask first (`suggest`).
 
-`manager_brief.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
+`factory_guide.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
 change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
 
 - **On** (`manager_may_change: true`) and **Off** (`manager_may_change: false`) read the same here: you may change
@@ -76,13 +74,12 @@ change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's sta
   change request (the factory's changes are reviewed): it applies once another person approves it, so say so.
   `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
 - An older CodeBook whose `rule` still says the switch must be on follows that rule: with
-  `manager_brief.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
+  `factory_guide.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
   nothing.
 
 `never` names what no tool changes at all: the kill switch and emergency revoke stay on the website, and so does who
-merges finished work. The person's settings on this computer (runs at once here, running their stories here by
-default, stations kept in CodeBook's cloud, each repository's build folder) are kept by the CodeBook plugin on this
-computer only, not by CodeBook and not as factory settings: no tool changes them. The person changes them with
+merges finished work. The person's settings on this computer (runs at once here, each repository's build folder)
+are kept by the CodeBook plugin on this computer only, not by CodeBook and not as factory settings: no tool changes them. The person changes them with
 `/factory computer` and `/factory folder`; offer the command in one sentence, never ask for a yes to change them yourself. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
 on the person's yes, as before, and every other setting is the person's to change on the website.
 
