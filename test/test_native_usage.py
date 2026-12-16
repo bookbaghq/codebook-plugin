@@ -10,6 +10,48 @@ from native_usage import completion_fence, turn_usage, station_activity
 
 
 class NativeUsage(unittest.TestCase):
+    def test_supervised_receipt_survives_compression_but_rejects_a_truncated_frame(self):
+        import shutil
+        import subprocess
+        rows = [{"type": "session_meta", "payload": {"id": "own"}},
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn"}},
+                {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {
+                    "input_tokens": 8, "cached_input_tokens": 5, "output_tokens": 2, "total_tokens": 10}}}},
+                {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn"}}]
+        content = ("".join(json.dumps(row) + "\n" for row in rows) + "{}\n" * 100000).encode()
+        try:
+            from compression import zstd
+            compressed = zstd.compress(content)
+        except ImportError:
+            if not shutil.which("zstd"):
+                self.skipTest("Zstandard is unavailable")
+            compressed = subprocess.check_output(["zstd", "-qc"], input=content)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "rollout.jsonl"
+            archive = path.with_suffix(".jsonl.zst")
+            archive.write_bytes(compressed)
+            for source in (path, archive):
+                self.assertEqual(turn_usage(source, "own", "turn")["total_tokens"], 10)
+            archive.write_bytes(compressed[:-2])
+            with self.assertRaises(OSError):
+                turn_usage(path, "own", "turn")
+
+    def test_fenced_measurements_survive_long_outages_but_stop_at_the_ingest_window(self):
+        import time
+        from unittest.mock import patch
+        manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
+        with tempfile.TemporaryDirectory() as directory:
+            manager = manager_type(Path(directory), {"cwd": directory}, None)
+            manager.queue_usage({"thread": "local", "run": 42, "native_fence": 1}, {"id": "turn"})
+            entry = dict(manager.state["usage_pending"]["local:turn"], attempts=7, usage={"total_tokens": 42})
+            with patch.dict(manager.deliver_usage.__globals__, {"Host": lambda cwd: (_ for _ in ()).throw(OSError())}):
+                for changes, held in (({}, False), ({"fence": None}, True), ({"queued_at": time.time() - 32 * 86400}, True)):
+                    manager.deliver_usage({**entry, **changes})
+                    result = manager.usage_results.get_nowait()
+                    self.assertEqual(bool(result.get("unavailable")), held)
+                    self.assertEqual(result["attempts"], 8)
+                    self.assertGreater(result["next"], time.time())
+
     def test_extended_observations_have_no_raw_content_or_generic_error_inference(self):
         from native_usage import server_result
         secret = "ghp_" + "x" * 36

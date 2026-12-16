@@ -41,7 +41,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, endMeter } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, finishMeter, checkpointMeter, sweepMeters } from './monitoring'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -578,12 +578,21 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('turn.step', async function* ($, e, next) {
+    try { await checkpointMeter($, await loopKey($, e.agentId), true) } catch { /* optional meter */ }
     try {
       const result = yield* next(e)
-      try { modelStep(await loopKey($, e.agentId), result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses) } catch { /* optional meter */ }
+      try {
+        const key = await loopKey($, e.agentId)
+        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses)
+        await checkpointMeter($, key)
+      } catch { /* optional meter */ }
       return result
     } catch (error) {
-      try { noteRequestError(await loopKey($, e.agentId)) } catch { /* preserve the request failure */ }
+      try {
+        const key = await loopKey($, e.agentId)
+        noteRequestError(key)
+        await checkpointMeter($, key)
+      } catch { /* preserve the request failure */ }
       throw error
     }
   })
@@ -602,7 +611,13 @@ export const register: Register = on => {
       try {
         const args = e as unknown as Completion
         const meter = await completionMeter($, e.agentId, args)
-        if (meter) local = { args: { ...meter, ...(args.model ? { model: args.model } : {}) } }
+        if (meter) {
+          // CodeBook stores the station total separately from the TokenFox breakdown.
+          const t = meter.activity.tokens
+          const total = t && t.input + t.output + t.cache_read + t.cache_write
+          local = { args: { ...meter, ...(args.model ? { model: args.model } : {}),
+            tokens: total !== undefined && total <= 2000000000 ? total : undefined } }
+        }
       } catch { /* completion is independent of the meter */ }
     }
     let claimStep
@@ -667,7 +682,11 @@ export const register: Register = on => {
       const run = data.run
       const expiresAt = expiresOf(data.lease)
       if (expiresAt !== undefined) {
-        try { renewMeter(await loopKey($, e.agentId), run, expiresAt) } catch { /* optional meter */ }
+        try {
+          const key = await loopKey($, e.agentId)
+          renewMeter(key, run, expiresAt)
+          await checkpointMeter($, key)
+        } catch { /* optional meter */ }
         await updateClaims($, list => list.map(one => (one.run === run && (one.expiresAt === undefined || expiresAt > one.expiresAt) ? { ...one, expiresAt } : one)))
       }
     }
@@ -683,7 +702,7 @@ export const register: Register = on => {
     }
     if (name === 'complete_work' && typeof data?.run === 'number') {
       const run = data.run
-      try { endMeter(await loopKey($, e.agentId), run) } catch { /* always release the claim */ }
+      try { await finishMeter($, await loopKey($, e.agentId), run) } catch { /* always release the claim */ }
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
@@ -799,6 +818,7 @@ export const register: Register = on => {
     // Which factory works on this folder's repository, asked now so the first prompt need not wait (never awaited, never fatal).
     try { await sweepCheckouts($) } catch { /* next session */ }
     // What gone sessions left of the build-folder questions (local.ts).
+    try { await sweepMeters($) } catch { /* the next session sweeps */ }
     try { await sweepComputer($) } catch { /* the next session sweeps */ }
     // The claims of sessions gone for KEEP_SESSION_MS (#146).
     try { await sweepClaims($) } catch { /* the next session sweeps */ }

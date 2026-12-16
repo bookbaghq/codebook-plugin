@@ -40,10 +40,69 @@ export function takeClaimStep(key: string, run: unknown) {
 
 const empty = (): Counts => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 })
 
+const PREFIX = 'codebook-meter-v1:'
+const checked = new Set<string>()
+function evictMeter() {
+  const key = active.keys().next().value!
+  active.delete(key)
+  checked.delete(key)
+}
+const count = (n: number) => Number.isSafeInteger(n) && n >= 0
+
+// Only the owning loop may reopen a live lease. Persist a small allowlist of
+// counters. Tool or skill names, prompt scans and pricing stay in memory.
+async function restoreMeter($: EngineInterface, key: string) {
+  if (active.has(key) || checked.has(key)) return
+  if (checked.size >= 128) checked.delete(checked.values().next().value!)
+  checked.add(key)
+  try {
+    const data = await $.store.get(PREFIX + key) as Pick<Meter, 'run' | 'fence' | 'expiresAt' | 'tokens' |
+      'turns' | 'requests' | 'errors' | 'supportsHarness' | 'lastTurn' | 'model'> & { v2: boolean } | undefined
+    if (!data || active.has(key)) return
+    const { run, fence, expiresAt, turns, requests, errors, supportsHarness, v2, model, lastTurn } = data
+    if (!count(run) || !run || !count(fence) || !fence || !expiresAt || !count(expiresAt) ||
+        ![turns, requests, errors].every(count) || turns > requests || expiresAt <= await $.clock.now()) {
+      await $.store.delete(PREFIX + key)
+      return
+    }
+    const t = data.tokens
+    const tokens = t && [t.input, t.output, t.cache_read, t.cache_write].every(count)
+      ? { input: t.input, output: t.output, cache_read: t.cache_read, cache_write: t.cache_write } : undefined
+    if (active.size >= 64) evictMeter()
+    active.set(key, { run, fence, expiresAt, turns, requests, errors, tokens, supportsHarness: supportsHarness === true,
+      ...(v2 === true ? { scans: [] } : {}), model: typeof model === 'string' ? model : undefined,
+      lastTurn: typeof lastTurn === 'string' ? lastTurn : undefined, tools: [], prompts: 0, skills: new Map() })
+  } catch { /* Host storage is optional. */ }
+}
+
+export async function checkpointMeter($: EngineInterface, key: string, inFlight = false) {
+  const m = active.get(key)
+  if (!m?.expiresAt) return
+  const { run, fence, expiresAt, turns, requests, errors, tokens, model, lastTurn, supportsHarness } = m
+  try {
+    // If the process dies during a step, restoring the previous partial
+    // total as complete would undercount. Only a finished step can restore it.
+    await $.store.set(PREFIX + key, { run, fence, expiresAt, turns, requests, errors, supportsHarness,
+      v2: !!m.scans, ...(model && { model }), ...(lastTurn && { lastTurn }), ...(!inFlight && tokens && { tokens: { ...tokens } }) })
+  } catch {
+    try { await $.store.delete(PREFIX + key) } catch { /* preserve the in-memory reading */ }
+  }
+}
+
+export async function sweepMeters($: EngineInterface) {
+  const now = await $.clock.now()
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith(PREFIX)) continue
+    const data = await $.store.get(key) as { expiresAt?: number } | undefined
+    if (!data?.expiresAt || data.expiresAt <= now) await $.store.delete(key)
+  }
+}
+
 export async function loopKey($: EngineInterface, agent?: string): Promise<string> {
   const key = JSON.stringify([await $.session.id(), agent || null])
+  await restoreMeter($, key)
   const meter = active.get(key)
-  if (meter?.expiresAt !== undefined && meter.expiresAt <= await $.clock.now()) active.delete(key)
+  if (meter?.expiresAt !== undefined && meter.expiresAt <= await $.clock.now()) await finishMeter($, key, meter.run)
   return key
 }
 
@@ -60,16 +119,23 @@ export type MeterClaim = { agent_monitoring?: boolean; reporting_version?: numbe
 export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, claim: MeterClaim, expiresAt?: number, step?: ClaimStep) {
   const key = await loopKey($, id)
   pending.delete(key)
-  active.delete(key)
+  const prior = active.get(key)
+  if (prior?.expiresAt && prior.run === run && prior.fence === fence && claim.agent_monitoring === true) {
+    if (expiresAt) renewMeter(key, run, expiresAt)
+    await checkpointMeter($, key)
+    return
+  }
+  if (prior) await finishMeter($, key, prior.run)
   if (claim.agent_monitoring !== true || !Number.isSafeInteger(fence) || fence < 1) return
-  if (active.size >= 64) active.delete(active.keys().next().value!)
+  if (active.size >= 64) evictMeter()
   const reportingV2 = claim.reporting_version === 2
   active.set(key, {
     run, fence, expiresAt, ...(reportingV2 ? { scans: [] } : {}),
     supportsHarness: reportingV2 && claim.verification_contract?.harness === true,
-    usd: await cost($, id), tokens: empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
+    usd: await cost($, id), tokens: prior?.expiresAt ? undefined : empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
   })
   if (reportingV2 && step?.run === run) noteRequest(key, step.usage, step.turnId, 'tool_use')
+  await checkpointMeter($, key)
 }
 
 export function renewMeter(key: string, run: number, expiresAt: number) {
@@ -191,5 +257,14 @@ export async function completionMeter($: EngineInterface, id: string | undefined
 }
 
 export function endMeter(key: string, run: number) {
-  if (active.get(key)?.run === run) active.delete(key)
+  if (active.get(key)?.run === run) {
+    active.delete(key)
+    checked.delete(key)
+  }
+}
+
+export async function finishMeter($: EngineInterface, key: string, run: number) {
+  if (active.get(key)?.run !== run) return
+  endMeter(key, run)
+  try { await $.store.delete(PREFIX + key) } catch { /* removed on expiry */ }
 }

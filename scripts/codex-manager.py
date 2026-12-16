@@ -914,6 +914,7 @@ class Manager:
         if key in pending or (pending.get(thread) or {}).get("turn") == turn["id"]:
             return
         pending[key] = {
+            "queued_at": int(time.time()),
             "run": target["run"], "thread": thread, "turn": turn["id"],
             "fence": worker.get("native_fence") or (worker.get("git") or {}).get("fence") or native_usage.completion_fence(turn, target["run"]),
         }
@@ -959,9 +960,12 @@ class Manager:
         except (Hold, OSError, KeyError, TypeError, ValueError):
             attempts = entry["attempts"] = entry.get("attempts", 0) + 1
             entry["next"] = int(time.time()) + min(3600, 30 * 2 ** min(attempts, 7))
-            if attempts >= 8:
+            # An offline laptop can miss eight attempts in a few hours.
+            # Keep retrying a fully measured, fenced run within the ingest window.
+            complete = entry.get("usage") is not None and entry.get("fence")
+            if attempts >= 8 and (not complete or entry.get("queued_at", 0) <= time.time() - 31 * 86400):
                 entry["unavailable"] = True
-                entry["reason"] = "Missing native measurement or claim" if not entry.get("usage") or not entry.get("fence") else "No server receipt after eight attempts"
+                entry["reason"] = "No server receipt within retry window" if complete else "Missing native measurement or claim"
         finally:
             self.usage_results.put(entry)
             if host:

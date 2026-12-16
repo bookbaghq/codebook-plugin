@@ -40,6 +40,12 @@ The reporting API accepts prompt counts and tool denials. It has no fields for i
 or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,
 the hook omits the token total for the claim. Measured zeros remain zero.
 
+For a live Claude lease the plugin checkpoints counters, model and turn identifiers in the local plugin
+store. Only the same session and agent can resume that lease. Completion clears the checkpoint and
+session startup sweeps expired ones. A reload during a request leaves the token total unknown.
+CodeBook receives the measured total on completion, including cache reads and writes. TokenFox
+receives the breakdown for that same run. Keep the claim and completion in one worker loop.
+
 On claims with `reporting_version: 2`, Claude Code and the supervised Codex manager scan monitored prompts locally and send only the
 matched secret categories, including an empty set for a clean scan. They report explicit model blocks and
 Codex MCP startup results where the host exposes them. Tool failures alone never imply either.

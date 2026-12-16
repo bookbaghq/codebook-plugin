@@ -1,5 +1,8 @@
 """Read only native meter events for one supervisor-owned Codex station turn."""
+from contextlib import contextmanager
 import json
+import os
+import subprocess
 import re
 from pathlib import Path
 
@@ -54,6 +57,49 @@ def record_reply(decisions, item, position, moderation=None):
         decisions[key] = decisions.get(key, False) or block
 
 
+@contextmanager
+def rollout(path):
+    """Read in place, including when Desktop has compressed the indexed path."""
+    path = Path(path)
+    if path.suffix == ".jsonl" and not path.exists():
+        path = path.with_suffix(".jsonl.zst")
+    if path.is_symlink():
+        raise OSError("Unexpected Codex rollout link")
+    if path.suffix != ".zst":
+        with path.open(encoding="utf8") as stream:
+            yield stream
+        return
+    try:
+        from compression import zstd
+    except ImportError:
+        # launchd's PATH excludes Homebrew. Do not execute a program supplied
+        # by the checkout or a relative path from the environment.
+        executable = next((p for p in ("/usr/bin/zstd", "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd")
+                           if os.access(p, os.X_OK)), None)
+        if not executable:
+            raise OSError("Zstandard reader unavailable")
+        with subprocess.Popen([executable, "-qdc", "--", str(path)], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, encoding="utf8") as proc:
+            try:
+                yield proc.stdout
+                # A supervised turn can finish before the archive ends.
+                # Drain and check the entire frame before accepting it.
+                while proc.stdout.read(65536):
+                    pass
+                if proc.wait() != 0:
+                    raise OSError("Incomplete Codex archive")
+            finally:
+                proc.stdout.close()
+        return
+    try:
+        with zstd.open(path, "rt", encoding="utf8") as stream:
+            yield stream
+            while stream.read(65536):
+                pass
+    except (zstd.ZstdError, EOFError) as error:
+        raise OSError("Incomplete Codex archive") from error
+
+
 def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None):
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
               "cached_tokens": "cached_input_tokens", "total_tokens": "total_tokens"}
@@ -65,7 +111,7 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
     previous = None
     baseline = None
     active = observed = matched = prior_turn = False
-    with Path(path).open(encoding="utf8") as stream:
+    with rollout(path) as stream:
         for line in stream:
             prefix = line[:320]
             if '"session_meta"' in prefix and not matched:
@@ -119,6 +165,8 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                     previous = None
                     continue
                 reasoning = counts.get("reasoning_output_tokens")
+                if active and previous and any(counts[raw] < previous[key] for key, raw in fields.items()):
+                    return None  # A reset breaks the cumulative interval.
                 if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
                     requests += 1
                 previous = {key: counts[raw] for key, raw in fields.items()}

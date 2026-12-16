@@ -5,6 +5,11 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.5 (2026-12-16)
+
+- Claude Code saves live claim counters across hook reloads. A complete measurement now accompanies the CodeBook completion as well as the TokenFox session. Interrupted steps and overlapping claims leave totals unknown.
+- The supervised Codex worker reads compressed rollouts, rejects incomplete archives and retries delivery of verified receipts during extended outages.
+
 ## 0.48.4 (2026-12-16)
 
 Codex recognizes monitored claims with the evidence verification contract and matches compact completion receipts by story, run, lease and outcome. The story and station detail stay local.

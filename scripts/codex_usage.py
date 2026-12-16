@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Report native usage for monitored, interactive CodeBook claims in Codex rollouts."""
 import argparse
-from contextlib import contextmanager
 import datetime
 import hashlib
 import json
@@ -10,7 +9,6 @@ from pathlib import Path
 import re
 import runpy
 import sqlite3
-import subprocess
 import sys
 import time
 
@@ -136,38 +134,6 @@ def tool_event(item):
             "error": bool(item.get("error") or (isinstance(item.get("result"), dict) and item["result"].get("isError")))}
 
 
-@contextmanager
-def rollout(path):
-    """Read in place, including when Desktop has compressed the indexed path."""
-    if path.suffix != ".zst":
-        with path.open(encoding="utf8") as stream:
-            yield stream
-        return
-    try:
-        from compression import zstd
-    except ImportError:
-        # launchd's PATH excludes Homebrew. Do not execute a program supplied
-        # by the checkout or a relative path from the environment.
-        executable = next((p for p in ("/usr/bin/zstd", "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd")
-                           if os.access(p, os.X_OK)), None)
-        if not executable:
-            raise OSError("Zstandard reader unavailable")
-        with subprocess.Popen([executable, "-qdc", "--", str(path)], stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, encoding="utf8") as proc:
-            try:
-                yield proc.stdout
-                if not proc.stdout.read(1) and proc.wait() != 0:
-                    raise OSError("Incomplete Codex archive")
-            finally:
-                proc.stdout.close()
-        return
-    try:
-        with zstd.open(path, "rt", encoding="utf8") as stream:
-            yield stream
-    except (zstd.ZstdError, EOFError) as error:
-        raise OSError("Incomplete Codex archive") from error
-
-
 def fork_start(meta):
     if not meta.get("forked_from_id"):
         return None
@@ -187,7 +153,7 @@ def reports(path, thread, since=0, roots=()):
     previous = (0,) * len(METERS)
     turn = model = active = None
     overlap = False
-    with rollout(path) as stream:
+    with native_usage.rollout(path) as stream:
         first = json.loads(next(stream, "{}"))
         meta = first.get("payload") or {}
         born = fork_start(meta)
