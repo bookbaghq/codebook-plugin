@@ -8,6 +8,9 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
+
+from installed_meter import FILES, installed
 
 
 LABEL = "work.codebook.codex-usage"
@@ -22,9 +25,39 @@ def config(python, script, codex, roots, since):
                 "PATH": str(Path(codex).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"}}
 
 
+def atomic(path, content):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        handle.write(content)
+    try:
+        os.replace(handle.name, path)
+    finally:
+        Path(handle.name).unlink(missing_ok=True)
+
+
+def watch(plist, directory):
+    if plist.is_symlink() or directory.resolve() != directory:
+        raise ValueError("unexpected service path")
+    spec = plistlib.loads(plist.read_bytes())
+    args = spec["ProgramArguments"]
+    if (spec.get("Label") != LABEL or len(args) < 8 or len(args) % 2 or args[1:5] !=
+            ["-B", str(directory / FILES[0]), "sync", "--since"] or int(args[5]) <= 0 or
+            any(flag != "--root" for flag in args[6::2]) or
+            any(not Path(root).is_absolute() for root in args[7::2])):
+        raise ValueError("unexpected service arguments")
+    return args
+
+
+def follow(plist, directory, home):
+    """Change only the stable executable. Keep the timer, prior consent and pending queue intact."""
+    args = watch(plist, directory)
+    target = installed(home)
+    atomic(directory / FILES[0], Path(__file__).with_name("installed_meter.py").read_bytes())
+    return target.parents[1].name, len(args[7::2])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "remove"])
+    parser.add_argument("action", choices=["install", "refresh", "status", "remove"])
     parser.add_argument("--root", type=Path, action="append", help="Bookbag checkout tree to include (repeatable)")
     args = parser.parse_args()
     if sys.platform != "darwin":
@@ -34,7 +67,25 @@ def main():
     plist = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
     domain = "gui/" + str(os.getuid())
     command = ["/bin/launchctl"]
-    files = ["codex_usage.py", "codex-manager.py", "native_usage.py", "paired_git.py"]
+    files = FILES
+    if args.root and args.action != "install":
+        parser.error("Only install may change the approved folders.")
+    if args.action in ("refresh", "status"):
+        if not plist.exists():
+            print("Reporting is off. Use install with an explicit --root to enable it.")
+            return
+        try:
+            if args.action == "refresh":
+                version, count = follow(plist, directory, Path.home())
+                print("Following CodeBook", version, "for", count, "previously approved folders.")
+            else:
+                approved = watch(plist, directory)
+                linked = (directory / files[0]).read_bytes() == Path(__file__).with_name("installed_meter.py").read_bytes()
+                version = installed(Path.home()).parents[1].name if linked else "standalone"
+                print("CodeBook usage", version, "since", approved[5], "for", len(approved[7::2]), "folders.")
+        except (OSError, KeyError, TypeError, ValueError, AttributeError, plistlib.InvalidFileException):
+            parser.error("Check the existing timer and enabled CodeBook user plugin. No settings were changed.")
+        return
     if args.action == "remove":
         if plist.exists():
             subprocess.run(command + ["bootout", domain, str(plist)], check=False)
@@ -50,17 +101,22 @@ def main():
     roots = sorted({p.resolve() for p in args.root})
     since = int(time.time())
     if plist.exists():
-        old = plistlib.loads(plist.read_bytes())["ProgramArguments"]
+        old = watch(plist, directory)
         # Keep outstanding receipts across upgrades with the same scope.
         if old[6:] == config(sys.executable, "", codex, roots, since)["ProgramArguments"][6:]:
             since = int(old[5])
         subprocess.run(command + ["bootout", domain, str(plist)], check=False)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        linked = installed(Path.home()).parent == Path(__file__).resolve().parent
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        linked = False
     for name in files:
-        shutil.copyfile(Path(__file__).with_name(name), directory / name)
+        source = "installed_meter.py" if linked and name == files[0] else name
+        atomic(directory / name, Path(__file__).with_name(source).read_bytes())
     spec = config(sys.executable, directory / files[0], codex, roots, since)
     plist.parent.mkdir(parents=True, exist_ok=True)
-    plist.write_bytes(plistlib.dumps(spec))
+    atomic(plist, plistlib.dumps(spec))
     subprocess.run(command + ["bootstrap", domain, str(plist)], check=True)
     print("Reporting monitored Codex claims from", ", ".join(map(str, roots)))
 

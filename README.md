@@ -79,6 +79,8 @@ claude plugin update codebook@codebook --scope user
 claude plugin list
 ```
 
+An existing macOS Codex usage reporter can [follow user plugin upgrades](docs/codex-local-manager.md#following-plugin-updates-on-macos) with a one-time refresh. It keeps the same folders and receipt history.
+
 Reload plugins in an open Claude Code session or start a new one. For Windows and WSL setup, sign-in troubleshooting, and removal, see the [CodeBook support guide](https://codebook.work/docs/claude-and-chatgpt/connect-claude).
 
 ## Sign in

@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.0 (2026-12-15)
+
+The macOS Codex reporter can follow the enabled Claude user plugin after one opt-in. Refresh preserves the original folders, timestamp and pending receipts. Disabling the linked plugin pauses the reporter. Standalone installations include the station adapter.
+
 ## 0.47.0 (2026-12-15)
 
 The manager requests CodeBook agent skills for planning, Git, verification, retests and improvement. The harness executes the frozen station brief. Connected factories can report measured cases with checks and track delivery separately.
