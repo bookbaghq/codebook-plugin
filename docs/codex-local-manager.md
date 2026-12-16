@@ -161,6 +161,11 @@ overlapping claims, changed models and inconsistent usage. It sends the model, m
 output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
 No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
 
+The supervisor and interactive reporter both read compressed Codex rollouts. They check the entire
+compressed file before accepting a receipt. The supervisor keeps new measured receipts with a valid
+claim fence in its private queue for retries for up to 31 days, backing off to hourly retries while
+running. Missing measurements or claim receipts remain flagged after eight attempts.
+
 Desktop can compress either an active or archived rollout. The reporter checks the indexed file and its
 compressed sibling when the index still names the original. Reading Zstandard requires Python 3.14 or
 a zstd executable in /usr/bin, /opt/homebrew/bin or /usr/local/bin. A spawned worker must have a
