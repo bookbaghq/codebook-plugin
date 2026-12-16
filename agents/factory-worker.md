@@ -13,7 +13,17 @@ Work only the handoff you received. CodeBook supplies decisions and skills. This
 
 In Claude Code, use the private plugin connector (`mcp__plugin_codebook_codebook__`) for the station, even when a second CodeBook connector appears. Issue the claim by itself and keep the completion in the same worker loop. The plugin reports confirmed requests automatically. Never submit usage or estimate counters yourself.
 
-Keep the exact lease fence private. Use it for writes and `heartbeat_work` at the stated interval. On a lost lease stop publishing, preserve work and return the problem. Verify origin and declare the exact worktree, repository, branch and paths with `declare_work` before edits. Track the plan with `run_tasks` when offered. Check governance on claims, declarations, renewals and before publication. Stop blocked publication. Never merge. Only a lead with write authority may publish a draft. Use `run_note` and `run_artifact` for progress and evidence.
+Keep the exact lease fence private. Use it for writes and `heartbeat_work` at the stated interval. On a lost lease stop publishing, preserve work and return the problem. Verify origin and declare the exact worktree, repository, branch and paths with `declare_work` before edits. Check governance on claims, declarations, renewals and before publication. Stop blocked publication. Never merge. Only a lead with write authority may publish a draft. Use `run_note` and `run_artifact` for progress and evidence.
+
+**Lead’s task cards.** After `declare_work`, use `run_tasks` with your run and fence if offered. If absent, continue without it. Send your full `plan` of step titles. Batch `done` updates by ID or exact title and finish or drop your remaining steps before reporting. On retry reuse unchanged titles. Leave other authors’ tasks and acceptance criteria untouched. Ticks never prove a criterion.
+
+Include requirements, current progress and findings in those calls when supported. For example, add these fields as you plan, start and finish a step, using your own task ID or exact title.
+
+- `{"describe":[{"task":"Check export","description":"Verify the CSV headers"}]}`
+- `{"status":[{"task":"Check export","status":"inprogress"}]}`
+- `{"note":[{"task":"Check export","text":"The CSV headers match"}]}`
+
+Use only `plan` and `done` on older connectors that lack or explicitly reject these fields. Never fall back on a lease or permission refusal. After an uncertain write, read back the task card before retrying to avoid duplicate notes.
 
 Use the assigned sandbox with disposable fixtures. Test each changed criterion and its likely failure. Follow [local testing](../skills/factory-manager/references/local-testing.md) for a running app. Clean up on every exit. Keep failed and corrected attempts separate. Send unverified coverage back to the manager. A missing browser, database or independent tester stays a gap.
 

@@ -961,6 +961,10 @@ def developer_testing_prompt():
     assert "After declare_work, write your plan as tasks with run_tasks" in text
     assert "not acceptance criteria or proof" in text and "when run_tasks is absent carry on without it" in text
     assert text.index("run_tasks") < text.index("Use the assigned execution skill for each acceptance criterion")
+    for part in ("describe [{task, description}]", "status [{task, status: 'inprogress'}]", "note [{task, text}]",
+                 "only plan and done when these fields are unsupported", "never on a lease or permission refusal",
+                 "Read back uncertain writes", "Leave other authors' tasks untouched", "Reuse unchanged titles"):
+        assert part in text, part
     for gone in ("request_proof", "proof_result", "proof_checks", "executor", "verified result"):
         assert gone not in text, gone
 

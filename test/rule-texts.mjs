@@ -7,6 +7,7 @@ import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-gui
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerKnowledgeContractTests } from './knowledge-contract.mjs'
+import { registerTaskCardTests } from './task-cards.mjs'
 import { passingTestFile } from './support/passing-test-file.mjs'
 
 const cases = []
@@ -34,6 +35,8 @@ const read = (path) => {
   return plain(visit(path))
 }
 const skill = read('skills/factory-manager/SKILL.md'), worker = read('agents/factory-worker.md'), readme = read('README.md')
+
+registerTaskCardTests(test, plain(readFileSync(join(root, 'agents/factory-worker.md'), 'utf8')), skill)
 
 const OLD_QUESTION_PATH = [/\breview_[a-z_]+/, /\bapproval cards?\b/i, /\bconfirmation cards?\b/i, /\bevalbook_consent\b/,
   /settings\.decision_mode|(?<!\()decision_mode=/,
