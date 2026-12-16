@@ -12,7 +12,9 @@ For usage, sessions or problems, look up the relevant enabled tool in the TokenF
 
 When the connection offers `completed_work`, use it for TokenFox **Token reports**. Set `work` to `stories` or `prs` and search with `q` (story ID, title, repository or #PR). Select `days` (1, 7, 30 or 90), `coverage` (all, linked, missing), and optionally harness, user, model, repository, team or workflow. Follow `next_offset` with `offset`. Pass a row id as `item` for its UTC series and breakdown. Never assign averages to missing rows or add story and PR views together.
 
-Monitored Codex runs send a final fenced receipt through `report_native_usage`. The Claude Code hook attaches measured activity to `complete_work`. CodeBook provides the story link on both paths. Keep unknown usage unknown and never upload a second copy.
+On v2 claims with `agent_monitoring: true` and `native_usage_version: 1`, Codex and Claude Code automatically send cumulative usage for confirmed requests through `report_native_usage`, even after an interruption. Interactive Codex requires the optional reporter. The host retries pending readings after restart or reconnect using the original run, fence and `measured_at`. An expired fence permits usage replay only. Never complete a stopped worker’s station on its behalf.
+
+CodeBook links usage to the story and its pull requests. It counts each request once across retries, resume and `complete_work`. A replacement worker gets a separate attempt under a new fence. Keep missing readings unknown and never submit tokens manually. On older monitored claims, Codex reports usage at completion and Claude Code attaches activity to `complete_work`.
 
 Let the native meter supply the cost and its source. Keep provider charges, metered costs and host estimates distinct when describing a run. Never fill a missing price from token counts, an account balance, a subscription or another turn. A missing price does not require rerunning the work.
 

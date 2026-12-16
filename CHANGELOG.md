@@ -5,10 +5,16 @@ not yet in a released version.
 
 ## Unreleased
 
-## 0.48.8 (2026-12-16)
+## 0.49.1 (2026-12-16)
 
 - Claude Code and Codex workers can describe task cards, mark the current step in progress and record findings. Older connectors still receive plans and completion updates.
 - Managers can review and edit tasks, check the workflow’s card template and preview board swimlanes. Removing a task requires its exact title and the owner’s approval. Grouping leaves stations and runs unchanged.
+
+## 0.49.0 (2026-12-16)
+
+- Codex and Claude Code now deliver confirmed usage for interrupted monitored attempts to compatible CodeBook servers. A restart, a later completion and an earlier receipt all reconcile against the original claim. A replacement worker keeps its own usage.
+- Claude Code handles tools dispatched before their final model readings and can recover a completed print worker on an exact resume. Use the private plugin connector when multiple CodeBook connectors appear.
+- On macOS, run `python3 scripts/codex_usage_macos.py refresh` in the updated user plugin to refresh an existing local command host. The timer, approved folders, start time and receipts stay in place.
 
 ## 0.48.7 (2026-12-16)
 

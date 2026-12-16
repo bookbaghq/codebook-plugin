@@ -20,6 +20,11 @@ export function hostGuidance(tool, reply) {
   let note = 'Follow the frozen execution skill in the authorized sandbox. Report missing capabilities. '
   if (reply.agent_monitoring !== true || reply.reporting_version !== 2) return note + 'Omit verification fields.'
   note += 'Send measured checks once on complete_work. CodeBook links monitored usage to the story. Skip duplicate reports. Use TokenFox completed_work for story and PR usage when enabled.'
+  if (reply.native_usage_version === 1) {
+    note += ' Claude Code automatically reports cumulative usage for confirmed requests, even after interruption. It retries after restart or reconnect.' +
+      ' CodeBook counts each request once across resume and completion. A replacement claim counts separately.' +
+      ' Leave missing readings unknown and never submit tokens manually.'
+  }
   if (reply.verification_contract?.harness === true) note += ' Set verification.harness to agentsmith for AgentSmith checks. Keep activity.agent with the session that held the claim.'
   if (reply.verification_contract?.cases === true) note += ' Include sanitized cases, tester, plan and where_ran.'
   return note

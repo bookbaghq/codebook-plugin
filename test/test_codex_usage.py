@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import os
 import plistlib
@@ -42,7 +43,7 @@ def priced(n, amount, source="metered"):
     return row
 
 
-def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False):
+def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False, native=False):
     name = "claim_work" if claim else "complete_work"
     result = dict(run=run, where="here")
     args = dict(run=run)
@@ -55,6 +56,8 @@ def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False
         result["recorded"] = True
         args.update(fence=5, summary="NEVER_SEND")
     reply = {"isError": False, "structuredContent": result}
+    if native:
+        result.update(native_usage_version=1, lease=dict(fence=5, expires_at="2026-12-15T02:00:00.000Z"))
     if contract is not None:
         result['verification_contract'] = contract
     if clipped:
@@ -123,7 +126,7 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(report["activity"]["cost_usd"], 0.02)
         self.assertEqual(report["activity"]["cost_source"], "provider")
         rows[6]["payload"]["turn_id"] = "unrelated"
-        self.assertNotIn("cost_usd", self.read(rows)[0]["activity"])
+        self.assertEqual(self.read(rows), [])  # A foreign turn invalidates the entire interval.
 
     def test_exact_intervals_and_clipped_desktop_receipts(self):
         rows = self.rows[:-1] + [call(8, clipped=True), tick(6), call(8, False), tick(7), event("task_complete")]
@@ -196,7 +199,7 @@ class MeterTests(unittest.TestCase):
 
     def test_large_hosted_completion_keeps_only_the_native_session_counters(self):
         now = int(time.time())
-        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
             db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
             db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), now))
         rows = self.rows.copy()
@@ -286,7 +289,7 @@ class MeterTests(unittest.TestCase):
         archive = self.file.with_suffix(".jsonl.zst")
         self.file.unlink()
         archive.write_bytes(encoded)
-        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
             db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
             for path in (self.file, archive):
                 db.execute("DELETE FROM threads")
@@ -308,7 +311,7 @@ class MeterTests(unittest.TestCase):
     def test_scoped_sync_retries_and_keeps_receipts_private(self):
         self.read(self.rows)
         now = int(time.time())
-        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
             db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
             db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), now))
         attempts = []
@@ -341,7 +344,7 @@ class MeterTests(unittest.TestCase):
         ack.assert_called_once_with({"run": 5}, True)
         host.close.assert_called_once()
 
-    def test_local_host_records_only_confirmed_commands_in_approved_threads(self):
+    def local_watch(self):
         # Stand in for the app server transport, including clients that invoke
         # Host.call directly and then print only part of its full reply.
         manager = runpy.run_path(str(Path(meter.__file__).with_name("codex-manager.py")))["Host"]
@@ -352,25 +355,34 @@ class MeterTests(unittest.TestCase):
         plist = self.home / "Library/LaunchAgents" / (macos.LABEL + ".plist")
         plist.parent.mkdir(parents=True)
         codex = self.home / ".codex"
-        codex.mkdir()
-        with sqlite3.connect(codex / "state_5.sqlite") as db:
-            db.execute("CREATE TABLE threads(id TEXT, cwd TEXT)")
-            db.execute("INSERT INTO threads VALUES(?,?)", (THREAD, str(self.root)))
-        start, end = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
+        self.file = codex / "sessions" / self.file.name
+        self.file.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(codex / "state_5.sqlite")) as db, db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), int(time.time())))
 
         def watch(root):
             spec = macos.config("/python3", runtime / "codex_usage.py", "/codex", [root], 1)
             plist.write_bytes(plistlib.dumps(spec))
 
-        def send(command, claim, **changes):
-            item = call(400, claim, desktop=False)["payload"]["item"]
-            result = item["result"]
-            result["structuredContent"].update(changes)
+        def dispatch(command, tool, arguments, receipt):
+            result = {"isError": False, "structuredContent": receipt}
             host.answers.put({"id": host.serial + 1, "result": result})
-            params = dict(server="codebook", threadId=host.observer, tool=item["tool"], arguments=item["arguments"])
+            params = dict(server="codebook", threadId=host.observer, tool=tool, arguments=arguments)
             with patch.object(Path, "home", return_value=self.home), patch.dict(os.environ, {
                     "CODEX_THREAD_ID": THREAD, "CODEX_TOOL_CALL_ID": command}):
                 self.assertEqual(host.call("mcpServer/tool/call", params), result)
+
+        return state, watch, dispatch
+
+    def test_local_host_records_only_confirmed_commands_in_approved_threads(self):
+        state, watch, dispatch = self.local_watch()
+        start, end = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
+
+        def send(command, claim, **changes):
+            item = call(400, claim, desktop=False)["payload"]["item"]
+            receipt = item["result"]["structuredContent"]
+            dispatch(command, item["tool"], item["arguments"], {**receipt, **changes})
 
         send(start, True)
         watch(self.home / "elsewhere")
@@ -409,6 +421,184 @@ class MeterTests(unittest.TestCase):
         rows[8]["payload"]["item"]["exit_code"] = 0
         send(end, False)
         self.assertEqual(replay(rows), [])
+
+    def test_macos_host_extends_only_its_watched_claim_through_an_interrupted_command_turn(self):
+        state, watch, dispatch = self.local_watch()
+        watch(self.root)
+        start, renew = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
+        lease = dict(fence=5, expires_at="2026-12-15T01:02:30Z")
+        dispatch(start, "claim_work", dict(run=4), dict(
+            run=4, where="here", story="item", agent_monitoring=True, reporting_version=2,
+            native_usage_version=1, activity_cost_source=True, lease=lease))
+        before = command_receipts.markers(state, THREAD)
+        dispatch(renew, "heartbeat_work", dict(run=4, fence=5),
+                 dict(run=4, lease=dict(fence=5, expires_at="2026-12-15T01:03:30Z")))
+        after = command_receipts.markers(state, THREAD)
+
+        def command(identifier):
+            return event("item_completed", item=dict(
+                type="CommandExecution", id=identifier, status="completed", exit_code=0))
+
+        late = priced(4, 0.4)
+        late["timestamp"] = "2026-12-15T01:03:00Z"
+        self.read(self.rows[:3] + [priced(1, 0.1), command(start), priced(2, 0.2), command(renew),
+                                  priced(3, 0.3), late, event("turn_aborted")])
+        early, = meter.reports(self.file, THREAD, roots=[self.root], markers=before)
+        report, = meter.reports(self.file, THREAD, roots=[self.root], markers=after)
+        self.assertEqual(early["usage"]["total_tokens"], 20)
+        self.assertEqual((early["activity"]["cost_usd"], report["activity"]["cost_usd"]), (0.2, 0.3))
+        self.assertEqual(report["usage"], dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30))
+        self.assertEqual(report["activity"]["requests"], {"count": 3})
+        self.assertEqual(report["measured_at"], meter.native_usage.unix_ms(late["timestamp"]))
+        self.assertEqual(list(meter.reports(self.file, THREAD, roots=[self.home / "elsewhere"], markers=after)), [])
+
+    @patch("codex_usage.time.time", return_value=1797328800)
+    def test_interrupted_command_replays_once_under_the_thread_workspace(self, clock):
+        state, watch, dispatch = self.local_watch()
+        checkout = self.home / "worktrees" / "station"
+        checkout.mkdir(parents=True)
+        command = "exec-" + THREAD
+        claim = call(4, native=True, cost=True)["payload"]["item"]["result"]["structuredContent"]
+        with patch("os.getcwd", return_value=str(checkout)):
+            watch(checkout)
+            dispatch(command, "claim_work", dict(run=4), claim)
+            self.assertFalse(command_receipts.markers(state, THREAD))
+            watch(self.root)
+            dispatch(command, "claim_work", dict(run=4), claim)
+
+        item = dict(type="CommandExecution", id=command, cwd=str(checkout), status="completed", exit_code=0)
+        rows = self.rows[:3] + [priced(1, 1), event("item_completed", item=item), priced(2, 1.1), event("turn_aborted")]
+        sent = []
+
+        def send(batch, ack):
+            sent.extend(batch)
+            ack(batch[0], False)
+
+        def sync(root, preview=False):
+            with patch("builtins.print") as output:
+                self.assertEqual(meter.sync(self.home / ".codex", [root], 1, [4], state, preview=preview, send=send), 0)
+            return [json.loads(line.args[0]) for line in output.call_args_list]
+
+        # The index and session must each be in scope, even with a valid command marker.
+        self.read([dict(type="session_meta", payload=dict(id=THREAD, cwd=str(checkout)))] + rows[1:])
+        self.assertEqual(sync(checkout, preview=True), [])
+        self.assertEqual(sync(self.root, preview=True), [])
+        self.read(rows)
+        sync(checkout)
+        report, = sync(self.root, preview=True)
+        self.assertFalse(sent)
+        self.assertEqual((report["run"], report["fence"], report["usage"]["total_tokens"]), (4, 5, 10))
+        self.assertEqual(report["activity"]["cost_usd"], 0.1)
+        self.assertNotIn(str(self.home), json.dumps(report))
+        sync(self.root)
+        self.assertEqual(sent, [report])
+        clock.return_value += 90
+        sync(self.root)
+        self.assertEqual(sent, [report])
+
+    def test_interrupted_command_and_clipped_station_retry_only_confirmed_requests(self):
+        rows = self.rows[:8]
+        for desktop in (False, True):
+            rows[4] = call(4, desktop=desktop, clipped=desktop, native=True)
+            self.assertEqual(self.read(rows[:5]), [])
+            report, = self.read(rows)
+            self.assertEqual(report["usage"], dict(input_tokens=16, output_tokens=4, cached_tokens=12, total_tokens=20))
+            self.assertEqual(report["activity"], dict(agent="codex", model=MODEL, requests={"count": 2}, turns=1,
+                                                       tokens={"reasoning": 2}))
+            self.assertEqual(self.read(rows + [event("turn_aborted"), event("task_started"), tick(4)]), [report])
+            self.assertEqual(self.read(rows + [event("token_count", info=None)]), [])
+            late = tick(4)
+            late["timestamp"] = "2026-12-15T02:05:00Z"
+            self.assertEqual(self.read(rows + [late]), [report])
+            self.assertEqual(self.read(rows + [call(5)]), [])
+        command = "exec-" + THREAD
+        rows[4] = event("item_completed", item=dict(type="CommandExecution", id=command, status="completed", exit_code=0))
+        self.read(rows)
+        markers = {command_receipts.digest(command): ("claim_work", 4, 5, report["measured_at"] + 5000)}
+        self.assertEqual(list(meter.reports(self.file, THREAD, markers=markers)), [report])
+
+    def test_resumed_attempt_supersedes_its_receipt_and_keeps_replacement_separate(self):
+        rows = self.rows[:8]
+        rows[4] = call(4, native=True)
+        prefix, = self.read(rows)
+        resume = [event("turn_aborted"), event("task_started"), self.rows[2], tick(4), call(4, False), tick(5)]
+        replacement = call(4, native=True)
+        replacement["payload"]["item"]["result"]["structuredContent"]["lease"]["fence"] = 6
+        before, final, extra = self.read(rows + resume + [replacement, tick(6)])
+        self.assertEqual(before, prefix)
+        self.assertGreater(final["measured_at"], prefix["measured_at"])
+        self.assertEqual((final["usage"]["total_tokens"], extra["usage"]["total_tokens"]), (30, 10))
+        self.assertEqual(extra["fence"], 6)
+
+    def test_resumed_price_skips_unrelated_turns_and_keeps_cumulative_attempts_separate(self):
+        rows = self.rows[:3] + [priced(1, 10), call(4, native=True, cost=True), priced(2, 10.15),
+                               event("turn_aborted"), event("task_started"), self.rows[2], priced(3, 80),
+                               call(4, False), priced(4, 80.25), call(5, native=True, cost=True), priced(5, 80.3)]
+        reports = self.read(rows)
+        self.assertEqual([(r["run"], r["usage"]["total_tokens"], r["activity"]["cost_usd"]) for r in reports],
+                         [(4, 10, 0.15), (4, 20, 0.4), (5, 10, 0.05)])
+        rows[-3] = priced(4, 80.25, "provider")
+        _, resumed, _ = self.read(rows)
+        self.assertEqual(resumed["usage"]["total_tokens"], 20)
+        self.assertNotIn("cost_usd", resumed["activity"])
+
+    def test_pending_measurement_survives_restart_and_slow_ack_cannot_delete_later_snapshot(self):
+        self.rows[4] = call(4, native=True)
+        self.read(self.rows[:8])
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), 1797328800))
+        attempts = []
+        def sync(send):
+            return meter.sync(self.home, [self.root], 1, [], self.home / "state", send=send)
+        def outage(batch, ack):
+            attempts.extend(batch)
+        def delayed(batch, ack):
+            self.assertEqual(batch, attempts)
+            self.read(self.rows)
+            self.assertEqual(sync(outage), 1)
+            ack(batch[0], True)
+        with patch("builtins.print"), patch("codex_usage.time.time", return_value=1797328800) as clock:
+            self.assertEqual(sync(outage), 1)
+            clock.return_value += 80
+            self.assertEqual(sync(delayed), 1)
+            self.assertEqual([r["usage"]["total_tokens"] for r in attempts], [20, 30])
+            clock.return_value += 80
+            self.assertEqual(sync(lambda batch, ack: ack(batch[0], False)), 0)
+            self.assertEqual(sync(outage), 0)
+            self.assertEqual(len(attempts), 2)
+
+    def test_supervisor_replays_interrupted_turn_in_existing_queue_and_skips_unmonitored_claims(self):
+        manager_type = runpy.run_path(str(Path(meter.__file__).with_name("codex-manager.py")))["Manager"]
+        manager = manager_type(self.home, {"cwd": str(self.root)}, None)
+        worker = dict(thread=THREAD, run=4, native_fence=5, native_usage_version=1, reporting_version=2,
+                      expires=meter.native_usage.unix_ms(STAMP) + 20000, agent_monitoring=False)
+        turn = {"id": "turn", "status": "interrupted", "items": []}
+        manager.queue_usage(worker, turn)
+        self.assertFalse(manager.state.get("usage_pending"))
+        worker.update(agent_monitoring=True, activity_cost_source=True, turn="turn")
+        (self.home / "status.json").write_text(json.dumps({"workers": {"worker": worker}, "notices": {}}))
+        manager = manager_type(self.home, {"cwd": str(self.root)}, None)
+        manager.recover_usage()
+        entry, = manager.state["usage_pending"].values()
+        self.read(self.rows[:3] + [priced(1, 0.25), priced(2, 0.45)])
+        host = Mock()
+        host.call.return_value = {"thread": {"id": THREAD, "path": str(self.file)}}
+        host.tool.side_effect = [OSError(), dict(recorded=True, run=4)]
+        with patch.dict(manager.deliver_usage.__globals__, {"Host": lambda cwd: host}):
+            manager.deliver_usage(entry)
+            retry = json.loads(json.dumps(manager.usage_results.get_nowait()))
+            self.file.unlink()
+            manager.deliver_usage(retry)
+        first, second = host.tool.call_args_list
+        self.assertEqual(first, second)
+        self.assertEqual(first.args, ("report_native_usage",))
+        self.assertEqual(first.kwargs["measured_at"], meter.native_usage.unix_ms(STAMP))
+        self.assertEqual(first.kwargs["usage"]["total_tokens"], 20)
+        self.assertEqual(first.kwargs["activity"]["cost_usd"], 0.45)
+        self.assertEqual(first.kwargs["activity"]["cost_source"], "metered")
+        self.assertEqual(first.kwargs["activity"]["tokens"], {"reasoning": 2})
+        self.assertTrue(manager.usage_results.get_nowait()["delivered"])
 
     def test_timer_uses_literal_paths_and_an_explicit_start(self):
         spec = macos.config("/bin/python3", "/my dir/plugin.py", "/cli path/codex", ["/my checkout"], 100)
