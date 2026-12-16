@@ -41,7 +41,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, completionRecorded, confirmedCompletion, beginStep, finishStep, checkpointMeter, sweepMeters } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, completionRecorded, confirmedCompletion, beginStep, finishStep, checkpointMeter, sweepMeters, agentEstimate } from './monitoring'
 import { recoverPrintWorker, recoverLegacy } from './resume-usage'
 import { flushUsage, settleUsage, unverifiedConnector, usageStatus } from './native-usage'
 import { refusalText, staleToolNote } from './stale'
@@ -596,11 +596,16 @@ export const register: Register = on => {
       await settleUsage($)
     }
     try { await beginStep($, await loopKey($, e.agentId)) } catch { /* optional meter */ }
+    // A claim is known only after this step's tool executes. Bracket the
+    // request now so the matching claim can include its issuing step once.
+    const before = await agentEstimate($, e.agentId)
     try {
       const result = yield* next(e)
       try {
         const key = await loopKey($, e.agentId)
-        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses)
+        const after = before === undefined ? undefined : await agentEstimate($, e.agentId)
+        const estimate = before !== undefined && after !== undefined && after >= before ? after - before : undefined
+        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses, estimate)
         await finishStep($, key)
       } catch { /* optional meter */ }
       return result

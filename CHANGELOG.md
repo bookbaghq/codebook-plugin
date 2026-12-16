@@ -11,6 +11,11 @@ not yet in a released version.
 - Claude Code handles tools dispatched before their final model readings and can recover a completed print worker on an exact resume. Use the private plugin connector when multiple CodeBook connectors appear.
 - On macOS, run `python3 scripts/codex_usage_macos.py refresh` in the updated user plugin to refresh an existing local command host. The timer, approved folders, start time and receipts stay in place.
 
+## 0.48.7 (2026-12-16)
+
+- Monitored Claude Code and Codex claims report a cost and its source together when the host supplies a complete USD measurement. Claude subagent ledger changes are labeled estimates. Missing or ambiguous prices stay unknown.
+- The macOS reporter status flags a stale local command host. Run `python3 scripts/codex_usage_macos.py refresh` from the installed release to update a previous timer while preserving its folders, start time and receipts.
+
 ## 0.48.6 (2026-12-16)
 
 - The macOS Codex reporter can match successful claims and completions made through the installed local CodeBook host to the exact Codex command IDs. Run `python3 scripts/codex_usage_macos.py refresh` once for an existing timer to update the local host copy. Existing folders and the original start time stay unchanged.

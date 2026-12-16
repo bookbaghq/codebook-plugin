@@ -145,6 +145,9 @@ def observe(params, result, home=None):
         db.execute("CREATE TABLE IF NOT EXISTS lease(thread TEXT, command TEXT, expiry INTEGER, PRIMARY KEY(thread,command))")
         db.execute("DELETE FROM marker WHERE at < ?", (now - LIFETIME,))
         db.execute("DELETE FROM lease WHERE NOT EXISTS (SELECT 1 FROM marker m WHERE m.thread=lease.thread AND m.command=lease.command)")
+        # Keep the original marker schema writable by an older local host.
+        db.execute("CREATE TABLE IF NOT EXISTS cost_claim(thread TEXT, command TEXT, at INTEGER, PRIMARY KEY(thread,command))")
+        db.execute("DELETE FROM cost_claim WHERE at < ?", (now - LIFETIME,))
         owner = digest(thread)
         if op != "claim_work":
             claim = db.execute("SELECT story FROM marker WHERE thread=? AND op='claim_work' AND run=? AND fence=?",
@@ -156,6 +159,8 @@ def observe(params, result, home=None):
         # Multiple boundaries in one command have no separable request meter.
         db.execute("INSERT INTO marker VALUES(?,?,?,?,?,?,?) ON CONFLICT(thread,command) DO UPDATE SET op='ambiguous'",
                    (owner, digest(command), op, run, fence, identity, now))
+        if op == "claim_work" and data.get("activity_cost_source") is True:
+            db.execute("INSERT OR IGNORE INTO cost_claim VALUES(?,?,?)", (owner, digest(command), now))
 
 
 def markers(directory, thread):
@@ -163,8 +168,12 @@ def markers(directory, thread):
     if not path.is_file() or path.resolve() != path or path.stat().st_mode & 0o077:
         return {}
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
+        capable = set()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cost_claim'").fetchone():
+            capable = {row[0] for row in db.execute("SELECT command FROM cost_claim WHERE thread=? AND at>=?",
+                                                  (digest(thread), int(time.time()) - LIFETIME))}
         join = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lease'").fetchone()
         sql = ("SELECT command, op, run, fence, expiry FROM marker LEFT JOIN lease USING(thread,command)"
                if join else "SELECT command, op, run, fence, NULL FROM marker")
-        return {command: (op, run, fence, expiry) for command, op, run, fence, expiry in
+        return {command: (op, run, fence, expiry, command in capable) for command, op, run, fence, expiry in
                 db.execute(sql + " WHERE thread=? AND at>=?", (digest(thread), int(time.time()) - LIFETIME))}

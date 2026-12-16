@@ -4,8 +4,16 @@ import type { EngineInterface } from 'claude-code'
 import { call } from './connector'
 
 export type Counts = { input: number; output: number; cache_read: number; cache_write: number }
+export type Price = { usd: number; source: 'provider' | 'metered' | 'estimated' }
+export const amount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1e6
+export function price(usd: unknown, source: unknown): Price | undefined {
+  if (!amount(usd) || (source !== 'estimated' && source !== 'metered' && source !== 'provider')) return undefined
+  const rounded = Number(usd.toFixed(12))
+  return usd && !rounded ? undefined : { usd: rounded, source }
+}
+
 export type Reading = {
-  run: number; fence: number; measured_at: number; tokens: Counts; requests: number; model?: string
+  run: number; fence: number; measured_at: number; tokens: Counts; requests: number; model?: string; price?: Price
 }
 type Queued = Reading & { created: number; retry: number; attempts: number }
 const prefix = 'codebook-native-v1:'
@@ -24,8 +32,9 @@ function reading(r?: Reading): Reading | undefined {
   const { input, output, cache_read, cache_write } = r.tokens
   if (![input, output, cache_read, cache_write].every(count) || input + output + cache_read + cache_write > 2147483647) return
   const model = typeof r.model === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,99}$/.test(r.model) ? r.model : undefined
+  const cost = price(r.price?.usd, r.price?.source)
   return { run: r.run, fence: r.fence, measured_at: r.measured_at, requests: r.requests,
-    tokens: { input, output, cache_read, cache_write }, ...(model && { model }) }
+    tokens: { input, output, cache_read, cache_write }, ...(model && { model }), ...(cost && { price: cost }) }
 }
 
 export async function saveUsage($: EngineInterface, value: Reading) {
@@ -106,7 +115,8 @@ async function drain($: EngineInterface) {
       const result = await call<{ run?: number; recorded?: boolean }>($, 'report_native_usage', {
         run, fence, measured_at,
         usage: { input_tokens: input, cached_tokens: tokens.cache_read, output_tokens: tokens.output, total_tokens: input + tokens.output },
-        activity: { agent: 'claude_code', ...(model && { model }), requests: { count: requests }, tokens },
+        activity: { agent: 'claude_code', ...(model && { model }), requests: { count: requests }, tokens,
+          ...(r.price && { cost_usd: r.price.usd, cost_source: r.price.source }) },
       })
       signedOut = !result.ok && result.isSignIn
       // A slow acknowledgement can only release the exact reading it acknowledged.

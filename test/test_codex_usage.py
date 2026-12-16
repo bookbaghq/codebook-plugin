@@ -37,13 +37,21 @@ def tick(n):
     return event("token_count", info={"total_token_usage": usage(n), "last_token_usage": usage(1)})
 
 
-def call(run, claim=True, desktop=True, clipped=False, contract=None, native=False):
+def priced(n, amount, source="metered"):
+    row = tick(n)
+    row["payload"]["info"]["total_token_usage"].update(cost_usd=amount, cost_source=source)
+    return row
+
+
+def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False, native=False):
     name = "claim_work" if claim else "complete_work"
     result = dict(run=run, where="here")
     args = dict(run=run)
     if claim:
-        result = dict(run=run, story="item", where="here", lease=dict(fence=5, expires_at=STAMP),
-                      brief="NEVER_SEND", agent_monitoring=True, reporting_version=2)
+        result = dict(run=run, story="item", where="here", lease=dict(fence=5, expires_at=STAMP), brief="NEVER_SEND")
+        if cost:
+            result.update(activity_cost_source=True, native_usage_version=1)
+        result.update(agent_monitoring=True, reporting_version=2)
     else:
         result["recorded"] = True
         args.update(fence=5, summary="NEVER_SEND")
@@ -81,6 +89,44 @@ class MeterTests(unittest.TestCase):
     def read(self, rows):
         self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return list(meter.reports(self.file, THREAD))
+
+    def test_negotiated_usd_interval_excludes_setup_follows_claim_through_completion_and_ignores_replays(self):
+        baseline = priced(1, 2)
+        for clipped in (False, True):
+            rows = self.rows[:3] + [baseline, call(4, clipped=clipped, cost=True),
+                                    priced(2, 2.0000001), priced(2, 2.0000001), priced(3, 2.00004),
+                                    call(4, False), priced(4, 2.000040123456), priced(5, 80), event("task_complete")]
+            report, = self.read(rows)
+            self.assertEqual(report["activity"]["cost_usd"], 0.000040123456)
+            self.assertEqual(report["activity"]["cost_source"], "metered")
+            self.assertEqual(report["activity"]["requests"], {"count": 3})
+            self.assertNotIn("NEVER_SEND", json.dumps(report))
+            rows[4] = call(4, clipped=clipped)
+            legacy, = self.read(rows)
+            self.assertNotIn("cost_usd", legacy["activity"])
+            self.assertNotIn("cost_source", legacy["activity"])
+
+    def test_cost_is_optional_and_never_uses_a_partial_mixed_malformed_or_unscoped_amount(self):
+        rows = self.rows[:3] + [priced(1, 2), call(4, cost=True), priced(2, 2.2), priced(3, 2.4),
+                               call(4, False), priced(4, 2.5), event("task_complete")]
+        rows[7]["payload"]["item"]["arguments"]["activity"] = {"cost_usd": 91, "cost_source": "provider"}
+        for bad in [tick(3), priced(3, 1.5), priced(3, 2.4, "provider"), priced(3, 2.4, "private"),
+                    *(priced(3, v) for v in (True, "1", -1, 1000001, None, float("nan"), float("inf")))]:
+            report, = self.read(rows[:6] + [bad] + rows[7:])
+            self.assertNotIn("cost_usd", report["activity"])
+            self.assertNotIn("cost_source", report["activity"])
+            self.assertEqual(report["usage"]["total_tokens"], 30)
+        for i in (3, 5, 6, 8):
+            snapshot = rows[i]["payload"]["info"]["total_token_usage"]
+            snapshot.pop("cost_usd")
+            snapshot.pop("cost_source")
+            if i != 3:
+                rows[i]["payload"]["info"]["last_token_usage"]["billed_cost_usd"] = 0 if i == 8 else 0.01
+        report, = self.read(rows)
+        self.assertEqual(report["activity"]["cost_usd"], 0.02)
+        self.assertEqual(report["activity"]["cost_source"], "provider")
+        rows[6]["payload"]["turn_id"] = "unrelated"
+        self.assertEqual(self.read(rows), [])  # A foreign turn invalidates the entire interval.
 
     def test_exact_intervals_and_clipped_desktop_receipts(self):
         rows = self.rows[:-1] + [call(8, clipped=True), tick(6), call(8, False), tick(7), event("task_complete")]
@@ -343,7 +389,7 @@ class MeterTests(unittest.TestCase):
         watch(self.root)
         send(start, True, agent_monitoring=False)
         self.assertFalse((state / "commands.sqlite").exists())
-        send(start, True)
+        send(start, True, activity_cost_source=True)
         send(end, False, recorded=False)
         self.assertEqual(len(command_receipts.markers(state, THREAD)), 1)
         send(end, False)
@@ -357,12 +403,16 @@ class MeterTests(unittest.TestCase):
             return list(meter.reports(self.file, THREAD, roots=[self.root], markers=command_receipts.markers(state, THREAD)))
 
         rows = copy.deepcopy(self.rows)
+        for index, n in ((3, 1), (5, 2), (7, 3), (9, 4)):
+            rows[index] = priced(n, 1, "provider")
         for index, command in ((4, start), (8, end)):
             rows[index] = event("item_completed", item=dict(type="CommandExecution", id=command, status="completed",
                                                           exit_code=0, command="NEVER_SEND", aggregated_output="NEVER_SEND"))
         self.assertEqual(self.read(rows), [])
         report, = replay(rows)
         self.assertEqual((report["run"], report["fence"], report["usage"]["total_tokens"]), (400, 5, 30))
+        self.assertEqual(report["activity"]["cost_usd"], 0)
+        self.assertEqual(report["activity"]["cost_source"], "provider")
         self.assertNotIn("NEVER_SEND", json.dumps(report))
         self.assertEqual(replay(rows[:6] + [event("task_complete"), event("task_started")] + rows[6:]), [])
         rows[8]["payload"]["item"]["exit_code"] = 1
@@ -378,7 +428,7 @@ class MeterTests(unittest.TestCase):
         lease = dict(fence=5, expires_at="2026-12-15T01:02:30Z")
         dispatch(start, "claim_work", dict(run=4), dict(
             run=4, where="here", story="item", agent_monitoring=True, reporting_version=2,
-            native_usage_version=1, lease=lease))
+            native_usage_version=1, activity_cost_source=True, lease=lease))
         before = command_receipts.markers(state, THREAD)
         dispatch(renew, "heartbeat_work", dict(run=4, fence=5),
                  dict(run=4, lease=dict(fence=5, expires_at="2026-12-15T01:03:30Z")))
@@ -388,12 +438,14 @@ class MeterTests(unittest.TestCase):
             return event("item_completed", item=dict(
                 type="CommandExecution", id=identifier, status="completed", exit_code=0))
 
-        late = tick(4)
+        late = priced(4, 0.4)
         late["timestamp"] = "2026-12-15T01:03:00Z"
-        self.read(self.rows[:4] + [command(start), tick(2), command(renew), tick(3), late, event("turn_aborted")])
+        self.read(self.rows[:3] + [priced(1, 0.1), command(start), priced(2, 0.2), command(renew),
+                                  priced(3, 0.3), late, event("turn_aborted")])
         early, = meter.reports(self.file, THREAD, roots=[self.root], markers=before)
         report, = meter.reports(self.file, THREAD, roots=[self.root], markers=after)
         self.assertEqual(early["usage"]["total_tokens"], 20)
+        self.assertEqual((early["activity"]["cost_usd"], report["activity"]["cost_usd"]), (0.2, 0.3))
         self.assertEqual(report["usage"], dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30))
         self.assertEqual(report["activity"]["requests"], {"count": 3})
         self.assertEqual(report["measured_at"], meter.native_usage.unix_ms(late["timestamp"]))
@@ -433,6 +485,18 @@ class MeterTests(unittest.TestCase):
         self.assertEqual((final["usage"]["total_tokens"], extra["usage"]["total_tokens"]), (30, 10))
         self.assertEqual(extra["fence"], 6)
 
+    def test_resumed_price_skips_unrelated_turns_and_keeps_cumulative_attempts_separate(self):
+        rows = self.rows[:3] + [priced(1, 10), call(4, native=True, cost=True), priced(2, 10.15),
+                               event("turn_aborted"), event("task_started"), self.rows[2], priced(3, 80),
+                               call(4, False), priced(4, 80.25), call(5, native=True, cost=True), priced(5, 80.3)]
+        reports = self.read(rows)
+        self.assertEqual([(r["run"], r["usage"]["total_tokens"], r["activity"]["cost_usd"]) for r in reports],
+                         [(4, 10, 0.15), (4, 20, 0.4), (5, 10, 0.05)])
+        rows[-3] = priced(4, 80.25, "provider")
+        _, resumed, _ = self.read(rows)
+        self.assertEqual(resumed["usage"]["total_tokens"], 20)
+        self.assertNotIn("cost_usd", resumed["activity"])
+
     def test_pending_measurement_survives_restart_and_slow_ack_cannot_delete_later_snapshot(self):
         self.rows[4] = call(4, native=True)
         self.read(self.rows[:8])
@@ -467,12 +531,12 @@ class MeterTests(unittest.TestCase):
         turn = {"id": "turn", "status": "interrupted", "items": []}
         manager.queue_usage(worker, turn)
         self.assertFalse(manager.state.get("usage_pending"))
-        worker.update(agent_monitoring=True, turn="turn")
+        worker.update(agent_monitoring=True, activity_cost_source=True, turn="turn")
         (self.home / "status.json").write_text(json.dumps({"workers": {"worker": worker}, "notices": {}}))
         manager = manager_type(self.home, {"cwd": str(self.root)}, None)
         manager.recover_usage()
         entry, = manager.state["usage_pending"].values()
-        self.read(self.rows[:4] + [tick(2)])
+        self.read(self.rows[:3] + [priced(1, 0.25), priced(2, 0.45)])
         host = Mock()
         host.call.return_value = {"thread": {"id": THREAD, "path": str(self.file)}}
         host.tool.side_effect = [OSError(), dict(recorded=True, run=4)]
@@ -486,6 +550,8 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(first.args, ("report_native_usage",))
         self.assertEqual(first.kwargs["measured_at"], meter.native_usage.unix_ms(STAMP))
         self.assertEqual(first.kwargs["usage"]["total_tokens"], 20)
+        self.assertEqual(first.kwargs["activity"]["cost_usd"], 0.45)
+        self.assertEqual(first.kwargs["activity"]["cost_source"], "metered")
         self.assertEqual(first.kwargs["activity"]["tokens"], {"reasoning": 2})
         self.assertTrue(manager.usage_results.get_nowait()["delivered"])
 

@@ -953,6 +953,8 @@ class Manager:
             if decisions:
                 pending[key]["reply_decisions"] = decisions
             pending[key]["reporting_v2"] = True
+            if worker.get("activity_cost_source") is True:
+                pending[key]["activity_cost_source"] = True
             host = self.development_hosts.get(self.route_key(target["route"])) if target.get("route") else self.host
             if getattr(host, "startup_lock", None):
                 with host.startup_lock:
@@ -975,9 +977,13 @@ class Manager:
             if not entry.get("usage"):
                 info = host.call("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
                 if info.get("id") == thread and not info.get("forkedFromId") and info.get("path"):
-                    entry["usage"] = native_usage.turn_usage(
-                        info["path"], thread, entry["turn"], entry.get("activity"), entry.get("reporting_v2", False),
-                        entry.get("reply_decisions"), entry if entry.get("native_usage_version") == 1 else None)
+                    activity = dict(entry["activity"]) if entry.get("activity") is not None else None
+                    entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], activity,
+                            entry.get("reporting_v2", False), entry.get("reply_decisions"),
+                            attempt=entry if entry.get("native_usage_version") == 1 else None,
+                            supports_cost=entry.get("activity_cost_source") is True)
+                    if entry["usage"] is not None and activity is not None:
+                        entry["activity"] = activity
             if not entry.get("fence") or entry.get("usage") is None:
                 raise Hold("Final native usage or claim receipt unavailable.")
             extra = {"activity": entry["activity"]} if entry.get("activity") else {}
@@ -1091,7 +1097,8 @@ class Manager:
                             "story": target["story"], "route": target.get("route"), "git": active.get("git", {}), "native_fence": active.get("native_fence"),
                             "native_usage_version": active.get("native_usage_version"), "expires": active.get("expires"),
                             "usage_queued": active.get("usage_queued", False),
-                            "agent_monitoring": active.get("agent_monitoring", False), "reporting_version": active.get("reporting_version")}
+                            "agent_monitoring": active.get("agent_monitoring", False), "reporting_version": active.get("reporting_version"),
+                            "activity_cost_source": active.get("activity_cost_source") is True}
                     self.state["notices"][active["key"]]["done"] = True
                     self.state.pop("active")
                     self.last_scan = 0
@@ -1292,6 +1299,7 @@ class Manager:
                    "CodeBook did not confirm the assigned local claim.")
             worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
             worker["reporting_version"] = receipt.get("reporting_version")
+            worker["activity_cost_source"] = receipt.get("activity_cost_source") is True
             worker["native_fence"] = fence
             self.record("Recorded this native thread's station claim.")
             return receipt
@@ -1318,6 +1326,7 @@ class Manager:
                    "CodeBook did not return this station worker's exact claim receipt.")
             worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
             worker["reporting_version"] = receipt.get("reporting_version")
+            worker["activity_cost_source"] = receipt.get("activity_cost_source") is True
             journal.update(claim="held", fence=fence)
             self.record("Recorded the paired worker's station fence.")
             return receipt
@@ -1483,6 +1492,7 @@ class Manager:
                 active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting",
                               native_usage_version=receipt.get("native_usage_version"),
                               expires=native_usage.unix_ms(receipt["lease"].get("expires_at")),
+                              activity_cost_source=receipt.get("activity_cost_source") is True,
                               agent_monitoring=receipt.get("agent_monitoring") is True, reporting_version=receipt.get("reporting_version"))
                 if (item.get("route") or {}).get("git_pairing"):
                     active["git"] = {"claim": "held", "fence": active["native_fence"]}

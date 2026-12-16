@@ -11,7 +11,7 @@ const monitored = { run: 4, where: 'here', agent_monitoring: true, reporting_ver
 const tokens = { input: 4, output: 3, cache_read: 10, cache_write: 6 }
 const agent = 'claude_code'
 
-type Report = { run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
+type Report = { activity: { cost_usd?: number; cost_source?: string }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
 function engine(send: (report: Report) => unknown) {
   const store = new Map<string, unknown>()
   let time = now
@@ -58,6 +58,37 @@ test('the native host replays exactly the confirmed reading and keeps the store 
     usage: { input_tokens: 20, cached_tokens: 10, output_tokens: 3, total_tokens: 23 },
     activity: { agent, model: 'model', requests: { count: 1 }, tokens },
   } }])
+})
+
+test('a resumed worker replays the exact cumulative price and keeps tokens after a price source change', async () => {
+  const attempts: Report[] = []
+  const { $, advance } = engine(report => {
+    attempts.push(report)
+    return attempts.length === 1 ? undefined : { recorded: true, run: 4 }
+  })
+  await startMeter($, 'priced', 4, 7, { ...monitored, activity_cost_source: true }, now + 300000)
+  const key = await loopKey($, 'priced')
+  const paid = { ...usage, billed_cost_usd: 0.25 }
+  noteRequest(key, paid, 'turn')
+  await checkpointMeter($, key)
+  await checkpointMeter($, key, true)
+  endMeter(key, 4)
+  await flushUsage($)
+  advance(60000)
+  await flushUsage($)
+  expect(attempts[1]).toEqual(attempts[0])
+  noteRequest(await loopKey($, 'priced'), paid, 'turn')
+  await checkpointMeter($, key)
+  const completion = await completionMeter($, 'priced', { run: 4, fence: 7 })
+  expect(completion?.activity.cost_usd).toBe(0.5)
+  await flushUsage($)
+  noteRequest(key, usage, 'turn', 'tool_use', 0.25)
+  await checkpointMeter($, key)
+  await flushUsage($)
+  expect(attempts.map(r => [r.usage.total_tokens, r.activity.cost_usd, r.activity.cost_source])).toEqual([
+    [23, 0.25, 'provider'], [23, 0.25, 'provider'], [46, 0.5, 'provider'], [69, undefined, undefined],
+  ])
+  endMeter(key, 4)
 })
 
 test('the dispatch of both boundary tools can precede the final step reading', async (host, on) => {

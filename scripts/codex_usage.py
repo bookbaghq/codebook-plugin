@@ -22,7 +22,7 @@ METERS = ("input_tokens", "output_tokens", "cached_input_tokens", "total_tokens"
 # Desktop sometimes clips a large MCP result between the pretty-printed receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
-MONITORING = re.compile(r',\s*"(?:agent_monitoring|native_usage_version|reporting_version|verification_contract)"\s*:')
+MONITORING = re.compile(r',\s*"(?:activity_cost_source|agent_monitoring|native_usage_version|reporting_version|verification_contract)"\s*:')
 CASES = dict(version=1, cases=True, max_checks=50, max_cases=500)
 
 
@@ -61,6 +61,8 @@ def clipped_claim(text):
     allowed = {"agent_monitoring": True, "reporting_version": 2}
     if "native_usage_version" in fields:
         allowed["native_usage_version"] = 1
+    if "activity_cost_source" in fields:
+        allowed["activity_cost_source"] = True
     if "verification_contract" in fields:
         contract = fields["verification_contract"]
         if not isinstance(contract, dict):
@@ -143,6 +145,8 @@ def reports(path, thread, since=0, roots=(), markers=None):
     expires = None
     resumed = None
     previous = (0,) * len(METERS)
+    previous_price = cost = None
+    fresh = True
     claim_story = None
     turn = model = active = None
     overlap = False
@@ -187,11 +191,14 @@ def reports(path, thread, since=0, roots=(), markers=None):
                     resumed = (active, snapshot, model, expires)
                 snapshot = active = None
             if kind == "task_started":
+                if turn:
+                    fresh = False
                 if born and p.get("thread_id") not in (None, thread):
                     return
                 turn, model, active = p.get("turn_id"), None, None
                 overlap = False
             elif kind in ("task_complete", "turn_aborted"):
+                fresh = False
                 turn = model = active = None
             elif kind == "item_completed" and turn and p.get("turn_id") == turn and p.get("thread_id") == thread:
                 item = p.get("item") or {}
@@ -201,7 +208,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                 if markers and item.get("type") == "CommandExecution" and isinstance(item.get("id"), str):
                     boundary = markers.get(command_receipts.digest(item["id"]))
                     if boundary:
-                        op, marked_run, marked_fence, lease_end = boundary
+                        op, marked_run, marked_fence, lease_end = boundary[:4]
                         if (op not in ("claim_work", "complete_work", *command_receipts.RENEWALS) or item.get("status") != "completed"
                                 or item.get("exit_code") != 0 or not command_receipts.positive(marked_run)
                                 or not command_receipts.positive(marked_fence)):
@@ -244,6 +251,9 @@ def reports(path, thread, since=0, roots=(), markers=None):
                                       usage["total_tokens"], saved["activity"]["tokens"]["reasoning"])
                             base = tuple(n - d for n, d in zip(previous, offset))
                             active, snapshot, expires = prior, saved, until
+                            if cost:
+                                # Keep the earlier segment's total, skip intervening chat charges.
+                                cost.previous, cost.first = previous_price, False
                             items, requests, finished = [], saved["activity"]["requests"]["count"], False
                             resumed = None
                     if op in command_receipts.RENEWALS:
@@ -260,6 +270,9 @@ def reports(path, thread, since=0, roots=(), markers=None):
                             continue
                         active = {"run": run, "fence": fence}
                         claim_story, expires = story, lease_end
+                        supports_cost = (boundary[4:] == (True,) if boundary
+                                         else data.get("activity_cost_source") is True)
+                        cost = native_usage.CostInterval(previous_price, first=fresh and not born) if supports_cost else None
                         base, items, requests, finished = previous, [], 0, False
                     elif active:
                         if (not valid or run != active["run"] or type(fence) is not int
@@ -272,7 +285,10 @@ def reports(path, thread, since=0, roots=(), markers=None):
                     items.append(tool_event(item))
             elif kind == "token_count":
                 info = p.get("info") or {}
-                old, previous = previous, counts(info.get("total_token_usage") or {})
+                cumulative = info.get("total_token_usage") or {}
+                previous_price = native_usage.native_price(cumulative)
+                fresh = False
+                old, previous = previous, counts(cumulative)
                 if not active or p.get("turn_id", turn) != turn or p.get("thread_id", thread) != thread:
                     if active:
                         active = None
@@ -283,20 +299,27 @@ def reports(path, thread, since=0, roots=(), markers=None):
                         yield snapshot
                     active = snapshot = None
                     continue
-                last = counts(info.get("last_token_usage") or {})
+                recent = info.get("last_token_usage") or {}
+                last = counts(recent)
                 # Duplicate cumulative snapshots are common. A zero receipt
                 # requires an explicit final all-zero request measurement.
                 if previous == old and not (finished and last == (0,) * len(METERS)):
+                    if cost:
+                        cost.observe(cumulative, recent, False, duplicate=True)
                     continue
                 if not previous or not last or tuple(n - b for n, b in zip(previous, old)) != last:
                     active = None
                     continue
                 requests += 1
+                if cost:
+                    cost.observe(cumulative, recent, True)
                 if finished or expires:
                     inp, out, cached, total, reasoning = (n - b for n, b in zip(previous, base))
                     if (at / 1000 if expires else completed) >= since and 0 <= total <= 2147483647:
                         activity = {"agent": "codex", "turns": 1} if expires else native_usage.station_activity({"items": items})
                         activity.update(model=model, requests={"count": requests}, tokens={"reasoning": reasoning})
+                        if cost:
+                            cost.attach(activity)
                         report = dict(active, usage=dict(input_tokens=inp, output_tokens=out, cached_tokens=cached,
                                                          total_tokens=total), activity=activity)
                         if expires:

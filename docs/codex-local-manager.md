@@ -170,6 +170,14 @@ overlapping claims, changed models and inconsistent usage. It sends the model, m
 output and reasoning tokens and observed request count to `report_native_usage`.
 No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
 
+On a monitored v2 claim advertising `activity_cost_source: true`, both Codex paths accept explicit
+USD amounts inside a native `token_count` event's `info.total_token_usage` or `info.last_token_usage`.
+The optional fields are `cost_usd` with `cost_source` (`provider`, `metered` or `estimated`), or
+`billed_cost_usd` for a direct provider charge. Ordinary Codex usage records contain only tokens.
+The reporter subtracts a verified starting counter or sums matching individual requests. Repeated
+snapshots count once. Conflicting prices, a missing interval, a source change or a counter reset leave
+the amount unknown. Receipts retain the same amount and source across retries.
+
 The supervisor and interactive reporter both read compressed Codex rollouts. They check the entire
 compressed file before accepting a receipt. The supervisor keeps new measured receipts with a valid
 claim fence in its private queue for retries for up to 31 days, backing off to hourly retries while
@@ -192,7 +200,7 @@ the approved folders, start time and delivery queue. Direct MCP calls continue t
 A script using the installed local host’s CodeBook observer can now retain a claim or completion even
 if it prints only part of the reply. The host checks the successful server response and the indexed
 working directory. The private command journal stores hashed thread, command and story IDs, the
-operation, run, fence, time and supported lease expiry. Entries age out of matching after 31 days and are pruned on later
+operation, run, fence, cost capability, time and supported lease expiry. Entries age out of matching after 31 days and are pruned on later
 writes. No shell arguments, output or chat content enter this journal.
 
 Keep each boundary and heartbeat in its own successful command. The reporter needs the original

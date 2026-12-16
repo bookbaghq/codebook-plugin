@@ -56,6 +56,21 @@ class InstalledMeter(unittest.TestCase):
                 timer.follow(self.timer, self.runtime, self.home)
             self.assertFalse((self.runtime / FILES[0]).exists())
 
+    def test_prior_timer_refresh_updates_the_cost_meter_and_command_host_in_place(self):
+        before = self.timer.read_bytes()
+        timer.follow(self.timer, self.runtime, self.home)
+        package = self.install("0.48.7")
+        for name in FILES:
+            (package / "scripts" / name).write_bytes((Path(timer.__file__).parent / name).read_bytes())
+        target = installed(self.home)
+        self.assertFalse(timer.host_current(self.runtime, target))
+        self.assertEqual(timer.follow(self.timer, self.runtime, self.home), ("0.48.7", 2))
+        self.assertEqual(self.timer.read_bytes(), before)
+        self.assertTrue(timer.host_current(self.runtime, target))
+        self.assertIn("class CostInterval", (self.runtime / "native_usage.py").read_text())
+        self.assertIn("activity_cost_source", (self.runtime / "codex-manager.py").read_text())
+        self.assertIn("activity_cost_source", (self.runtime / "command_receipts.py").read_text())
+
     def test_missing_station_adapter_and_symlinks_stop_reporting(self):
         adapter = installed(self.home).with_name("station_host.py")
         adapter.unlink()
