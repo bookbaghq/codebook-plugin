@@ -63,12 +63,32 @@ def clipped_claim(text):
         contract = fields["verification_contract"]
         if not isinstance(contract, dict):
             return {}
-        allowed["verification_contract"] = dict(CASES, harness=True) if "harness" in contract else CASES
+        if "evidence" in contract:
+            allowed["verification_contract"] = dict(CASES, harness=True, evidence=True)
+        else:
+            allowed["verification_contract"] = dict(CASES, harness=True) if "harness" in contract else CASES
     if (json.dumps(fields, sort_keys=True) != json.dumps(allowed, sort_keys=True)
             or not isinstance(header.get("story"), str) or not re.fullmatch(r"[\w-]+", header["story"])
             or not isinstance(header.get("lease"), dict) or type(header.get("run")) is not int):
         return {}
-    return dict(run=header["run"], where=header.get("where"), lease={"fence": header["lease"].get("fence")}, **fields)
+    return dict(run=header["run"], story=header["story"], where=header.get("where"),
+                lease={"fence": header["lease"].get("fence")}, **fields)
+
+
+def confirms_completion(args, data, story):
+    """A compact disposition replaces recorded + where with a scoped station_detail reference."""
+    if "recorded" in data or "where" in data or args.get("format") != "compact":
+        return data.get("recorded") is True and data.get("where") == "here"
+    if not isinstance(story, str) or not story or data.get("story") != story or "error" in data:
+        return False
+    status = data.get("status")
+    outcome = {"completed": "pass", "failed": "fail", "blocked": "blocked"}.get(status) if isinstance(status, str) else None
+    detail = data.get("detail")
+    ref = detail.get("arguments") if isinstance(detail, dict) else None
+    return (outcome is not None and outcome == data.get("outcome") == args.get("outcome")
+            and isinstance(ref, dict) and detail.get("tool") == "station_detail"
+            and ref.get("story") == story and ref.get("kind") == "completion"
+            and type(ref.get("id")) is int and ref["id"] == args["run"])
 
 
 def receipt(result):
@@ -217,20 +237,21 @@ def reports(path, thread, since=0, roots=()):
                         return
                     data = receipt(item.get("result") or {})
                     run = args.get("run")
-                    valid = (type(run) is int and run > 0 and data.get("run") == run and data.get("where") == "here")
+                    valid = (type(run) is int and run > 0 and type(data.get("run")) is int and data["run"] == run)
                     if op == "claim_work":
                         if active:
                             active, overlap = None, True
                         fence = (data.get("lease") or {}).get("fence")
-                        if (not valid or overlap or type(fence) is not int or fence < 1 or previous is None
+                        if (not valid or data.get("where") != "here" or overlap or type(fence) is not int or fence < 1 or previous is None
                                 or data.get("agent_monitoring") is not True or data.get("reporting_version") != 2
                                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}", model or "")):
                             overlap = True  # No trustworthy boundary for the next lease in this turn.
                             continue
                         active = {"run": run, "fence": fence}
+                        claim_story = data.get("story")
                         base, items, requests, finished = previous, [], 0, False
                     elif active:
-                        if (not valid or data.get("recorded") is not True or run != active["run"]
+                        if (not valid or run != active["run"] or not confirms_completion(args, data, claim_story)
                                 or type(args.get("fence")) is not int or args["fence"] != active["fence"] or finished):
                             active = None
                             continue

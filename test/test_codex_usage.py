@@ -91,12 +91,43 @@ class MeterTests(unittest.TestCase):
         contract = dict(version=1, cases=True, max_checks=50, max_cases=500)
         rows = self.rows.copy()
         current = dict(version=1, cases=True, harness=True, max_checks=50, max_cases=500)
-        for fields in [contract, current, dict(reversed(current.items()))]:
+        for fields in [contract, current, dict(reversed(current.items())), dict(current, evidence=True)]:
             rows[4] = call(4, clipped=True, contract=fields)
             self.assertEqual(self.read(rows)[0]['usage']['total_tokens'], 30)
-        for fields in [dict(contract, other='unverified'), dict(current, harness=1), dict(current, version=True)]:
+        for fields in [dict(contract, other='unverified'), dict(current, harness=1), dict(current, version=True),
+                       dict(current, evidence=1), dict(contract, evidence=True)]:
             rows[4] = call(4, clipped=True, contract=fields)
             self.assertEqual(self.read(rows), [])
+
+    def test_compact_completion_needs_same_monitored_claim_and_detail(self):
+        for status, outcome in [('completed', 'pass'), ('failed', 'fail'), ('blocked', 'blocked')]:
+            for clipped in [True, False]:
+                rows = copy.deepcopy(self.rows)
+                rows[4] = call(4, clipped=clipped, contract=dict(meter.CASES, harness=True, evidence=True))
+                item = rows[8]['payload']['item']
+                item['arguments'].update(format='compact', outcome=outcome)
+                item['result']['structuredContent'] = dict(
+                    story='item', run=4, status=status, outcome=outcome, station_id='work', failure=None,
+                    detail=dict(tool='station_detail', arguments=dict(story='item', kind='completion', id=4)))
+                self.assertEqual(self.read(rows), self.read(self.rows))
+        for change in [
+            lambda a, d, c: a.update(format='full'), lambda a, d, c: a.update(outcome='pass'),
+            lambda a, d, c: a.update(fence=3), lambda a, d, c: d.update(run=3),
+            lambda a, d, c: d.update(story='other'), lambda a, d, c: d.update(recorded=False),
+            lambda a, d, c: d.update(status='pending'), lambda a, d, c: d.update(outcome='pass'),
+            lambda a, d, c: d.update(where='outside'), lambda a, d, c: d.update(error='refused'),
+            lambda a, d, c: d['detail'].update(tool='other'), lambda a, d, c: d.pop('detail'),
+            lambda a, d, c: d['detail']['arguments'].update(id=1),
+            lambda a, d, c: d['detail']['arguments'].update(story='other'),
+            lambda a, d, c: d['detail']['arguments'].update(kind='brief'),
+            lambda a, d, c: c.update(agent_monitoring=False), lambda a, d, c: c.update(where='outside'),
+            lambda a, d, c: c.pop('story'),
+        ]:
+            altered = copy.deepcopy(rows)
+            completion = altered[8]['payload']['item']
+            change(completion['arguments'], completion['result']['structuredContent'],
+                   altered[4]['payload']['item']['result']['structuredContent'])
+            self.assertEqual(self.read(altered), [])
 
     def test_clipped_receipt_requires_unambiguous_monitoring_and_server_identity(self):
         rows = self.rows.copy()

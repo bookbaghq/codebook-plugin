@@ -153,7 +153,9 @@ Each monitored v2 claim requires a successful CodeBook receipt and a matching co
 The reporter counts the model requests that issued those two calls and all requests between them.
 Keep `activity.agent` as `codex` when submitting AgentSmith results on a Codex claim. Include
 `verification.harness` set to `agentsmith` only when `verification_contract.harness` is true.
-The reporter validates both the original v2 receipt and this extended contract.
+The reporter accepts the original v2 verification contract and its harness and evidence extensions.
+When you request a compact completion, the reporter matches its story, run, lease fence, outcome
+and completion detail to the monitored claim and tool call. These checks keep the story and detail local.
 It excludes setup, follow-up conversation and other stations in the turn. It skips copied parent history, general chat forks,
 overlapping claims, changed models and inconsistent usage. It sends the model, measured input, cached,
 output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
