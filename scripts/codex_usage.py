@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Report native usage for monitored, interactive CodeBook claims in Codex rollouts."""
 import argparse
+from contextlib import contextmanager
 import datetime
 import hashlib
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import runpy
 import sqlite3
+import subprocess
 import sys
 import time
 
@@ -114,15 +116,62 @@ def tool_event(item):
             "error": bool(item.get("error") or (isinstance(item.get("result"), dict) and item["result"].get("isError")))}
 
 
+@contextmanager
+def rollout(path):
+    """Read in place, including when Desktop has compressed the indexed path."""
+    if path.suffix != ".zst":
+        with path.open(encoding="utf8") as stream:
+            yield stream
+        return
+    try:
+        from compression import zstd
+    except ImportError:
+        # launchd's PATH excludes Homebrew. Do not execute a program supplied
+        # by the checkout or a relative path from the environment.
+        executable = next((p for p in ("/usr/bin/zstd", "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd")
+                           if os.access(p, os.X_OK)), None)
+        if not executable:
+            raise OSError("Zstandard reader unavailable")
+        with subprocess.Popen([executable, "-qdc", "--", str(path)], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, encoding="utf8") as proc:
+            try:
+                yield proc.stdout
+                if not proc.stdout.read(1) and proc.wait() != 0:
+                    raise OSError("Incomplete Codex archive")
+            finally:
+                proc.stdout.close()
+        return
+    try:
+        with zstd.open(path, "rt", encoding="utf8") as stream:
+            yield stream
+    except (zstd.ZstdError, EOFError) as error:
+        raise OSError("Incomplete Codex archive") from error
+
+
+def fork_start(meta):
+    if not meta.get("forked_from_id"):
+        return None
+    # A spawned thread may have parent context before its own first turn.
+    # A general chat fork, replay or missing lineage is not a new worker.
+    source = meta.get("source")
+    child = source.get("subagent") if isinstance(source, dict) else None
+    spawn = child.get("thread_spawn") if isinstance(child, dict) else None
+    if (not isinstance(spawn, dict) or not meta.get("timestamp")
+            or spawn.get("parent_thread_id") != meta["forked_from_id"]):
+        return False
+    return datetime.datetime.fromisoformat(meta["timestamp"].replace("Z", "+00:00"))
+
+
 def reports(path, thread, since=0, roots=()):
     """Count only requests from a verified claim through its matching completion, inclusive."""
     previous = (0,) * len(METERS)
     turn = model = active = None
     overlap = False
-    with path.open(encoding="utf8") as stream:
+    with rollout(path) as stream:
         first = json.loads(next(stream, "{}"))
         meta = first.get("payload") or {}
-        if (first.get("type") != "session_meta" or meta.get("id") != thread or meta.get("forked_from_id")
+        born = fork_start(meta)
+        if (first.get("type") != "session_meta" or meta.get("id") != thread or born is False
                 or (roots and not within(meta.get("cwd"), roots))):
             return
         for line in stream:
@@ -139,6 +188,8 @@ def reports(path, thread, since=0, roots=()):
                 continue
             row = json.loads(line)
             p = row.get("payload") or {}
+            if born and datetime.datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")) < born:
+                continue
             if row.get("type") == "session_meta":
                 return
             if row.get("type") == "turn_context":
@@ -151,6 +202,8 @@ def reports(path, thread, since=0, roots=()):
                 continue
             kind = p.get("type")
             if kind == "task_started":
+                if born and p.get("thread_id") not in (None, thread):
+                    return
                 turn, model, active = p.get("turn_id"), None, None
                 overlap = False
             elif kind in ("task_complete", "turn_aborted"):
@@ -250,19 +303,22 @@ def discover(home, roots, since, changed, runs):
         for thread, name, cwd in rows:
             if not within(cwd, roots) or not name or not re.fullmatch(r"[0-9a-f-]{36}", thread):
                 continue
-            path = Path(name).resolve()
-            if (not path.name.endswith("-" + thread + ".jsonl") or not path.is_file()
+            path = Path(name)
+            if path.suffix == ".jsonl" and not path.exists():
+                path = path.with_suffix(".jsonl.zst")
+            if not path.is_absolute() or path.resolve() != path:
+                continue
+            if (not path.name.endswith(("-" + thread + ".jsonl", "-" + thread + ".jsonl.zst")) or not path.is_file()
                     or not any(home / d in path.parents for d in ("sessions", "archived_sessions"))):
                 continue
             try:
-                # Don't decode conversations when no CodeBook station completed.
-                with path.open("rb") as stream:
-                    if not any(b'"item_completed"' in line and b"complete_work" in line for line in stream):
-                        continue
-                for report in reports(path, thread, since, roots):
+                # Buffer only meter rows until the decoder reaches EOF. A
+                # corrupt or truncated compressed file must leave no receipt.
+                batch = list(reports(path, thread, since, roots))
+                for report in batch:
                     if not runs or report["run"] in runs:
                         yield report
-            except (OSError, AttributeError, TypeError, KeyError, ValueError):
+            except (OSError, EOFError, AttributeError, TypeError, KeyError, ValueError):
                 print("Skipped an unreadable Codex meter.", file=sys.stderr)
     finally:
         db.close()
@@ -286,12 +342,15 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
                    "pending TEXT, attempts INTEGER DEFAULT 0, retry INTEGER DEFAULT 0, PRIMARY KEY(scope,run,fence))")
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
-        last = db.execute("SELECT checked FROM cursor WHERE scope=?", (fingerprint,)).fetchone()
+        # Revisit previously skipped archives once, retaining every pending
+        # receipt and acknowledgement in the user's original journal.
+        cursor = fingerprint + ":archives-v1"
+        last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
         for report in discover(home, roots, cutoff, changed, runs):
             db.execute("INSERT OR IGNORE INTO receipt(scope,run,fence,created,pending) VALUES(?,?,?,?,?)",
                        (fingerprint, report["run"], report["fence"], now, json.dumps(report)))
-        db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (fingerprint, now))
+        db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (cursor, now))
         due = db.execute("SELECT pending FROM receipt WHERE scope=? AND pending IS NOT NULL AND retry<=? "
                          "ORDER BY retry LIMIT 12", (fingerprint, now)).fetchall()
         batch = [json.loads(r[0]) for r in due]

@@ -25,12 +25,16 @@ back to CodeBook under that claim. CodeBook delivers one session per finished lo
 No personal TokenFox key or global telemetry config is needed. Work outside the factory stays outside this feed.
 
 Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
-It includes an observed subagent cost when the host provides a price. The Codex manager uses its supervised
+For a monitored v2 station, a model step issuing just the matching claim counts once. Responses from
+another agent or a refused claim are excluded. It includes an observed subagent cost when the host provides a price. The Codex manager uses its supervised
 turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
 **What installation sets up.** Claude loads this plugin’s hooks and the manager skill in a new session. Installing the plugin does not authorize a factory, grant repository access, install a background reporter or start a paid sandbox. CodeBook provides the project, planning, Git, verification, retest and improvement assignments. The manager asks for the current skill on demand. A claimed worker keeps its frozen version. The host runs the work and CodeBook sends measured reports to TokenFox only when sharing is enabled.
 
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
-once per computer. It measures requests between a monitored claim and its matching completion.
+once per computer. It measures requests from a monitored claim through its matching completion.
+The reporter can read compressed Desktop archives and exclude copied parent history in spawned workers.
+Use CodeBook’s native tools directly or the supervised worker. Shell wrappers hide the verified boundaries
+from the interactive meters. Check **Costs → Reports** in TokenFox for completed work with missing usage.
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
 or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,

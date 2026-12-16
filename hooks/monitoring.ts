@@ -1,4 +1,4 @@
-// Counts exist only between a successful, monitoring-enabled CodeBook claim and its completion.
+// Only successful, monitoring-enabled CodeBook claims can report counters.
 // Never read the transcript, tool payloads, or the session-wide cost ledger.
 import type { EngineInterface, TurnUsage } from 'claude-code'
 
@@ -12,6 +12,32 @@ type Meter = {
   skills: Map<string, number>
 }
 const active = new Map<string, Meter>()
+// Claude finishes a model step before dispatching its tool. Hold only the
+// counters of a single-purpose claim request until its own receipt arrives.
+// A different step, refusal, loop or run must never inherit this measurement.
+type ClaimStep = { run: number; turnId: string; usage: TurnUsage | null }
+const pending = new Map<string, ClaimStep>()
+export function modelStep(key: string, usage: TurnUsage | null, turnId: string, stopReason: unknown,
+    tools: readonly { name: string; input: unknown }[]) {
+  pending.delete(key)
+  if (active.has(key)) {
+    noteRequest(key, usage, turnId, stopReason)
+    return
+  }
+  const call = tools.length === 1 ? tools[0] : undefined
+  if (call?.name !== 'mcp__plugin_codebook_codebook__claim_work') return
+  const run = (call.input as { run?: number } | null)?.run
+  if (!run || !Number.isSafeInteger(run) || run < 1) return
+  if (pending.size >= 64) pending.delete(pending.keys().next().value!)
+  pending.set(key, { run, turnId, usage })
+}
+
+export function takeClaimStep(key: string, run: unknown) {
+  const step = pending.get(key)
+  pending.delete(key)
+  return step && step.run === run ? step : undefined
+}
+
 const empty = (): Counts => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 })
 
 export async function loopKey($: EngineInterface, agent?: string): Promise<string> {
@@ -31,8 +57,9 @@ async function cost($: EngineInterface, id?: string): Promise<number | undefined
 
 export type MeterClaim = { agent_monitoring?: boolean; reporting_version?: number; verification_contract?: { harness?: boolean }; lease?: { fence?: number } }
 
-export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, claim: MeterClaim, expiresAt?: number) {
+export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, claim: MeterClaim, expiresAt?: number, step?: ClaimStep) {
   const key = await loopKey($, id)
+  pending.delete(key)
   active.delete(key)
   if (claim.agent_monitoring !== true || !Number.isSafeInteger(fence) || fence < 1) return
   if (active.size >= 64) active.delete(active.keys().next().value!)
@@ -42,6 +69,7 @@ export async function startMeter($: EngineInterface, id: string | undefined, run
     supportsHarness: reportingV2 && claim.verification_contract?.harness === true,
     usd: await cost($, id), tokens: empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
   })
+  if (reportingV2 && step?.run === run) noteRequest(key, step.usage, step.turnId, 'tool_use')
 }
 
 export function renewMeter(key: string, run: number, expiresAt: number) {

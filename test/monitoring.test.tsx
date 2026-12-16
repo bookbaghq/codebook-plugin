@@ -163,3 +163,38 @@ test('Claude completion separates the negotiated test harness from native usage'
     expect(result.activity.tokens).toEqual({ input: 4, output: 3, cache_read: 8, cache_write: 1 })
   }
 })
+
+test('only the matching monitored claim includes its own issuing step once', async ($, on) => {
+  const own = 'mcp__plugin_codebook_codebook__'
+  mock.store(on)
+  mock.clock(on, { now: 1760000000000 })
+  on('session.id', () => ({ value: 'claim-step' }))
+  const sent: unknown[] = []
+  on('tool.call', (_, e) => {
+    const run = (e as unknown as { run: number }).run
+    if (e.tool === own + 'complete_work') sent.push((e as unknown as { activity?: { tokens?: unknown } }).activity?.tokens)
+    const data = e.tool === own + 'claim_work'
+      ? { run, where: 'here', lease: { fence: 2 }, agent_monitoring: run !== 3, reporting_version: 2, brief: {} }
+      : { run, recorded: true }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  let proposed = 0
+  on('turn.step', async function* () {
+    const name = own + (proposed ? 'claim_work' : 'complete_work')
+    return { turnId: 'turn', index: 0, answer: '', toolUses: [{ name, input: { run: proposed } }], stopReason: 'tool_use' as const,
+      usage: { model: 'test-model', input_tokens: 4, output_tokens: 2, cache_read_input_tokens: 6, cache_creation_input_tokens: 1 } }
+  })
+  async function step(run: number) {
+    proposed = run
+    const stream = $.turn.step({ turnId: 'turn', index: 0, model: 'test-model', messageCount: 1 })
+    while (!(await stream.next()).done) { /* drain */ }
+  }
+  for (const run of [1, 2, 3]) {
+    await step(run === 2 ? 99 : run)
+    await $.tool.call({ tool: own + 'claim_work', run } as never)
+    await step(0)
+    await $.tool.call({ tool: own + 'complete_work', run, fence: 2 } as never)
+  }
+  expect(sent).toEqual([{ input: 8, output: 4, cache_read: 12, cache_write: 2 },
+    { input: 4, output: 2, cache_read: 6, cache_write: 1 }, undefined])
+})
