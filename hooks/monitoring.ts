@@ -5,7 +5,8 @@ import type { EngineInterface, TurnUsage } from 'claude-code'
 type Counts = { input: number; output: number; cache_read: number; cache_write: number }
 type Tool = { name: string; calls: number; failures: number; denied: number }
 type Meter = {
-  run: number; fence: number; expiresAt?: number; tokens: Counts; requests: number; errors: number; tools: Tool[]
+  run: number; fence: number; expiresAt?: number; tokens?: Counts; requests: number; errors: number; tools: Tool[]
+  supportsHarness: boolean
   usd?: number; model?: string; turns: number; lastTurn?: string; prompts: number
   scans?: string[][]; refusals?: number
   skills: Map<string, number>
@@ -28,12 +29,19 @@ async function cost($: EngineInterface, id?: string): Promise<number | undefined
   } catch { return undefined }
 }
 
-export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, enabled: boolean, expiresAt?: number, reportingV2 = false) {
+export type MeterClaim = { agent_monitoring?: boolean; reporting_version?: number; verification_contract?: { harness?: boolean }; lease?: { fence?: number } }
+
+export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, claim: MeterClaim, expiresAt?: number) {
   const key = await loopKey($, id)
   active.delete(key)
-  if (!enabled || !Number.isSafeInteger(fence) || fence < 1) return
+  if (claim.agent_monitoring !== true || !Number.isSafeInteger(fence) || fence < 1) return
   if (active.size >= 64) active.delete(active.keys().next().value!)
-  active.set(key, { run, fence, ...(reportingV2 ? { scans: [] } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}), usd: await cost($, id), tokens: empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map() })
+  const reportingV2 = claim.reporting_version === 2
+  active.set(key, {
+    run, fence, expiresAt, ...(reportingV2 ? { scans: [] } : {}),
+    supportsHarness: reportingV2 && claim.verification_contract?.harness === true,
+    usd: await cost($, id), tokens: empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
+  })
 }
 
 export function renewMeter(key: string, run: number, expiresAt: number) {
@@ -79,17 +87,26 @@ export function noteRequest(key: string, usage: TurnUsage | null, turnId: string
   if (m.scans && typeof stopReason === 'string') {
     m.refusals = Math.min(64, (m.refusals ?? 0) + (stopReason === 'refusal' ? 1 : 0))
   }
-  if (!usage) return
+  // A response can lack usage. Once a step is missing, no partial sum is a station total.
+  if (!usage) m.tokens = undefined
+  if (!usage && typeof stopReason !== 'string') return
   m.requests++
   if (m.lastTurn !== turnId) {
     m.turns++
     m.lastTurn = turnId
   }
-  m.model = usage.model
-  m.tokens.input += usage.input_tokens
-  m.tokens.output += usage.output_tokens
-  m.tokens.cache_read += usage.cache_read_input_tokens
-  m.tokens.cache_write += usage.cache_creation_input_tokens
+  if (usage?.model) m.model = usage.model
+  if (!usage || !m.tokens) return
+  const counts = { input: usage.input_tokens, output: usage.output_tokens,
+    cache_read: usage.cache_read_input_tokens, cache_write: usage.cache_creation_input_tokens }
+  for (const key of Object.keys(counts) as (keyof Counts)[]) {
+    const n = counts[key]
+    if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(m.tokens[key] + n)) {
+      m.tokens = undefined
+      return
+    }
+    m.tokens[key] += n
+  }
 }
 
 export function noteTool(key: string, name: string, failed: boolean, denied: boolean, skill?: unknown) {
@@ -108,7 +125,9 @@ export function noteTool(key: string, name: string, failed: boolean, denied: boo
   else if (failed) t.failures++
 }
 
-export async function completionMeter($: EngineInterface, id: string | undefined, run: number, fence: number) {
+export type Completion = { run: number; fence: number; model?: string; activity?: { agent?: string }; verification?: Record<string, unknown> }
+
+export async function completionMeter($: EngineInterface, id: string | undefined, { run, fence, activity, verification: report }: Completion) {
   const m = active.get(await loopKey($, id))
   if (!m || m.run !== run || m.fence !== fence) return null
   const usd = await cost($, id)
@@ -117,7 +136,15 @@ export async function completionMeter($: EngineInterface, id: string | undefined
     const server = /^mcp__(.+?)__/.exec(t.name)?.[1]
     if (server) servers.set(server, (servers.get(server) ?? 0) + t.calls)
   }
+  // Older AgentSmith responses name the executor in activity. Keep the model
+  // session attributed to Claude and negotiate the test host independently.
+  const verification = report && { ...report }
+  if (verification) {
+    if (!m.supportsHarness) delete verification.harness
+    else if (activity?.agent === 'agentsmith') verification.harness ??= 'agentsmith'
+  }
   return {
+    ...(verification ? { verification } : {}),
     ...(m.model ? { model: m.model } : {}),
     activity: {
       agent: 'claude_code',
@@ -125,7 +152,8 @@ export async function completionMeter($: EngineInterface, id: string | undefined
       ...(m.refusals !== undefined ? { model_refusals: m.refusals } : {}),
       ...(m.prompts ? { prompts: m.prompts } : {}),
       ...(m.skills.size ? { skills: [...m.skills].map(([name, uses]) => ({ name, uses })) } : {}),
-      ...(m.requests ? { turns: m.turns, tokens: { ...m.tokens } } : {}),
+      ...(m.requests ? { turns: m.turns } : {}),
+      ...(m.requests && m.tokens ? { tokens: { ...m.tokens } } : {}),
       ...(m.requests || m.errors ? { requests: { count: m.requests + m.errors, ...(m.errors ? { errors: m.errors } : {}) } } : {}),
       ...(usd !== undefined && m.usd !== undefined && usd >= m.usd ? { cost_usd: usd - m.usd } : {}),
       tools: m.tools.map(t => ({ ...t })),

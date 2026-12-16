@@ -4,9 +4,9 @@ import { completionMeter, endMeter, loopKey, notePrompt, noteRequest, noteReques
 
 test('only a monitored claim receives its own usage, with no session-wide totals or raw content', async () => {
   const $ = { session: { id: async () => 'unit' } } as unknown as EngineInterface
-  await startMeter($, undefined, 8, 2, false)
-  expect(await completionMeter($, undefined, 8, 2)).toBe(null)
-  await startMeter($, undefined, 8, 2, true)
+  await startMeter($, undefined, 8, 2, {})
+  expect(await completionMeter($, undefined, { run: 8, fence: 2 })).toBe(null)
+  await startMeter($, undefined, 8, 2, { agent_monitoring: true })
   const key = await loopKey($)
   noteRequest(key, { model: 'test-model', input_tokens: 4, output_tokens: 2, cache_read_input_tokens: 6, cache_creation_input_tokens: 1 }, 'turn')
   notePrompt(key)
@@ -16,9 +16,9 @@ test('only a monitored claim receives its own usage, with no session-wide totals
   noteTool(key, 'Bash', false, true)
   noteTool(key, 'not a tool name', true, false)
   noteTool(await loopKey($, 'different'), 'Read', false, false)
-  expect(await completionMeter($, undefined, 8, 1)).toBe(null)
-  expect(await completionMeter($, undefined, 9, 2)).toBe(null)
-  expect(await completionMeter($, undefined, 8, 2)).toEqual({
+  expect(await completionMeter($, undefined, { run: 8, fence: 1 })).toBe(null)
+  expect(await completionMeter($, undefined, { run: 9, fence: 2 })).toBe(null)
+  expect(await completionMeter($, undefined, { run: 8, fence: 2 })).toEqual({
     model: 'test-model',
     activity: {
       agent: 'claude_code', turns: 1, prompts: 1, skills: [{ name: 'review', uses: 1 }], tokens: { input: 4, output: 2, cache_read: 6, cache_write: 1 },
@@ -30,7 +30,7 @@ test('only a monitored claim receives its own usage, with no session-wide totals
     },
   })
   endMeter(key, 8)
-  expect(await completionMeter($, undefined, 8, 2)).toBe(null)
+  expect(await completionMeter($, undefined, { run: 8, fence: 2 })).toBe(null)
 })
 
 test('the hook adds tool measurements only to the monitored claim and stops at completion', async ($, on) => {
@@ -67,36 +67,99 @@ test('subagent dollars and request errors stay within the renewed lease', async 
   let usd = 2
   const engine = { session: { id: async () => 'lease' }, clock: { now: async () => time },
     agent: { list: async () => [{ id: 'child', cost: { usd } }] } } as unknown as EngineInterface
-  await startMeter(engine, 'child', 8, 2, true, 15)
+  await startMeter(engine, 'child', 8, 2, { agent_monitoring: true }, 15)
   const key = await loopKey(engine, 'child')
   noteRequestError(key)
   renewMeter(key, 8, 22)
   time = 18
   usd = 2.5
-  const billed = await completionMeter(engine, 'child', 8, 2)
+  const billed = await completionMeter(engine, 'child', { run: 8, fence: 2 })
   expect(billed?.activity.cost_usd).toBe(0.5)
   expect(billed?.activity.requests).toEqual({ count: 1, errors: 1 })
   time = 22
-  expect(await completionMeter(engine, 'child', 8, 2)).toBe(null)
+  expect(await completionMeter(engine, 'child', { run: 8, fence: 2 })).toBe(null)
 })
 
 test('local scans transmit categories only and a model refusal requires an explicit reason', async () => {
   const $ = { session: { id: async () => 'security' } } as unknown as EngineInterface
-  await startMeter($, undefined, 8, 3, true, undefined, true)
+  await startMeter($, undefined, 8, 3, { agent_monitoring: true, reporting_version: 2 })
   const key = await loopKey($)
   const value = 'ghp_' + 'x'.repeat(36)
   notePrompt(key, value)
   notePrompt(key, 'safe')
   noteRequest(key, null, 'before', 'refusal')
-  const partial = await completionMeter($, undefined, 8, 3)
+  const partial = await completionMeter($, undefined, { run: 8, fence: 3 })
   expect(partial?.activity.model_refusals).toBe(1)
   expect(partial?.activity.tokens).toBe(undefined)
   noteRequest(key, { model: 'test', input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, 't', 'end_turn')
   noteRequest(key, null, 'after')
-  const reading = await completionMeter($, undefined, 8, 3)
-  expect(reading?.activity.tokens?.input).toBe(5)
+  const reading = await completionMeter($, undefined, { run: 8, fence: 3 })
+  expect(reading?.activity.tokens).toBe(undefined)
+  expect(reading?.model).toBe('test')
+  expect(reading?.activity.requests).toEqual({ count: 2 })
   expect(reading?.activity.prompt_scans).toEqual([['github_token'], []])
   expect(reading?.activity.model_refusals).toBe(1)
   expect(JSON.stringify(reading).includes(value)).toBe(false)
   endMeter(key, 8)
+})
+
+test('an incomplete Claude step leaves the total unknown, a measured zero stays zero', async () => {
+  const $ = { session: { id: async () => 'partial' } } as unknown as EngineInterface
+  const meter = { run: 22, fence: 3 }
+  const zero = { model: 'test', input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const key = await loopKey($)
+  for (const missing of [null, { ...zero, input_tokens: NaN }, { ...zero, cache_creation_input_tokens: -1 }]) {
+    await startMeter($, undefined, 22, 3, { agent_monitoring: true })
+    noteRequest(key, { ...zero, input_tokens: 8 }, 't')
+    noteRequest(key, missing, 't', 'end_turn')
+    noteRequest(key, zero, 'u')
+    const result = await completionMeter($, undefined, meter)
+    expect(result?.activity.tokens).toBe(undefined)
+    expect(result?.activity.requests).toEqual({ count: 3 })
+    expect(result?.activity.turns).toBe(2)
+    expect(result?.model).toBe('test')
+  }
+  await startMeter($, undefined, 22, 3, { agent_monitoring: true })
+  noteRequest(key, zero, 't')
+  expect((await completionMeter($, undefined, meter))?.activity.tokens)
+    .toEqual({ input: 0, output: 0, cache_read: 0, cache_write: 0 })
+  endMeter(key, 22)
+})
+
+test('Claude completion separates the negotiated test harness from native usage', async ($, on) => {
+  const own = 'mcp__plugin_codebook_codebook__'
+  mock.store(on)
+  mock.clock(on, { now: 1760000000000 })
+  on('session.id', () => ({ value: 'hosted' }))
+  const sent: Array<{ run: number; model: string; activity: { agent: string; tokens: unknown }; verification: unknown }> = []
+  on('tool.call', (_, e) => {
+    const { run } = e as unknown as { run: number }
+    if (e.tool === own + 'complete_work') sent.push(e as unknown as typeof sent[number])
+    const data = e.tool === own + 'claim_work'
+      ? { run, where: 'here', lease: { fence: 2 }, agent_monitoring: true, reporting_version: 2,
+          verification_contract: run === 3 ? { cases: true } : { cases: true, harness: true }, brief: {} }
+      : { run, recorded: true, verification_queued: true, cases_queued: true }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  on('turn.step', async function* () {
+    return { turnId: 'turn', index: 0, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+      usage: { model: 'test-model', input_tokens: 4, output_tokens: 3, cache_read_input_tokens: 8, cache_creation_input_tokens: 1 } }
+  })
+  const verification = { commit_sha: 'a'.repeat(40), where_ran: 'hosted', tester: 'tester', plan: 'sample',
+    checks: [{ type: 'tests', status: 'passed', exit_code: 0 }], cases: [{ name: 'subtotal', status: 'passed' }] }
+  for (const run of [1, 2, 3]) {
+    await $.tool.call({ tool: own + 'claim_work', run } as never)
+    const step = $.turn.step({ turnId: 'turn', index: 0, model: 'test-model', messageCount: 1 })
+    while (!(await step.next()).done) { /* drain the simulated model response */ }
+    await $.tool.call({ tool: own + 'complete_work', run, fence: 2,
+      verification: run === 1 ? verification : { ...verification, harness: 'agentsmith' },
+      ...(run === 1 ? { activity: { agent: 'agentsmith' } } : {}) } as never)
+  }
+  expect(sent.length).toBe(3)
+  for (const result of sent) {
+    expect(result.verification).toEqual(result.run === 3 ? verification : { ...verification, harness: 'agentsmith' })
+    expect(result.model).toBe('test-model')
+    expect(result.activity.agent).toBe('claude_code')
+    expect(result.activity.tokens).toEqual({ input: 4, output: 3, cache_read: 8, cache_write: 1 })
+  }
 })

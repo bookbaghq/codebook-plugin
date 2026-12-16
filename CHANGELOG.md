@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.2 (2026-12-16)
+
+Claude Code and Codex can report AgentSmith checks under the correct test harness while keeping session usage with the agent that held the claim. Claude omits incomplete token totals and preserves measured zeros. Codex recognizes both verification contracts in clipped claims, finds large completion receipts and rejects incomplete readings.
+
 ## 0.48.1 (2026-12-15)
 
 Codex now recognizes clipped monitored claims with the current verification contract. The factory manager skill covers the TokenFox story and PR reports. Claude Code tests verify that the completion hook sends input, output and both cache counts once.
