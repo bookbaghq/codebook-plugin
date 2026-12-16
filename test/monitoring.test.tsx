@@ -211,6 +211,75 @@ function reloadEngine(id: string) {
   } } as unknown as EngineInterface
 }
 
+test('native claim and completion steps contribute only their own explicit cost or isolated agent estimate', async ($, on) => {
+  const own = 'mcp__plugin_codebook_codebook__'
+  mock.store(on)
+  mock.clock(on, { now: 1760000000000 })
+  on('session.id', () => ({ value: 'cost-steps' }))
+  let run = 1
+  let claiming = true
+  let ledger = 10
+  const sent: { cost_usd?: number; cost_source?: string; requests?: { count: number } }[] = []
+  on('agent.list', () => ({ value: [{ id: 'other', cost: { usd: ledger * 10 } },
+    { id: 'mine', cost: { usd: ledger, ...(run === 5 && { hasUnknownPrice: true }) } }] as never }))
+  on('tool.call', (_, e) => {
+    if (e.tool === own + 'complete_work') sent.push((e as unknown as { activity: typeof sent[number] }).activity)
+    const data = e.tool === own + 'claim_work'
+      ? { run, where: 'here', lease: { fence: 2 }, agent_monitoring: true, reporting_version: 2, activity_cost_source: run !== 6, brief: {} }
+      : { run, recorded: true }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  on('turn.step', async function* () {
+    const name = own + (claiming ? 'claim_work' : 'complete_work')
+    ledger += run === 4 && !claiming ? -1 : claiming ? 0.125 : 0.25
+    const price = run === 1 || run === 6 ? { billed_cost_usd: 0.000000001234 }
+      : run === 3 ? { cost_usd: 0.01, cost_source: 'metered' } : {}
+    return { turnId: 'turn', index: 0, answer: '', toolUses: [{ name, input: { run } }], stopReason: 'tool_use' as const,
+      usage: { model: 'test-model', input_tokens: 4, output_tokens: 2, cache_read_input_tokens: 6, cache_creation_input_tokens: 1, ...price } }
+  })
+  for (run = 1; run <= 7; run++) {
+    const agent = run === 1 || run >= 6 ? {} : { agentId: 'mine' }
+    for (claiming of [true, false]) {
+      ledger += 3 // Outside a request, so never part of the reported amount.
+      const stream = $.turn.step({ ...agent, turnId: 'turn', index: 0, model: 'test-model', messageCount: 1 })
+      while (!(await stream.next()).done) { /* drain */ }
+      await $.tool.call({ ...agent, run, ...(claiming ? { tool: own + 'claim_work' }
+        : { tool: own + 'complete_work', fence: 2, activity: { cost_usd: 99, cost_source: 'provider' } }) } as never)
+    }
+  }
+  expect(sent.map(a => [a.cost_usd, a.cost_source])).toEqual([
+    [0.000000002468, 'provider'], [0.375, 'estimated'], [0.02, 'metered'],
+    [undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined],
+  ])
+  expect(sent.every(a => a.requests?.count === 2)).toBe(true)
+})
+
+test('a typed step price survives reload only for a complete and unmixed interval', async () => {
+  const $ = reloadEngine('typed-cost')
+  const base = { model: 'test', input_tokens: 6, output_tokens: 1, cache_read_input_tokens: 3, cache_creation_input_tokens: 0 }
+  const free = { ...base, cost_usd: 0, cost_source: 'provider' }
+  const claim = { agent_monitoring: true, reporting_version: 2, activity_cost_source: true }
+  let run = 20
+  for (const step of [free, base, { ...free, cost_source: 'metered' }, { ...free, cost_source: 'unknown' },
+    ...[-1, 1000001, NaN, Infinity, '1', true].map(cost_usd => ({ ...free, cost_usd }))]) {
+    await startMeter($, undefined, run, 1, claim, 1760000010000)
+    const key = await loopKey($)
+    noteRequest(key, free, 'first')
+    await checkpointMeter($, key)
+    endMeter(key, run)
+    noteRequest(await loopKey($), step, 'second')
+    const result = await completionMeter($, undefined, { run, fence: 1 })
+    expect(result?.activity.cost_usd).toBe(step === free ? 0 : undefined)
+    expect(result?.activity.cost_source).toBe(step === free ? 'provider' : undefined)
+    expect(result?.activity.tokens?.input).toBe(12)
+    await checkpointMeter($, key, true)
+    endMeter(key, run)
+    noteRequest(await loopKey($), free, 'third')
+    expect((await completionMeter($, undefined, { run, fence: 1 }))?.activity.cost_usd).toBe(undefined)
+    await finishMeter($, key, run++)
+  }
+})
+
 test('a live monitored lease resumes only its own counters across reloads and forgets them on completion', async () => {
   const $ = reloadEngine('reloaded-lease')
   const claim = { run: 90, fence: 3 }
