@@ -35,7 +35,7 @@ once per computer. It measures requests from a monitored claim through its match
 The reporter can read compressed Desktop archives and exclude copied parent history in spawned workers.
 Use CodeBook’s native tools directly or the supervised worker. On macOS, scripts that call
 the installed CodeBook host can also provide verified command receipts after a reporter refresh.
-Other shell commands have no verified boundaries. Check **Costs → Reports** in TokenFox for completed work with missing usage.
+Other shell commands have no verified boundaries. Check **Cost and token reports** in TokenFox for completed work with missing usage.
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
 or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,
@@ -64,6 +64,8 @@ an interruption or lease expiry. Only measurements travel on an expired lease.
 The plugin never finishes a station for a stopped worker. A retry reuses the same measurement time and
 counts. CodeBook credits only the increase for that attempt. A replacement gets a separate claim.
 Older servers keep the existing completion path. No counter needs to be submitted by hand.
+
+After a merge, [check the story and its PR in TokenFox](docs/verify-tokenfox-story-and-pr.md) to compare agent usage and spot missing readings.
 
 - **Claude Code** keeps the latest confirmed counters in the plugin store. A restarted host can
   deliver them on the first request, on its timer or when CodeBook reconnects. The private connector
