@@ -1,4 +1,8 @@
 import copy
+import os
+import plistlib
+import queue
+import runpy
 import json
 from pathlib import Path
 import sqlite3
@@ -12,6 +16,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import codex_usage as meter
+import command_receipts
 import codex_usage_macos as macos
 
 THREAD = "12345678-1234-1234-1234-123456789012"
@@ -289,6 +294,71 @@ class MeterTests(unittest.TestCase):
         self.assertEqual([c.args for c in host.tool.call_args_list], [("report_native_usage",)] * 2)
         ack.assert_called_once_with({"run": 5}, True)
         host.close.assert_called_once()
+
+    def test_local_host_records_only_confirmed_commands_in_approved_threads(self):
+        # Stand in for the app server transport, including clients that invoke
+        # Host.call directly and then print only part of its full reply.
+        manager = runpy.run_path(str(Path(meter.__file__).with_name("codex-manager.py")))["Host"]
+        host = manager.__new__(manager)
+        host.observer, host.serial, host.answers, host.send = "observer", 0, queue.Queue(), lambda message: None
+        state = self.home / ".local/state/codebook/codex-usage"
+        runtime = self.home / ".local/share/codebook/codex-usage"
+        plist = self.home / "Library/LaunchAgents" / (macos.LABEL + ".plist")
+        plist.parent.mkdir(parents=True)
+        codex = self.home / ".codex"
+        codex.mkdir()
+        with sqlite3.connect(codex / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE threads(id TEXT, cwd TEXT)")
+            db.execute("INSERT INTO threads VALUES(?,?)", (THREAD, str(self.root)))
+        start, end = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
+
+        def watch(root):
+            spec = macos.config("/python3", runtime / "codex_usage.py", "/codex", [root], 1)
+            plist.write_bytes(plistlib.dumps(spec))
+
+        def send(command, claim, **changes):
+            item = call(400, claim, desktop=False)["payload"]["item"]
+            result = item["result"]
+            result["structuredContent"].update(changes)
+            host.answers.put({"id": host.serial + 1, "result": result})
+            params = dict(server="codebook", threadId=host.observer, tool=item["tool"], arguments=item["arguments"])
+            with patch.object(Path, "home", return_value=self.home), patch.dict(os.environ, {
+                    "CODEX_THREAD_ID": THREAD, "CODEX_TOOL_CALL_ID": command}):
+                self.assertEqual(host.call("mcpServer/tool/call", params), result)
+
+        send(start, True)
+        watch(self.home / "elsewhere")
+        send(start, True)
+        watch(self.root)
+        send(start, True, agent_monitoring=False)
+        self.assertFalse((state / "commands.sqlite").exists())
+        send(start, True)
+        send(end, False, recorded=False)
+        self.assertEqual(len(command_receipts.markers(state, THREAD)), 1)
+        send(end, False)
+        self.assertFalse(command_receipts.markers(state, "other"))
+        raw = (state / "commands.sqlite").read_bytes()
+        for secret in (b"NEVER_SEND", THREAD.encode(), start.encode(), b'"story":"item"'):
+            self.assertNotIn(secret, raw)
+
+        def replay(rows):
+            self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            return list(meter.reports(self.file, THREAD, roots=[self.root], markers=command_receipts.markers(state, THREAD)))
+
+        rows = copy.deepcopy(self.rows)
+        for index, command in ((4, start), (8, end)):
+            rows[index] = event("item_completed", item=dict(type="CommandExecution", id=command, status="completed",
+                                                          exit_code=0, command="NEVER_SEND", aggregated_output="NEVER_SEND"))
+        self.assertEqual(self.read(rows), [])
+        report, = replay(rows)
+        self.assertEqual((report["run"], report["fence"], report["usage"]["total_tokens"]), (400, 5, 30))
+        self.assertNotIn("NEVER_SEND", json.dumps(report))
+        self.assertEqual(replay(rows[:6] + [event("task_complete"), event("task_started")] + rows[6:]), [])
+        rows[8]["payload"]["item"]["exit_code"] = 1
+        self.assertEqual(replay(rows), [])
+        rows[8]["payload"]["item"]["exit_code"] = 0
+        send(end, False)
+        self.assertEqual(replay(rows), [])
 
     def test_timer_uses_literal_paths_and_an_explicit_start(self):
         spec = macos.config("/bin/python3", "/my dir/plugin.py", "/cli path/codex", ["/my checkout"], 100)

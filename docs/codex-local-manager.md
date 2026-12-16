@@ -174,6 +174,23 @@ never tries to infer claims from shell commands, helper scripts or chat text. Us
 tools for interactive work or the supervisor for assigned turns. Run preview to check a known run.
 A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps.
 
+### Local Codex commands on macOS
+
+Run `python3 scripts/codex_usage_macos.py refresh` in the installed plugin directory after upgrading
+an existing macOS reporter to 0.48.6. This updates the local host copy used by scripts and preserves
+the approved folders, start time and delivery queue. Direct MCP calls continue to work as before.
+
+A script using the installed local host’s CodeBook observer can now retain a claim or completion even
+if it prints only part of the reply. The host checks the successful server response and the indexed
+working directory. The private command journal stores hashed thread, command and story IDs, the
+operation, run, fence and time. Entries age out of matching after 31 days and are pruned on later
+writes. No shell arguments, output or chat content enter this journal.
+
+Keep each boundary in its own successful command in the same Codex turn. The reporter needs both
+command IDs in the original rollout, monitoring enabled on the claim, a matching lease and consistent
+native counters. Separate scripts that bypass this host, interrupted commands, concurrent leases and
+runs without original measurements can still be missing. Refresh cannot recover earlier shell calls.
+
 The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.
 Acknowledgement clears the pending measurements. A failed sync backs off up to one hour between attempts.
 The server checks the signed-in person, run and claim fence and deduplicates retries. No model turn is started.

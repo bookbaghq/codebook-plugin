@@ -33,8 +33,9 @@ turn's final token receipt, including cached and available reasoning tokens, and
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
 once per computer. It measures requests from a monitored claim through its matching completion.
 The reporter can read compressed Desktop archives and exclude copied parent history in spawned workers.
-Use CodeBook’s native tools directly or the supervised worker. Shell wrappers hide the verified boundaries
-from the interactive meters. Check **Costs → Reports** in TokenFox for completed work with missing usage.
+Use CodeBook’s native tools directly or the supervised worker. On macOS, scripts that call
+the installed CodeBook host can also provide verified command receipts after a reporter refresh.
+Other shell commands have no verified boundaries. Check **Costs → Reports** in TokenFox for completed work with missing usage.
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
 or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,

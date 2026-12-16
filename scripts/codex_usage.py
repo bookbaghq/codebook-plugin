@@ -13,6 +13,8 @@ import sys
 import time
 
 import native_usage
+import command_receipts
+from command_receipts import confirms_completion
 
 
 CONNECTOR = "asdk_app_6ae7a331462c819191be7734d0491085"
@@ -71,22 +73,6 @@ def clipped_claim(text):
         return {}
     return dict(run=header["run"], story=header["story"], where=header.get("where"),
                 lease={"fence": header["lease"].get("fence")}, **fields)
-
-
-def confirms_completion(args, data, story):
-    """A compact disposition replaces recorded + where with a scoped station_detail reference."""
-    if "recorded" in data or "where" in data or args.get("format") != "compact":
-        return data.get("recorded") is True and data.get("where") == "here"
-    if not isinstance(story, str) or not story or data.get("story") != story or "error" in data:
-        return False
-    status = data.get("status")
-    outcome = {"completed": "pass", "failed": "fail", "blocked": "blocked"}.get(status) if isinstance(status, str) else None
-    detail = data.get("detail")
-    ref = detail.get("arguments") if isinstance(detail, dict) else None
-    return (outcome is not None and outcome == data.get("outcome") == args.get("outcome")
-            and isinstance(ref, dict) and detail.get("tool") == "station_detail"
-            and ref.get("story") == story and ref.get("kind") == "completion"
-            and type(ref.get("id")) is int and ref["id"] == args["run"])
 
 
 def receipt(result):
@@ -148,9 +134,10 @@ def fork_start(meta):
     return datetime.datetime.fromisoformat(meta["timestamp"].replace("Z", "+00:00"))
 
 
-def reports(path, thread, since=0, roots=()):
+def reports(path, thread, since=0, roots=(), markers=None):
     """Count only requests from a verified claim through its matching completion, inclusive."""
     previous = (0,) * len(METERS)
+    claim_story = None
     turn = model = active = None
     overlap = False
     with native_usage.rollout(path) as stream:
@@ -197,28 +184,47 @@ def reports(path, thread, since=0, roots=()):
             elif kind == "item_completed" and turn and p.get("turn_id") == turn and p.get("thread_id") == thread:
                 item = p.get("item") or {}
                 op = operation(item)
+                boundary = None
+                if markers and item.get("type") == "CommandExecution" and isinstance(item.get("id"), str):
+                    boundary = markers.get(command_receipts.digest(item["id"]))
+                    if boundary:
+                        op, marked_run, marked_fence = boundary
+                        if (op not in ("claim_work", "complete_work") or item.get("status") != "completed"
+                                or item.get("exit_code") != 0 or not command_receipts.positive(marked_run)
+                                or not command_receipts.positive(marked_fence)):
+                            active, overlap = None, True
+                            continue
                 if op in ("claim_work", "complete_work"):
-                    args = item.get("arguments") or {}
-                    if not isinstance(args, dict):
-                        return
-                    data = receipt(item.get("result") or {})
-                    run = args.get("run")
-                    valid = (type(run) is int and run > 0 and type(data.get("run")) is int and data["run"] == run)
+                    if boundary:
+                        # Only the host with the full reply can record this boundary.
+                        run, fence, valid, story = marked_run, marked_fence, True, None
+                    else:
+                        args = item.get("arguments") or {}
+                        if not isinstance(args, dict):
+                            return
+                        data = receipt(item.get("result") or {})
+                        run, story = args.get("run"), data.get("story")
+                        valid = type(run) is int and run > 0 and type(data.get("run")) is int and data["run"] == run
+                        if op == "claim_work":
+                            fence = (data.get("lease") or {}).get("fence")
+                            valid = (valid and data.get("where") == "here" and data.get("agent_monitoring") is True
+                                     and data.get("reporting_version") == 2)
+                        else:
+                            fence = args.get("fence")
+                            valid = valid and confirms_completion(args, data, claim_story)
                     if op == "claim_work":
                         if active:
                             active, overlap = None, True
-                        fence = (data.get("lease") or {}).get("fence")
-                        if (not valid or data.get("where") != "here" or overlap or type(fence) is not int or fence < 1 or previous is None
-                                or data.get("agent_monitoring") is not True or data.get("reporting_version") != 2
+                        if (not valid or overlap or type(fence) is not int or fence < 1 or previous is None
                                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}", model or "")):
                             overlap = True  # No trustworthy boundary for the next lease in this turn.
                             continue
                         active = {"run": run, "fence": fence}
-                        claim_story = data.get("story")
+                        claim_story = story
                         base, items, requests, finished = previous, [], 0, False
                     elif active:
-                        if (not valid or run != active["run"] or not confirms_completion(args, data, claim_story)
-                                or type(args.get("fence")) is not int or args["fence"] != active["fence"] or finished):
+                        if (not valid or run != active["run"] or type(fence) is not int
+                                or fence != active["fence"] or finished):
                             active = None
                             continue
                         finished = True
@@ -280,7 +286,7 @@ def within(cwd, roots):
     return any(root == folder or root in folder.parents for root in roots)
 
 
-def discover(home, roots, since, changed, runs):
+def discover(home, roots, since, changed, runs, directory=None):
     """Use Codex's read-only index. A workspace path alone never authorizes a report."""
     paths = [p for p in home.glob("state_*.sqlite") if p.stem[6:].isdigit()]
     latest = max(paths, key=lambda p: int(p.stem[6:]))
@@ -301,7 +307,8 @@ def discover(home, roots, since, changed, runs):
             try:
                 # Buffer only meter rows until the decoder reaches EOF. A
                 # corrupt or truncated compressed file must leave no receipt.
-                batch = list(reports(path, thread, since, roots))
+                markers = command_receipts.markers(directory, thread) if directory else None
+                batch = list(reports(path, thread, since, roots, markers))
                 for report in batch:
                     if not runs or report["run"] in runs:
                         yield report
@@ -316,7 +323,7 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
     # TokenFox's report window is 31 days. Never opt earlier sessions into a new watch.
     cutoff = max(since, now - 31 * 86400)
     if preview:
-        for report in discover(home, roots, cutoff, cutoff, runs):
+        for report in discover(home, roots, cutoff, cutoff, runs, directory):
             print(json.dumps(report))
         return 0
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -334,7 +341,7 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         cursor = fingerprint + ":archives-v1"
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
-        for report in discover(home, roots, cutoff, changed, runs):
+        for report in discover(home, roots, cutoff, changed, runs, directory):
             db.execute("INSERT OR IGNORE INTO receipt(scope,run,fence,created,pending) VALUES(?,?,?,?,?)",
                        (fingerprint, report["run"], report["fence"], now, json.dumps(report)))
         db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (cursor, now))

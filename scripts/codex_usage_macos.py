@@ -10,10 +10,8 @@ import sys
 import time
 import tempfile
 
+from command_receipts import LABEL, watch
 from installed_meter import FILES, installed
-
-
-LABEL = "work.codebook.codex-usage"
 
 
 def config(python, script, codex, roots, since):
@@ -34,23 +32,14 @@ def atomic(path, content):
         Path(handle.name).unlink(missing_ok=True)
 
 
-def watch(plist, directory):
-    if plist.is_symlink() or directory.resolve() != directory:
-        raise ValueError("unexpected service path")
-    spec = plistlib.loads(plist.read_bytes())
-    args = spec["ProgramArguments"]
-    if (spec.get("Label") != LABEL or len(args) < 8 or len(args) % 2 or args[1:5] !=
-            ["-B", str(directory / FILES[0]), "sync", "--since"] or int(args[5]) <= 0 or
-            any(flag != "--root" for flag in args[6::2]) or
-            any(not Path(root).is_absolute() for root in args[7::2])):
-        raise ValueError("unexpected service arguments")
-    return args
-
-
 def follow(plist, directory, home):
-    """Change only the stable executable. Keep the timer, prior consent and pending queue intact."""
+    """Refresh the launcher and the local host used by command-line clients. Keep the timer, prior consent and pending queue intact."""
     args = watch(plist, directory)
     target = installed(home)
+    # Existing scripts can import this host directly. Put dependencies in
+    # place before switching the host, without touching approval or journals.
+    for name in reversed(FILES[1:]):
+        atomic(directory / name, target.with_name(name).read_bytes())
     atomic(directory / FILES[0], Path(__file__).with_name("installed_meter.py").read_bytes())
     return target.parents[1].name, len(args[7::2])
 
