@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.3 (2026-12-16)
+
+The Codex reporter reads compressed Desktop rollouts and measures a spawned worker’s own monitored claims while excluding copied history. Claude Code includes the model request that issued a single matching monitored v2 claim. Monitoring settings, watched folders and prior receipts stay in place.
+
 ## 0.48.2 (2026-12-16)
 
 Claude Code and Codex can report AgentSmith checks under the correct test harness while keeping session usage with the agent that held the claim. Claude omits incomplete token totals and preserves measured zeros. Codex recognizes both verification contracts in clipped claims, finds large completion receipts and rejects incomplete readings.

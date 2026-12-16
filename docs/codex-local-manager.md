@@ -154,10 +154,18 @@ The reporter counts the model requests that issued those two calls and all reque
 Keep `activity.agent` as `codex` when submitting AgentSmith results on a Codex claim. Include
 `verification.harness` set to `agentsmith` only when `verification_contract.harness` is true.
 The reporter validates both the original v2 receipt and this extended contract.
-It excludes setup, follow-up conversation and other stations in the turn. It skips forked histories,
+It excludes setup, follow-up conversation and other stations in the turn. It skips copied parent history, general chat forks,
 overlapping claims, changed models and inconsistent usage. It sends the model, measured input, cached,
 output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
 No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
+
+Desktop can compress either an active or archived rollout. The reporter checks the indexed file and its
+compressed sibling when the index still names the original. Reading Zstandard requires Python 3.14 or
+a zstd executable in /usr/bin, /opt/homebrew/bin or /usr/local/bin. A spawned worker must have a
+matching parent ID and a new turn with its own claim, completion and consistent counters. The reporter
+never tries to infer claims from shell commands, helper scripts or chat text. Use the native CodeBook
+tools for interactive work or the supervisor for assigned turns. Run preview to check a known run.
+A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps.
 
 The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.
 Acknowledgement clears the pending measurements. A failed sync backs off up to one hour between attempts.

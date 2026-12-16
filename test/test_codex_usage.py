@@ -2,6 +2,8 @@ import copy
 import json
 from pathlib import Path
 import sqlite3
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -170,6 +172,56 @@ class MeterTests(unittest.TestCase):
         part = rows[4]["payload"]["item"]["result"]["content"][0]
         part["text"] = part["text"].replace('"agent_monitoring":true', '"agent_monitoring":false')
         self.assertEqual(self.read(rows), [])
+
+    def test_owned_spawn_ignores_copied_history_but_never_inherits_a_parent_claim(self):
+        rows = copy.deepcopy(self.rows)
+        rows[0]["payload"].update(forked_from_id="parent", timestamp=STAMP,
+                                  source={"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}})
+        for row in rows[1:]:
+            row["timestamp"] = STAMP
+        copied = copy.deepcopy(rows[1:])
+        for row in copied:
+            row["timestamp"] = "2026-12-14T00:00:00Z"
+        copied[3] = call(77)
+        copied[3]["timestamp"] = "2026-12-14T00:00:00Z"
+        self.assertEqual([r["run"] for r in self.read(rows[:1] + copied + rows[1:])], [4])
+        self.assertEqual(self.read(rows[:1] + copied + rows[1:4] + rows[5:]), [])
+        rows[4]["payload"]["thread_id"] = "parent"
+        self.assertEqual(self.read(rows), [])
+        rows[4]["payload"]["thread_id"] = THREAD
+        rows[0]["payload"]["forked_from_id"] = "different"
+        self.assertEqual(self.read(rows), [])
+
+    def test_compressed_rollout_direct_and_stale_index_with_corrupt_and_escape_cases(self):
+        self.read(self.rows)
+        try:
+            from compression import zstd
+            encoded = zstd.compress(self.file.read_bytes())
+        except ImportError:
+            if not shutil.which("zstd"):
+                self.skipTest("No Zstandard decoder")
+            encoded = subprocess.check_output(["zstd", "-qc", str(self.file)])
+        archive = self.file.with_suffix(".jsonl.zst")
+        self.file.unlink()
+        archive.write_bytes(encoded)
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            for path in (self.file, archive):
+                db.execute("DELETE FROM threads")
+                db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(path), str(self.root), int(time.time())))
+                db.commit()
+                report, = meter.discover(self.home, [self.root], 1, 1, [])
+                self.assertEqual(report["usage"]["total_tokens"], 30)
+                self.assertNotIn("NEVER_SEND", json.dumps(report))
+                self.assertEqual(list(meter.discover(self.home, [self.home / "other"], 1, 1, [])), [])
+        archive.write_bytes(encoded[:-1])
+        self.assertEqual(list(meter.discover(self.home, [self.root], 1, 1, [])), [])
+        if sys.platform != "win32":
+            outside = self.home / archive.name
+            archive.rename(outside)
+            outside.write_bytes(encoded)
+            archive.symlink_to(outside)
+            self.assertEqual(list(meter.discover(self.home, [self.root], 1, 1, [])), [])
 
     def test_scoped_sync_retries_and_keeps_receipts_private(self):
         self.read(self.rows)

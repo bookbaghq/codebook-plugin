@@ -41,7 +41,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, noteRequest, noteRequestError, noteTool, completionMeter, endMeter } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, endMeter } from './monitoring'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -580,7 +580,7 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     try {
       const result = yield* next(e)
-      try { noteRequest(await loopKey($, e.agentId), result.usage, e.turnId, (result as { stopReason?: string }).stopReason) } catch { /* optional meter */ }
+      try { modelStep(await loopKey($, e.agentId), result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses) } catch { /* optional meter */ }
       return result
     } catch (error) {
       try { noteRequestError(await loopKey($, e.agentId)) } catch { /* preserve the request failure */ }
@@ -604,6 +604,10 @@ export const register: Register = on => {
         const meter = await completionMeter($, e.agentId, args)
         if (meter) local = { args: { ...meter, ...(args.model ? { model: args.model } : {}) } }
       } catch { /* completion is independent of the meter */ }
+    }
+    let claimStep
+    if (e.tool === OWN_TOOLS + 'claim_work') {
+      try { claimStep = takeClaimStep(await loopKey($, e.agentId), (e as unknown as { run?: number }).run) } catch { /* optional meter */ }
     }
     let ran = await next(local ? ({ ...e, ...local.args } as typeof e) : e)
     try {
@@ -651,7 +655,7 @@ export const register: Register = on => {
     if (name === 'claim_work' && typeof data?.run === 'number') {
       try {
         const reply = data as MeterClaim
-        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease))
+        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease), claimStep)
       } catch { /* the claim stands */ }
       const rules = rulesOf((data as { rules?: unknown }).rules)
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
