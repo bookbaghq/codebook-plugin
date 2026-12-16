@@ -3,10 +3,12 @@
 import type { EngineInterface, TurnUsage } from 'claude-code'
 
 type Counts = { input: number; output: number; cache_read: number; cache_write: number }
+type Price = { usd: number; source: 'provider' | 'metered' | 'estimated' }
 type Tool = { name: string; calls: number; failures: number; denied: number }
 type Meter = {
   run: number; fence: number; expiresAt?: number; tokens?: Counts; requests: number; errors: number; tools: Tool[]
   supportsHarness: boolean
+  supportsCost: boolean; price?: Price; incompleteCost?: boolean
   usd?: number; model?: string; turns: number; lastTurn?: string; prompts: number
   scans?: string[][]; refusals?: number
   skills: Map<string, number>
@@ -15,13 +17,13 @@ const active = new Map<string, Meter>()
 // Claude finishes a model step before dispatching its tool. Hold only the
 // counters of a single-purpose claim request until its own receipt arrives.
 // A different step, refusal, loop or run must never inherit this measurement.
-type ClaimStep = { run: number; turnId: string; usage: TurnUsage | null }
+type ClaimStep = { run: number; turnId: string; usage: TurnUsage | null; estimate?: number }
 const pending = new Map<string, ClaimStep>()
 export function modelStep(key: string, usage: TurnUsage | null, turnId: string, stopReason: unknown,
-    tools: readonly { name: string; input: unknown }[]) {
+    tools: readonly { name: string; input: unknown }[], estimate?: number) {
   pending.delete(key)
   if (active.has(key)) {
-    noteRequest(key, usage, turnId, stopReason)
+    noteRequest(key, usage, turnId, stopReason, estimate)
     return
   }
   const call = tools.length === 1 ? tools[0] : undefined
@@ -29,7 +31,7 @@ export function modelStep(key: string, usage: TurnUsage | null, turnId: string, 
   const run = (call.input as { run?: number } | null)?.run
   if (!run || !Number.isSafeInteger(run) || run < 1) return
   if (pending.size >= 64) pending.delete(pending.keys().next().value!)
-  pending.set(key, { run, turnId, usage })
+  pending.set(key, { run, turnId, usage, estimate })
 }
 
 export function takeClaimStep(key: string, run: unknown) {
@@ -48,16 +50,37 @@ function evictMeter() {
   checked.delete(key)
 }
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0
+const amount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1e6
+function price(usd: unknown, source: unknown): Price | undefined {
+  if (!amount(usd) || (source !== 'estimated' && source !== 'metered' && source !== 'provider')) return undefined
+  const rounded = Number(usd.toFixed(12))
+  return usd && !rounded ? undefined : { usd: rounded, source }
+}
+
+// TurnUsage currently contains token counters only. Accept an explicit native
+// price when present, never a cost from the model's complete_work arguments.
+function stepPrice(usage: TurnUsage | null, estimate?: number): Price | undefined {
+  if (!usage) return undefined
+  if ('billed_cost_usd' in usage) {
+    if ('cost_usd' in usage || 'cost_source' in usage) return undefined
+    return price(usage.billed_cost_usd, 'provider')
+  }
+  if ('cost_usd' in usage || 'cost_source' in usage) {
+    return 'cost_usd' in usage && 'cost_source' in usage ? price(usage.cost_usd, usage.cost_source) : undefined
+  }
+  return price(estimate, 'estimated')
+}
 
 // Only the owning loop may reopen a live lease. Persist a small allowlist of
-// counters. Tool or skill names, prompt scans and pricing stay in memory.
+// counters. Tool or skill names, prompt scans and agent ledger readings stay in memory.
 async function restoreMeter($: EngineInterface, key: string) {
   if (active.has(key) || checked.has(key)) return
   if (checked.size >= 128) checked.delete(checked.values().next().value!)
   checked.add(key)
   try {
     const data = await $.store.get(PREFIX + key) as Pick<Meter, 'run' | 'fence' | 'expiresAt' | 'tokens' |
-      'turns' | 'requests' | 'errors' | 'supportsHarness' | 'lastTurn' | 'model'> & { v2: boolean } | undefined
+      'turns' | 'requests' | 'errors' | 'supportsHarness' | 'lastTurn' | 'model' | 'supportsCost' |
+      'price' | 'incompleteCost'> & { v2: boolean } | undefined
     if (!data || active.has(key)) return
     const { run, fence, expiresAt, turns, requests, errors, supportsHarness, v2, model, lastTurn } = data
     if (!count(run) || !run || !count(fence) || !fence || !expiresAt || !count(expiresAt) ||
@@ -69,7 +92,10 @@ async function restoreMeter($: EngineInterface, key: string) {
     const tokens = t && [t.input, t.output, t.cache_read, t.cache_write].every(count)
       ? { input: t.input, output: t.output, cache_read: t.cache_read, cache_write: t.cache_write } : undefined
     if (active.size >= 64) evictMeter()
+    const saved = price(data.price?.usd, data.price?.source)
     active.set(key, { run, fence, expiresAt, turns, requests, errors, tokens, supportsHarness: supportsHarness === true,
+      supportsCost: data.supportsCost === true, price: saved,
+      incompleteCost: data.incompleteCost === true || errors > 0 || (requests > 0 && !saved),
       ...(v2 === true ? { scans: [] } : {}), model: typeof model === 'string' ? model : undefined,
       lastTurn: typeof lastTurn === 'string' ? lastTurn : undefined, tools: [], prompts: 0, skills: new Map() })
   } catch { /* Host storage is optional. */ }
@@ -83,6 +109,7 @@ export async function checkpointMeter($: EngineInterface, key: string, inFlight 
     // If the process dies during a step, restoring the previous partial
     // total as complete would undercount. Only a finished step can restore it.
     await $.store.set(PREFIX + key, { run, fence, expiresAt, turns, requests, errors, supportsHarness,
+      ...(m.supportsCost && { supportsCost: true, ...(inFlight || m.incompleteCost ? { incompleteCost: true } : { price: m.price }) }),
       v2: !!m.scans, ...(model && { model }), ...(lastTurn && { lastTurn }), ...(!inFlight && tokens && { tokens: { ...tokens } }) })
   } catch {
     try { await $.store.delete(PREFIX + key) } catch { /* preserve the in-memory reading */ }
@@ -106,15 +133,15 @@ export async function loopKey($: EngineInterface, agent?: string): Promise<strin
   return key
 }
 
-async function cost($: EngineInterface, id?: string): Promise<number | undefined> {
+export async function agentEstimate($: EngineInterface, id?: string): Promise<number | undefined> {
   if (!id) return undefined
   try {
     const ledger = (await $.agent.list()).find(a => a.id === id)?.cost
-    return ledger && !ledger.hasUnknownPrice ? ledger.usd : undefined
+    return ledger && !ledger.hasUnknownPrice && amount(ledger.usd) ? ledger.usd : undefined
   } catch { return undefined }
 }
 
-export type MeterClaim = { agent_monitoring?: boolean; reporting_version?: number; verification_contract?: { harness?: boolean }; lease?: { fence?: number } }
+export type MeterClaim = { agent_monitoring?: boolean; reporting_version?: number; activity_cost_source?: boolean; verification_contract?: { harness?: boolean }; lease?: { fence?: number } }
 
 export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, claim: MeterClaim, expiresAt?: number, step?: ClaimStep) {
   const key = await loopKey($, id)
@@ -129,12 +156,15 @@ export async function startMeter($: EngineInterface, id: string | undefined, run
   if (claim.agent_monitoring !== true || !Number.isSafeInteger(fence) || fence < 1) return
   if (active.size >= 64) evictMeter()
   const reportingV2 = claim.reporting_version === 2
+  const supportsCost = reportingV2 && claim.activity_cost_source === true
   active.set(key, {
     run, fence, expiresAt, ...(reportingV2 ? { scans: [] } : {}),
     supportsHarness: reportingV2 && claim.verification_contract?.harness === true,
-    usd: await cost($, id), tokens: prior?.expiresAt ? undefined : empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
+    supportsCost, incompleteCost: !!prior?.expiresAt,
+    usd: supportsCost || prior?.expiresAt ? undefined : await agentEstimate($, id),
+    tokens: prior?.expiresAt ? undefined : empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
   })
-  if (reportingV2 && step?.run === run) noteRequest(key, step.usage, step.turnId, 'tool_use')
+  if (reportingV2 && step?.run === run) noteRequest(key, step.usage, step.turnId, 'tool_use', step.estimate)
   await checkpointMeter($, key)
 }
 
@@ -145,7 +175,10 @@ export function renewMeter(key: string, run: number, expiresAt: number) {
 
 export function noteRequestError(key: string) {
   const m = active.get(key)
-  if (m) m.errors++
+  if (m) {
+    m.errors++
+    m.incompleteCost = true
+  }
 }
 
 // Only category names survive the prompt callback. Checks run in memory
@@ -175,9 +208,16 @@ export function notePrompt(key: string, text?: unknown) {
   m.scans.push(kinds)
 }
 
-export function noteRequest(key: string, usage: TurnUsage | null, turnId: string, stopReason?: unknown) {
+export function noteRequest(key: string, usage: TurnUsage | null, turnId: string, stopReason?: unknown, estimate?: number) {
   const m = active.get(key)
   if (!m) return
+  if (m.supportsCost && !m.incompleteCost) {
+    const step = stepPrice(usage, estimate)
+    const total = step && (!m.price || step.source === m.price.source)
+      ? price((m.price?.usd ?? 0) + step.usd, step.source) : undefined
+    if (total) m.price = total
+    else m.incompleteCost = true
+  }
   if (m.scans && typeof stopReason === 'string') {
     m.refusals = Math.min(64, (m.refusals ?? 0) + (stopReason === 'refusal' ? 1 : 0))
   }
@@ -224,7 +264,9 @@ export type Completion = { run: number; fence: number; model?: string; activity?
 export async function completionMeter($: EngineInterface, id: string | undefined, { run, fence, activity, verification: report }: Completion) {
   const m = active.get(await loopKey($, id))
   if (!m || m.run !== run || m.fence !== fence) return null
-  const usd = await cost($, id)
+  // Older CodeBook servers accept the original untyped agent ledger field only.
+  const usd = m.usd === undefined ? undefined : await agentEstimate($, id)
+  const measured = m.supportsCost && !m.incompleteCost && m.requests && m.price
   const servers = new Map<string, number>()
   for (const t of m.tools) {
     const server = /^mcp__(.+?)__/.exec(t.name)?.[1]
@@ -250,6 +292,7 @@ export async function completionMeter($: EngineInterface, id: string | undefined
       ...(m.requests && m.tokens ? { tokens: { ...m.tokens } } : {}),
       ...(m.requests || m.errors ? { requests: { count: m.requests + m.errors, ...(m.errors ? { errors: m.errors } : {}) } } : {}),
       ...(usd !== undefined && m.usd !== undefined && usd >= m.usd ? { cost_usd: usd - m.usd } : {}),
+      ...(measured ? { cost_usd: measured.usd, cost_source: measured.source } : {}),
       tools: m.tools.map(t => ({ ...t })),
       mcp_servers: [...servers].map(([name, calls]) => ({ name, calls })),
     },

@@ -1,10 +1,75 @@
 """Read only native meter events for one supervisor-owned Codex station turn."""
 from contextlib import contextmanager
+from decimal import Decimal
 import json
 import os
 import subprocess
 import re
 from pathlib import Path
+
+
+def native_price(usage):
+    """Only explicit USD on native usage. Never a rate-limit balance or a tool argument."""
+    if not isinstance(usage, dict):
+        return None
+    if "billed_cost_usd" in usage:
+        if "cost_usd" in usage or "cost_source" in usage:
+            return False
+        amount, source = usage["billed_cost_usd"], "provider"
+    elif "cost_usd" in usage or "cost_source" in usage:
+        amount, source = usage.get("cost_usd"), usage.get("cost_source")
+    else:
+        return None
+    if (type(amount) not in (int, float) or not 0 <= amount <= 1_000_000
+            or source not in ("provider", "metered", "estimated")):
+        return False
+    return Decimal(str(amount)), source
+
+
+class CostInterval:
+    """A single continuous, single-source meter for one verified token interval."""
+    def __init__(self, previous, first=False):
+        self.previous = previous
+        self.first = first
+        self.source = None
+        self.total = Decimal(0)
+        self.valid = True
+
+    def observe(self, cumulative, last, matched, duplicate=False):
+        current, step = native_price(cumulative), native_price(last)
+        if not self.valid or current is False or step is False:
+            self.valid = False
+            return
+        if duplicate:
+            # A repeated token snapshot is not another charge.
+            if current != self.previous:
+                self.valid = False
+            return
+        if step and not matched:
+            self.valid = False
+            return
+        reading = step
+        if current and (self.previous or self.first):
+            amount, source = current
+            base, previous_source = self.previous or (Decimal(0), source)
+            delta = amount - base
+            if (source != previous_source or delta < 0 or
+                    (reading and (reading[1] != source or round(reading[0], 12) != round(delta, 12)))):
+                self.valid = False
+                return
+            reading = delta, source
+        self.first, self.previous = False, current
+        if not reading or (self.source and reading[1] != self.source):
+            self.valid = False
+            return
+        self.total += reading[0]
+        self.source = reading[1]
+
+    def attach(self, activity):
+        if self.valid and self.source and self.total <= 1_000_000:
+            usd = float(round(self.total, 12))
+            if usd or self.total == 0:
+                activity.update(cost_usd=usd, cost_source=self.source)
 
 
 # Report only category names, never matches or prompt text.
@@ -100,7 +165,7 @@ def rollout(path):
         raise OSError("Incomplete Codex archive") from error
 
 
-def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None):
+def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None, supports_cost=False):
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
               "cached_tokens": "cached_input_tokens", "total_tokens": "total_tokens"}
     reasoning = reasoning_base = None
@@ -109,6 +174,11 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
     position = 0
     requests = 0
     previous = None
+    previous_price = cost = None
+    if activity is not None:
+        # A failed archive read may be retried with the same activity object.
+        activity.pop("cost_usd", None)
+        activity.pop("cost_source", None)
     baseline = None
     active = observed = matched = prior_turn = False
     with rollout(path) as stream:
@@ -149,12 +219,16 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 active = msg.get("turn_id") == turn
                 if active and prior_turn and previous is None:
                     return None  # An earlier turn has no validated usage baseline.
-                prior_turn = True
                 if active:
                     baseline = previous or dict.fromkeys(fields, 0)
                     reasoning_base = reasoning if previous is not None else 0
+                    if supports_cost and reporting_v2 and activity is not None:
+                        cost = CostInterval(previous_price, first=previous is None and not prior_turn)
+                prior_turn = True
             elif msg.get("type") == "token_count":
-                counts = (msg.get("info") or {}).get("total_token_usage") or {}
+                info = msg.get("info") or {}
+                counts = info.get("total_token_usage") or {}
+                previous_price = native_price(counts)
                 if (not all(type(counts.get(key)) is int and counts[key] >= 0 for key in fields.values())
                         or counts["cached_input_tokens"] > counts["input_tokens"]
                         or counts["total_tokens"] != counts["input_tokens"] + counts["output_tokens"]):
@@ -167,6 +241,14 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 reasoning = counts.get("reasoning_output_tokens")
                 if active and previous and any(counts[raw] < previous[key] for key, raw in fields.items()):
                     return None  # A reset breaks the cumulative interval.
+                if active and cost:
+                    old = previous or baseline
+                    last = info.get("last_token_usage") or {}
+                    exact = isinstance(last, dict) and all(type(last.get(raw)) is int
+                            and last[raw] == counts[raw] - old[key] for key, raw in fields.items())
+                    if msg.get("thread_id", thread) != thread or msg.get("turn_id", turn) != turn:
+                        cost.valid = False
+                    cost.observe(counts, last, exact, duplicate=observed and counts["total_tokens"] == old["total_tokens"])
                 if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
                     requests += 1
                 previous = {key: counts[raw] for key, raw in fields.items()}
@@ -182,6 +264,8 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                         or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]):
                     return None
                 if activity is not None:
+                    if cost and msg["type"] == "task_complete" and not activity.get("requests", {}).get("errors"):
+                        cost.attach(activity)
                     failed = activity.get("requests", {}).get("errors", 0)
                     if requests or failed:
                         activity.setdefault("requests", {})["count"] = requests + failed

@@ -41,7 +41,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, finishMeter, checkpointMeter, sweepMeters } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, finishMeter, checkpointMeter, sweepMeters, agentEstimate } from './monitoring'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -579,11 +579,16 @@ export const register: Register = on => {
 
   on('turn.step', async function* ($, e, next) {
     try { await checkpointMeter($, await loopKey($, e.agentId), true) } catch { /* optional meter */ }
+    // A claim is known only after this step's tool executes. Bracket the
+    // request now so the matching claim can include its issuing step once.
+    const before = await agentEstimate($, e.agentId)
     try {
       const result = yield* next(e)
       try {
         const key = await loopKey($, e.agentId)
-        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses)
+        const after = before === undefined ? undefined : await agentEstimate($, e.agentId)
+        const estimate = before !== undefined && after !== undefined && after >= before ? after - before : undefined
+        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses, estimate)
         await checkpointMeter($, key)
       } catch { /* optional meter */ }
       return result
