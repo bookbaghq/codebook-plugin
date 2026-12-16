@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.4 (2026-12-16)
+
+Codex recognizes monitored claims with the evidence verification contract and matches compact completion receipts by story, run, lease and outcome. The story and station detail stay local.
+
 ## 0.48.3 (2026-12-16)
 
 The Codex reporter reads compressed Desktop rollouts and measures a spawned worker’s own monitored claims while excluding copied history. Claude Code includes the model request that issued a single matching monitored v2 claim. Monitoring settings, watched folders and prior receipts stay in place.
