@@ -44,6 +44,16 @@ def follow(plist, directory, home):
     return target.parents[1].name, len(args[7::2])
 
 
+def host_current(directory, target):
+    # The launcher follows the enabled release, but local command clients
+    # import their own copies of the host and its meter dependencies.
+    for name in FILES[1:]:
+        copy = directory / name
+        if copy.is_symlink() or not copy.is_file() or copy.read_bytes() != target.with_name(name).read_bytes():
+            return False
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["install", "refresh", "status", "remove"])
@@ -70,8 +80,11 @@ def main():
             else:
                 approved = watch(plist, directory)
                 linked = (directory / files[0]).read_bytes() == Path(__file__).with_name("installed_meter.py").read_bytes()
-                version = installed(Path.home()).parents[1].name if linked else "standalone"
+                target = installed(Path.home()) if linked else None
+                version = target.parents[1].name if target else "standalone"
                 print("CodeBook usage", version, "since", approved[5], "for", len(approved[7::2]), "folders.")
+                if target and not host_current(directory, target):
+                    print("The local command host needs an update. Run python3 scripts/codex_usage_macos.py refresh.")
         except (OSError, KeyError, TypeError, ValueError, AttributeError, plistlib.InvalidFileException):
             parser.error("Check the existing timer and enabled CodeBook user plugin. No settings were changed.")
         return

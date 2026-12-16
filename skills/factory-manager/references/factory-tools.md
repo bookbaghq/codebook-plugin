@@ -14,6 +14,8 @@ When the connection offers `completed_work`, use it for TokenFox **Token reports
 
 Monitored Codex runs send a final fenced receipt through `report_native_usage`. The Claude Code hook attaches measured activity to `complete_work`. CodeBook provides the story link on both paths. Keep unknown usage unknown and never upload a second copy.
 
+Let the native meter supply the cost and its source. Keep provider charges, metered costs and host estimates distinct when describing a run. Never fill a missing price from token counts, an account balance, a subscription or another turn. A missing price does not require rerunning the work.
+
 CodeBook also reports measured checks received at station completion and decisions from checking stations. Check the completion receipt before sending a separate report. For an explicitly requested skill comparison, use the five trial tools in the connection skill. The plugin’s `scripts/skill_trial.py` can upload a complete set of recorded pairs. A normal station session is not a comparison. Confirm the case prompts and outputs are approved for sharing.
 
 Execute checks with the assigned harness or authorized AgentSmith sandbox. Verify that the returned repository and commit match the assignment. On monitored v2 claims with `verification_contract.harness: true`, set `verification.harness` to the executor of the checks (`agentsmith`, `claude_code` or `codex`). Otherwise omit the field. Keep `activity.agent` and measured tokens with the session holding the claim. A hosted test result supplies no additional model usage. Keep the plan, tester and `where_ran` from the result when supported. CodeBook delivers reports to TokenFox. Monitor delivery separately from the test outcome.

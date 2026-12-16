@@ -10,6 +10,58 @@ from native_usage import completion_fence, turn_usage, station_activity
 
 
 class NativeUsage(unittest.TestCase):
+    def test_supervised_worker_keeps_exact_station_cost_across_retry_without_old_or_later_turns(self):
+        from unittest.mock import Mock, patch
+        manager_type = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-manager.py"))["Manager"]
+
+        def event(kind, turn, **fields):
+            return {"type": "event_msg", "payload": {"type": kind, "turn_id": turn, **fields}}
+
+        def tick(turn, n, price):
+            usage = dict(input_tokens=n*8, cached_input_tokens=n*5, output_tokens=n*2, total_tokens=n*10)
+            if price is not None:
+                usage.update(cost_usd=price, cost_source="provider")
+            return event("token_count", turn, info={"total_token_usage": usage})
+
+        start = [{"type": "session_meta", "payload": {"id": "own"}},
+                 event("task_started", "old"), tick("old", 1, 10), event("task_complete", "old"),
+                 event("task_started", "paid"), tick("paid", 2, 10.1)]
+        end = [event("task_complete", "paid"), event("task_started", "later"), tick("later", 4, 100)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "turn.jsonl"
+            manager = manager_type(Path(directory), {"cwd": directory}, None)
+            manager.host = None
+            worker = {"thread": "own", "run": 6, "native_fence": 2, "agent_monitoring": True,
+                      "reporting_version": 2, "activity_cost_source": True}
+            manager.queue_usage(worker, {"id": "paid", "items": [{"type": "userMessage", "content": [
+                {"type": "text", "text": "private", "cost_usd": 999}]}]})
+            pending = manager.state["usage_pending"]["own:paid"]
+            host = Mock()
+            host.call.return_value = {"thread": {"id": "own", "path": str(path)}}
+            host.tool.side_effect = [OSError(), {"run": 6, "recorded": True}]
+            path.write_text("".join(json.dumps(row) + "\n" for row in start + [tick("paid", 3, 10.25)] + end))
+            with patch.dict(manager.deliver_usage.__globals__, {"Host": lambda _cwd: host}):
+                manager.deliver_usage(pending)
+                retry = manager.usage_results.get_nowait()
+                self.assertEqual(retry["activity"]["cost_usd"], 0.25)
+                self.assertEqual(retry["activity"]["cost_source"], "provider")
+                self.assertNotIn("private", json.dumps(retry))
+                path.write_text("")
+                manager.deliver_usage(json.loads(json.dumps(retry)))
+                self.assertTrue(manager.usage_results.get_nowait()["delivered"])
+            self.assertEqual(host.tool.call_args_list[0], host.tool.call_args_list[1])
+            self.assertEqual(host.tool.call_args.kwargs["usage"]["total_tokens"], 20)
+            self.assertEqual(host.tool.call_args.kwargs["activity"]["cost_usd"], 0.25)
+            self.assertNotIn("activity_cost_source", host.tool.call_args.kwargs)
+            for enabled, last, finish in [(False, 10.25, end[0]), (True, None, end[0]), (True, 9, end[0]),
+                                          (True, 10.25, event("turn_aborted", "paid"))]:
+                activity = {"cost_usd": 5, "cost_source": "estimated"}
+                path.write_text("".join(json.dumps(row) + "\n" for row in start + [tick("paid", 3, last), finish]))
+                usage = turn_usage(path, "own", "paid", activity, True, supports_cost=enabled)
+                self.assertEqual(usage["total_tokens"], 20)
+                self.assertNotIn("cost_usd", activity)
+                self.assertNotIn("cost_source", activity)
+
     def test_supervised_receipt_survives_compression_but_rejects_a_truncated_frame(self):
         import shutil
         import subprocess

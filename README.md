@@ -26,7 +26,7 @@ No personal TokenFox key or global telemetry config is needed. Work outside the 
 
 Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
 For a monitored v2 station, a model step issuing just the matching claim counts once. Responses from
-another agent or a refused claim are excluded. It includes an observed subagent cost when the host provides a price. The Codex manager uses its supervised
+another agent or a refused claim are excluded. The Codex manager uses its supervised
 turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
 **What installation sets up.** Claude loads this plugin’s hooks and the manager skill in a new session. Installing the plugin does not authorize a factory, grant repository access, install a background reporter or start a paid sandbox. CodeBook provides the project, planning, Git, verification, retest and improvement assignments. The manager asks for the current skill on demand. A claimed worker keeps its frozen version. The host runs the work and CodeBook sends measured reports to TokenFox only when sharing is enabled.
 
@@ -41,9 +41,22 @@ The reporting API accepts prompt counts and tool denials. It has no fields for i
 or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,
 the hook omits the token total for the claim. Measured zeros remain zero.
 
+**Cost per claim.** On monitored v2 claims advertising `activity_cost_source: true`, the plugin sends
+`activity.cost_usd` and `activity.cost_source` together. A provider charge is labeled `provider`, a cost
+the host measured at a stated rate is `metered`, and a list-price calculation from the host is `estimated`.
+Claude Code exposes an estimated cost ledger for individual subagents. The hook measures the change
+around each request, including the step that issued a matching claim. A typed request price takes
+precedence over that estimate. The main Claude conversation has no isolated agent ledger.
+
+Standard Codex token counters contain no price. Codex reports dollars only if its native usage
+records include an explicit [USD measurement](docs/codex-local-manager.md#interactive-codex-usage).
+The plugin never converts tokens, account balances or a subscription fee into a charge. Missing,
+reset or mixed-source readings leave the amount unknown while preserving available token counts.
+Older servers receive the original activity format.
+
 For a live Claude lease the plugin checkpoints counters, model and turn identifiers in the local plugin
 store. Only the same session and agent can resume that lease. Completion clears the checkpoint and
-session startup sweeps expired ones. A reload during a request leaves the token total unknown.
+session startup sweeps expired ones. A reload during a request leaves token and cost totals unknown.
 CodeBook receives the measured total on completion, including cache reads and writes. TokenFox
 receives the breakdown for that same run. Keep the claim and completion in one worker loop.
 

@@ -36,13 +36,21 @@ def tick(n):
     return event("token_count", info={"total_token_usage": usage(n), "last_token_usage": usage(1)})
 
 
-def call(run, claim=True, desktop=True, clipped=False, contract=None):
+def priced(n, amount, source="metered"):
+    row = tick(n)
+    row["payload"]["info"]["total_token_usage"].update(cost_usd=amount, cost_source=source)
+    return row
+
+
+def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False):
     name = "claim_work" if claim else "complete_work"
     result = dict(run=run, where="here")
     args = dict(run=run)
     if claim:
-        result = dict(run=run, story="item", where="here", lease=dict(fence=5, expires_at=STAMP),
-                      brief="NEVER_SEND", agent_monitoring=True, reporting_version=2)
+        result = dict(run=run, story="item", where="here", lease=dict(fence=5, expires_at=STAMP), brief="NEVER_SEND")
+        if cost:
+            result.update(activity_cost_source=True, native_usage_version=1)
+        result.update(agent_monitoring=True, reporting_version=2)
     else:
         result["recorded"] = True
         args.update(fence=5, summary="NEVER_SEND")
@@ -78,6 +86,44 @@ class MeterTests(unittest.TestCase):
     def read(self, rows):
         self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return list(meter.reports(self.file, THREAD))
+
+    def test_negotiated_usd_interval_excludes_setup_follows_claim_through_completion_and_ignores_replays(self):
+        baseline = priced(1, 2)
+        for clipped in (False, True):
+            rows = self.rows[:3] + [baseline, call(4, clipped=clipped, cost=True),
+                                    priced(2, 2.0000001), priced(2, 2.0000001), priced(3, 2.00004),
+                                    call(4, False), priced(4, 2.000040123456), priced(5, 80), event("task_complete")]
+            report, = self.read(rows)
+            self.assertEqual(report["activity"]["cost_usd"], 0.000040123456)
+            self.assertEqual(report["activity"]["cost_source"], "metered")
+            self.assertEqual(report["activity"]["requests"], {"count": 3})
+            self.assertNotIn("NEVER_SEND", json.dumps(report))
+            rows[4] = call(4, clipped=clipped)
+            legacy, = self.read(rows)
+            self.assertNotIn("cost_usd", legacy["activity"])
+            self.assertNotIn("cost_source", legacy["activity"])
+
+    def test_cost_is_optional_and_never_uses_a_partial_mixed_malformed_or_unscoped_amount(self):
+        rows = self.rows[:3] + [priced(1, 2), call(4, cost=True), priced(2, 2.2), priced(3, 2.4),
+                               call(4, False), priced(4, 2.5), event("task_complete")]
+        rows[7]["payload"]["item"]["arguments"]["activity"] = {"cost_usd": 91, "cost_source": "provider"}
+        for bad in [tick(3), priced(3, 1.5), priced(3, 2.4, "provider"), priced(3, 2.4, "private"),
+                    *(priced(3, v) for v in (True, "1", -1, 1000001, None, float("nan"), float("inf")))]:
+            report, = self.read(rows[:6] + [bad] + rows[7:])
+            self.assertNotIn("cost_usd", report["activity"])
+            self.assertNotIn("cost_source", report["activity"])
+            self.assertEqual(report["usage"]["total_tokens"], 30)
+        for i in (3, 5, 6, 8):
+            snapshot = rows[i]["payload"]["info"]["total_token_usage"]
+            snapshot.pop("cost_usd")
+            snapshot.pop("cost_source")
+            if i != 3:
+                rows[i]["payload"]["info"]["last_token_usage"]["billed_cost_usd"] = 0 if i == 8 else 0.01
+        report, = self.read(rows)
+        self.assertEqual(report["activity"]["cost_usd"], 0.02)
+        self.assertEqual(report["activity"]["cost_source"], "provider")
+        rows[6]["payload"]["turn_id"] = "unrelated"
+        self.assertNotIn("cost_usd", self.read(rows)[0]["activity"])
 
     def test_exact_intervals_and_clipped_desktop_receipts(self):
         rows = self.rows[:-1] + [call(8, clipped=True), tick(6), call(8, False), tick(7), event("task_complete")]
@@ -332,7 +378,7 @@ class MeterTests(unittest.TestCase):
         watch(self.root)
         send(start, True, agent_monitoring=False)
         self.assertFalse((state / "commands.sqlite").exists())
-        send(start, True)
+        send(start, True, activity_cost_source=True)
         send(end, False, recorded=False)
         self.assertEqual(len(command_receipts.markers(state, THREAD)), 1)
         send(end, False)
@@ -346,12 +392,16 @@ class MeterTests(unittest.TestCase):
             return list(meter.reports(self.file, THREAD, roots=[self.root], markers=command_receipts.markers(state, THREAD)))
 
         rows = copy.deepcopy(self.rows)
+        for index, n in ((3, 1), (5, 2), (7, 3), (9, 4)):
+            rows[index] = priced(n, 1, "provider")
         for index, command in ((4, start), (8, end)):
             rows[index] = event("item_completed", item=dict(type="CommandExecution", id=command, status="completed",
                                                           exit_code=0, command="NEVER_SEND", aggregated_output="NEVER_SEND"))
         self.assertEqual(self.read(rows), [])
         report, = replay(rows)
         self.assertEqual((report["run"], report["fence"], report["usage"]["total_tokens"]), (400, 5, 30))
+        self.assertEqual(report["activity"]["cost_usd"], 0)
+        self.assertEqual(report["activity"]["cost_source"], "provider")
         self.assertNotIn("NEVER_SEND", json.dumps(report))
         self.assertEqual(replay(rows[:6] + [event("task_complete"), event("task_started")] + rows[6:]), [])
         rows[8]["payload"]["item"]["exit_code"] = 1
