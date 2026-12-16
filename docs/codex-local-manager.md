@@ -131,11 +131,13 @@ Run the following from the installed plugin directory on macOS.
 ```sh
 python3 scripts/codex_usage_macos.py install --root /path/to/workspace --root /path/to/checkouts
 launchctl print "gui/$(id -u)/work.codebook.codex-usage"
+python3 scripts/codex_usage_macos.py status
+python3 scripts/codex_usage_macos.py refresh
 python3 scripts/codex_usage_macos.py remove
 ```
 
 The first command starts reporting from installation time. The second checks the timer. The last stops
-it and removes its private program copy. Run install again after upgrading the plugin. Keeping the same
+it and removes its private program copy. Linked installs follow upgrades automatically. Keeping the same
 roots preserves the start time. The timer runs every 90 seconds while signed in and catches up after sleep.
 
 On macOS or Linux, preview a specific past run locally. Replace the timestamp with the earliest completion
@@ -157,3 +159,14 @@ No chat text, commands, results or credentials enter the report. A missing provi
 The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.
 Acknowledgement clears the pending measurements. A failed sync backs off up to one hour between attempts.
 The server checks the signed-in person, run and claim fence and deduplicates retries. No model turn is started.
+
+### Following plugin updates on macOS
+
+Installing from the enabled user plugin in the default Claude cache links
+the timer to that installation. A first installation still needs the folders
+you approve. For an existing timer, run `python3 scripts/codex_usage_macos.py refresh`
+once after updating the user plugin. The launch schedule, folders and receipt
+history stay unchanged. Future ticks use the current enabled release. A disabled,
+missing or inconsistent plugin pauses reporting. Run `status` to check the link.
+Refresh never creates a timer. A checkout or custom Claude directory can still
+use a standalone copy with `install`. Use `remove` to stop and remove the timer.

@@ -1,7 +1,7 @@
 {
   "name": "codebook",
   "displayName": "CodeBook",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "description": "Work CodeBook factories from Claude Code: the CodeBook connector, a live Factory pane beside the chat, /factory, a session that knows when its folder is a factory's checkout and manages it, and a factory-worker agent that works every agent station in your checkout, on your own plan, and tests its own work.",
   "author": {
     "name": "Bookbag",
