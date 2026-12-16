@@ -187,6 +187,16 @@ class Host:
             elif msg.get("id") == self.serial:
                 if "error" in msg:
                     raise Refused(f"Codex refused {method} (RPC {msg['error'].get('code')}); inspect the dedicated thread.")
+                if (method == "mcpServer/tool/call" and params.get("server") == "codebook"
+                        and params.get("tool") in ("claim_work", "complete_work")
+                        and getattr(self, "observer", None) and params.get("threadId") == self.observer
+                        and os.environ.get("CODEX_TOOL_CALL_ID")):
+                    try:
+                        import command_receipts
+                        command_receipts.observe(params, msg["result"])
+                    except Exception:
+                        # A local journal failure must never cause a second tool invocation.
+                        print("CodeBook could not retain a local usage marker.", file=sys.stderr)
                 return msg["result"]
         raise Hold(f"Codex timed out during {method}.")
 

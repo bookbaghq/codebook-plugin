@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.6 (2026-12-16)
+
+- The macOS Codex reporter can match successful claims and completions made through the installed local CodeBook host to the exact Codex command IDs. Run `python3 scripts/codex_usage_macos.py refresh` once for an existing timer to update the local host copy. Existing folders and the original start time stay unchanged.
+
 ## 0.48.5 (2026-12-16)
 
 - Claude Code saves live claim counters across hook reloads. A complete measurement now accompanies the CodeBook completion as well as the TokenFox session. Interrupted steps and overlapping claims leave totals unknown.

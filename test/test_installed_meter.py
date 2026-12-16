@@ -41,6 +41,8 @@ class InstalledMeter(unittest.TestCase):
         self.assertEqual(timer.follow(self.timer, self.runtime, self.home), ("0.48.0", 2))
         self.assertEqual(self.timer.read_bytes(), before)
         self.assertEqual((self.runtime / FILES[0]).stat().st_mode & 0o777, 0o600)
+        for name in FILES[1:]:
+            self.assertEqual((self.runtime / name).read_bytes(), installed(self.home).with_name(name).read_bytes())
         successor = self.install("0.49.0")
         self.assertEqual(installed(self.home), successor / "scripts/codex_usage.py")
         (self.base / "settings.json").write_text("{}")
