@@ -298,7 +298,7 @@ class MeterTests(unittest.TestCase):
         ack.assert_called_once_with({"run": 5}, True)
         host.close.assert_called_once()
 
-    def test_local_host_records_only_confirmed_commands_in_approved_threads(self):
+    def local_watch(self):
         # Stand in for the app server transport, including clients that invoke
         # Host.call directly and then print only part of its full reply.
         manager = runpy.run_path(str(Path(meter.__file__).with_name("codex-manager.py")))["Host"]
@@ -313,21 +313,29 @@ class MeterTests(unittest.TestCase):
         with closing(sqlite3.connect(codex / "state_5.sqlite")) as db, db:
             db.execute("CREATE TABLE threads(id TEXT, cwd TEXT)")
             db.execute("INSERT INTO threads VALUES(?,?)", (THREAD, str(self.root)))
-        start, end = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
 
         def watch(root):
             spec = macos.config("/python3", runtime / "codex_usage.py", "/codex", [root], 1)
             plist.write_bytes(plistlib.dumps(spec))
 
-        def send(command, claim, **changes):
-            item = call(400, claim, desktop=False)["payload"]["item"]
-            result = item["result"]
-            result["structuredContent"].update(changes)
+        def dispatch(command, tool, arguments, receipt):
+            result = {"isError": False, "structuredContent": receipt}
             host.answers.put({"id": host.serial + 1, "result": result})
-            params = dict(server="codebook", threadId=host.observer, tool=item["tool"], arguments=item["arguments"])
+            params = dict(server="codebook", threadId=host.observer, tool=tool, arguments=arguments)
             with patch.object(Path, "home", return_value=self.home), patch.dict(os.environ, {
                     "CODEX_THREAD_ID": THREAD, "CODEX_TOOL_CALL_ID": command}):
                 self.assertEqual(host.call("mcpServer/tool/call", params), result)
+
+        return state, watch, dispatch
+
+    def test_local_host_records_only_confirmed_commands_in_approved_threads(self):
+        state, watch, dispatch = self.local_watch()
+        start, end = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
+
+        def send(command, claim, **changes):
+            item = call(400, claim, desktop=False)["payload"]["item"]
+            receipt = item["result"]["structuredContent"]
+            dispatch(command, item["tool"], item["arguments"], {**receipt, **changes})
 
         send(start, True)
         watch(self.home / "elsewhere")
@@ -362,6 +370,34 @@ class MeterTests(unittest.TestCase):
         rows[8]["payload"]["item"]["exit_code"] = 0
         send(end, False)
         self.assertEqual(replay(rows), [])
+
+    def test_macos_host_extends_only_its_watched_claim_through_an_interrupted_command_turn(self):
+        state, watch, dispatch = self.local_watch()
+        watch(self.root)
+        start, renew = ["exec-" + str(i) * 8 + "-1234-1234-1234-123456789012" for i in (1, 2)]
+        lease = dict(fence=5, expires_at="2026-12-15T01:02:30Z")
+        dispatch(start, "claim_work", dict(run=4), dict(
+            run=4, where="here", story="item", agent_monitoring=True, reporting_version=2,
+            native_usage_version=1, lease=lease))
+        before = command_receipts.markers(state, THREAD)
+        dispatch(renew, "heartbeat_work", dict(run=4, fence=5),
+                 dict(run=4, lease=dict(fence=5, expires_at="2026-12-15T01:03:30Z")))
+        after = command_receipts.markers(state, THREAD)
+
+        def command(identifier):
+            return event("item_completed", item=dict(
+                type="CommandExecution", id=identifier, status="completed", exit_code=0))
+
+        late = tick(4)
+        late["timestamp"] = "2026-12-15T01:03:00Z"
+        self.read(self.rows[:4] + [command(start), tick(2), command(renew), tick(3), late, event("turn_aborted")])
+        early, = meter.reports(self.file, THREAD, roots=[self.root], markers=before)
+        report, = meter.reports(self.file, THREAD, roots=[self.root], markers=after)
+        self.assertEqual(early["usage"]["total_tokens"], 20)
+        self.assertEqual(report["usage"], dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30))
+        self.assertEqual(report["activity"]["requests"], {"count": 3})
+        self.assertEqual(report["measured_at"], meter.native_usage.unix_ms(late["timestamp"]))
+        self.assertEqual(list(meter.reports(self.file, THREAD, roots=[self.home / "elsewhere"], markers=after)), [])
 
     def test_interrupted_command_and_clipped_station_retry_only_confirmed_requests(self):
         rows = self.rows[:8]
