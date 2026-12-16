@@ -124,30 +124,43 @@ A personal question carries the affected story and an exact question ID. The sup
 ## Interactive Codex usage
 
 When Codex Desktop or a CLI worker claims a station directly, the manager does not own its thread.
-The optional reporter reads Codex’s local index and native meter records for the checkout trees you choose.
+The optional reporter checks the original working directory (`cwd`) in Codex’s thread index and
+the `cwd` in the matching session’s metadata. Both must fall within the approved `--root` folders.
+Running a station command in a different checkout leaves the thread’s working directory unchanged.
+
+For example, suppose Codex started in the approved workspace `/projects/shop` and ran the station
+command in `/worktrees/shop-123`. Use `--root /projects/shop`. Selecting only the worktree misses
+the attempt, even if the worker was interrupted there. Choose the narrowest approved project folder.
+If only the worktree is approved, start future threads there. Keep the existing permissions in place.
+
 Use Python 3.9 or newer and the signed-in Codex CLI with your trusted CodeBook OAuth server named `codebook`.
 Run the following from the installed plugin directory on macOS.
 
 ```sh
-python3 scripts/codex_usage_macos.py install --root /path/to/workspace --root /path/to/checkouts
+python3 scripts/codex_usage_macos.py install --root /projects/shop
 launchctl print "gui/$(id -u)/work.codebook.codex-usage"
 python3 scripts/codex_usage_macos.py status
 python3 scripts/codex_usage_macos.py refresh
 python3 scripts/codex_usage_macos.py remove
 ```
 
-The first command starts reporting from installation time. The second checks the timer. The last stops
+The first command starts reporting from installation time. Repeat `--root` for each approved workspace
+when installing for multiple projects. The second checks the timer. The last stops
 it and removes its private program copy. Linked installs follow upgrades automatically. Keeping the same
 roots preserves the start time. The timer runs every 90 seconds while signed in and catches up after sleep.
 
-On macOS or Linux, preview a specific past run locally. Replace the timestamp with the earliest completion
-time in Unix seconds. Use `sync` to submit the same selection. To automate on Linux, schedule the sync
-command with a fixed start time and omit `--run`. Only reports from the last 31 days are eligible.
+On macOS or Linux, use `preview` to check a run locally without sending anything. Replace the example
+folder and run ID. Set `--since` to the approved start time in Unix seconds, before the last confirmed
+reading for an interrupted attempt. Only reports from the last 31 days are eligible.
 
 ```sh
-python3 scripts/codex_usage.py preview --root /path/to/workspace --since 1797000000 --run 123
-python3 scripts/codex_usage.py sync --root /path/to/workspace --since 1797000000 --run 123
+python3 scripts/codex_usage.py preview --root /projects/shop --since 1797000000 --run 123
+python3 scripts/codex_usage.py sync --root /projects/shop --since 1797000000 --run 123
 ```
+
+Keep preview output private. If it is empty, check where the thread started and the time window.
+The timer retries automatically. For a manual sync, use the same selection as the preview.
+To automate on Linux, schedule the sync command with a fixed start time and omit `--run`.
 
 Each monitored claim needs a successful CodeBook receipt. Older v2 claims also need a matching
 completion in the same turn. On a claim with `native_usage_version: 1`, the reporter counts the request

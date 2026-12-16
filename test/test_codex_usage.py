@@ -355,10 +355,11 @@ class MeterTests(unittest.TestCase):
         plist = self.home / "Library/LaunchAgents" / (macos.LABEL + ".plist")
         plist.parent.mkdir(parents=True)
         codex = self.home / ".codex"
-        codex.mkdir()
+        self.file = codex / "sessions" / self.file.name
+        self.file.parent.mkdir(parents=True)
         with closing(sqlite3.connect(codex / "state_5.sqlite")) as db, db:
-            db.execute("CREATE TABLE threads(id TEXT, cwd TEXT)")
-            db.execute("INSERT INTO threads VALUES(?,?)", (THREAD, str(self.root)))
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), int(time.time())))
 
         def watch(root):
             spec = macos.config("/python3", runtime / "codex_usage.py", "/codex", [root], 1)
@@ -450,6 +451,50 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(report["activity"]["requests"], {"count": 3})
         self.assertEqual(report["measured_at"], meter.native_usage.unix_ms(late["timestamp"]))
         self.assertEqual(list(meter.reports(self.file, THREAD, roots=[self.home / "elsewhere"], markers=after)), [])
+
+    @patch("codex_usage.time.time", return_value=1797328800)
+    def test_interrupted_command_replays_once_under_the_thread_workspace(self, clock):
+        state, watch, dispatch = self.local_watch()
+        checkout = self.home / "worktrees" / "station"
+        checkout.mkdir(parents=True)
+        command = "exec-" + THREAD
+        claim = call(4, native=True, cost=True)["payload"]["item"]["result"]["structuredContent"]
+        with patch("os.getcwd", return_value=str(checkout)):
+            watch(checkout)
+            dispatch(command, "claim_work", dict(run=4), claim)
+            self.assertFalse(command_receipts.markers(state, THREAD))
+            watch(self.root)
+            dispatch(command, "claim_work", dict(run=4), claim)
+
+        item = dict(type="CommandExecution", id=command, cwd=str(checkout), status="completed", exit_code=0)
+        rows = self.rows[:3] + [priced(1, 1), event("item_completed", item=item), priced(2, 1.1), event("turn_aborted")]
+        sent = []
+
+        def send(batch, ack):
+            sent.extend(batch)
+            ack(batch[0], False)
+
+        def sync(root, preview=False):
+            with patch("builtins.print") as output:
+                self.assertEqual(meter.sync(self.home / ".codex", [root], 1, [4], state, preview=preview, send=send), 0)
+            return [json.loads(line.args[0]) for line in output.call_args_list]
+
+        # The index and session must each be in scope, even with a valid command marker.
+        self.read([dict(type="session_meta", payload=dict(id=THREAD, cwd=str(checkout)))] + rows[1:])
+        self.assertEqual(sync(checkout, preview=True), [])
+        self.assertEqual(sync(self.root, preview=True), [])
+        self.read(rows)
+        sync(checkout)
+        report, = sync(self.root, preview=True)
+        self.assertFalse(sent)
+        self.assertEqual((report["run"], report["fence"], report["usage"]["total_tokens"]), (4, 5, 10))
+        self.assertEqual(report["activity"]["cost_usd"], 0.1)
+        self.assertNotIn(str(self.home), json.dumps(report))
+        sync(self.root)
+        self.assertEqual(sent, [report])
+        clock.return_value += 90
+        sync(self.root)
+        self.assertEqual(sent, [report])
 
     def test_interrupted_command_and_clipped_station_retry_only_confirmed_requests(self):
         rows = self.rows[:8]
