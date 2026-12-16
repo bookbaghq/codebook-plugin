@@ -8,6 +8,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CodebookActive, CodebookClaim, CodebookLink, CodebookStory, CodebookWatch } from '../types'
 import { call, sessionSaid, words } from './connector'
+import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
 import { rulesOf, ruleVerdict, ruleReason, type AgentRules } from './rules'
@@ -628,6 +629,8 @@ export const register: Register = on => {
     const main = !e.agentId
     const notes: string[] = []
     try {
+      const guidanceForHost = hostGuidance(name, data)
+      if (guidanceForHost) notes.push(guidanceForHost)
       const governance = governanceNote(name, data, main)
       if (governance) notes.push(governance)
       const note = name === 'factory_guide' ? await briefNote($, data, main)

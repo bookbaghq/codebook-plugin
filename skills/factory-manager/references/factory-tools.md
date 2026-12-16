@@ -12,7 +12,7 @@ For usage, sessions or problems, look up the relevant enabled tool in the TokenF
 
 CodeBook also reports measured checks received at station completion and decisions from checking stations. Check the completion receipt before sending a separate report. For an explicitly requested skill comparison, use the five trial tools in the connection skill. The plugin’s `scripts/skill_trial.py` can upload a complete set of recorded pairs. A normal station session is not a comparison. Confirm the case prompts and outputs are approved for sharing.
 
-The optional pass/fail runner uses this same flow. Check the cost and authorization before starting a run. Its result alone never decides a gate.
+Execute checks with the assigned harness or authorized AgentSmith sandbox. CodeBook delivers reports to TokenFox. Monitor delivery separately from the test outcome.
 
 ## 8. The rest of the factory (the website's other screens)
 

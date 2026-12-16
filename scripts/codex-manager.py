@@ -572,7 +572,7 @@ def marker(key):
     return "[CodeBook local wake " + key + "]"
 
 
-def prompt(scope, item):
+def prompt(scope, item, receipt=None):
     route = item.get("route") or {}
     paired = bool(route.get("git_pairing"))
     routing = ""
@@ -585,6 +585,8 @@ def prompt(scope, item):
         routing = ("Your current directory is the isolated clone for " + route["repository"] +
                    ". The supervisor just ran git fetch --no-tags --no-recurse-submodules origin in this profile. Use the fetched refs, "
                    "create a per-run worktree within this clone and leave its checked-out branch in place. ")
+    from station_host import station_guidance
+    routing += station_guidance(receipt)
     return (f"{marker(item['key'])}\nYou are the independently assigned {item['agent']} station worker at "
             f"{item['station']}. Your only assignment is CodeBook run {item['run']} on story {item['story']}, "
             f"factory {scope['factory']}, workflow {scope['workflow']}. "
@@ -592,10 +594,6 @@ def prompt(scope, item):
             routing + "This worker already holds the station lease. Use the attached CodeBook claim receipt, frozen brief "
             "and exact fence, heartbeating during work. Start with the server PR records and investigate only actual gaps, "
             "and finish using complete_work with your valid fence. Follow brief.factory_decisions and the live server response. "
-            'Only if the receipt says agent_monitoring is true, include activity {"agent":"codex"} on complete_work '
-            "and the model ID if known. Your supervisor supplies the measured counters separately. "
-            "When reporting_version is 2 include verification on complete_work for checks measured on a clean commit: "
-            "commit_sha (full SHA) and checks (type, status, metrics). Include numeric counts, never logs. "
             "For each posted inline PR finding use run_note with the brief's review comment fields and confirm the TokenFox receipt in story_status. "
             'When decided_by: "manager", follow the manager route and continue within your fence. '
             'Use the true reserved reason (e.g. spending). '
@@ -613,11 +611,8 @@ def prompt(scope, item):
             "recheck actual paths before publication and stop a blocked publication. "
             "After declare_work, write your plan as tasks with run_tasks (3-8 short steps) and tick steps as they finish; "
             "tasks are your working plan, not acceptance criteria or proof, and when run_tasks is absent carry on without it. "
-            "Test your own work against each acceptance criterion of the story on a local copy of the app you build from your "
-            "worktree: free ports, a throwaway database, your own test accounts, stand-ins for sign-in and outside services, "
-            "never production. Test the changed behavior and its most relevant failure case, not an unrelated full suite. "
-            "Then tell the manager through complete_work what you tested, what you saw and what you did not check; "
-            "the manager decides where the story goes next (a QA station, a person's station, Done or another station). "
+            "Use the assigned execution skill for each acceptance criterion, with a throwaway database and never production. "
+            "Tell the manager through complete_work what you tested and what remains unverified. "
             "Project knowledge is CodeBook's: start from the frozen brief and make no knowledge call when it answers. "
             "For one missing fact, read one authorized reference by its handle with retrieve_run_knowledge in pages of "
             "at most 8192 bytes, stop when it is answered and cite only the version you read. Report missing or stale "
@@ -1454,7 +1449,7 @@ class Manager:
                 self.record("Submitting a model turn for the confirmed station lease.")
                 try:
                     turn = host.call("turn/start", {"threadId": thread, "input": [
-                        {"type": "text", "text": prompt(scope, item)},
+                        {"type": "text", "text": prompt(scope, item, receipt)},
                         {"type": "text", "text": json.dumps(receipt, ensure_ascii=False, separators=(",", ":"))}]})
                 except Refused:
                     self.approvals()

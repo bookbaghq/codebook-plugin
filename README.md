@@ -27,6 +27,8 @@ No personal TokenFox key or global telemetry config is needed. Work outside the 
 Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
 It includes an observed subagent cost when the host provides a price. The Codex manager uses its supervised
 turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
+**What installation sets up.** Claude loads this plugin’s hooks and the manager skill in a new session. Installing the plugin does not authorize a factory, grant repository access, install a background reporter or start a paid sandbox. CodeBook provides the project, planning, Git, verification, retest and improvement assignments. The manager asks for the current skill on demand. A claimed worker keeps its frozen version. The host runs the work and CodeBook sends measured reports to TokenFox only when sharing is enabled.
+
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
 once per computer. It measures requests between a monitored claim and its matching completion.
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
@@ -488,7 +490,7 @@ story, approving, sending back and changing a factory still go through your prom
 | `agents/factory-worker.md` | The sub-agent that works one station run here as that station's agent, testing on a local copy of the app it builds itself. |
 | `test/typecheck.mjs` | Runs TypeScript 5.6.3 over `hooks/`, `types/` and `test/` with `tsconfig.json` against the `claude-code` declarations of the Claude Code installed here, and fails on any error. |
 | `tsconfig.json` | The type-check options the `claude-code` declarations give a hooks module. |
-| `test/rule-texts.mjs` | Checks, with plain Node, that the skill and the agent carry CodeBook's rule sentences word for word, and that nothing tells the manager to ask about a split, an order or a retry. It also runs `test/knowledge-contract.mjs`. |
+| `test/rule-texts.mjs` | Tests host guidance, delivery, consent and permission boundaries with plain Node. It also runs `test/knowledge-contract.mjs`. |
 | `test/knowledge-contract.mjs`, `test/support/knowledge-stand-in.mjs` | The knowledge contract for both clients against a stand-in CodeBook: the same instructions everywhere, bounded reads, a changed source, withdrawn access, gap reports and absent tools. No model call. |
 | `types/index.d.ts` | The pane's state contract. |
 | `test/` | Tests for `claude plugin test`. |

@@ -1,0 +1,25 @@
+// Consume CodeBook's decisions without selecting an agent or granting permissions.
+export function hostGuidance(tool, reply) {
+  if (!reply || typeof reply !== 'object') return null
+  if (tool === 'factory_guide' || tool === 'manager_brief') {
+    if (reply.delegation?.version === 1) {
+      const pending = Array.isArray(reply.delegation.learning) ? reply.delegation.learning.length : 0
+      return 'Request the CodeBook project agent with delegation.request and assignment project. Follow its handoffs.' +
+        (pending ? ' Review ' + pending + ' correction groups with the improve assignment.' : '')
+    }
+    if (!reply.assignment) return null
+    if (reply.state === 'needs_consent') return 'Ask in chat before requesting a one-time helper. No station settings change.'
+    if (reply.state !== 'ready' || !reply.agent?.instructions) return 'No usable skill was returned. Report the gap.'
+    return 'Use the returned agent instructions, task and rules within existing authority. A station keeps its own frozen brief.'
+  }
+  if (tool === 'complete_work' && reply.recorded) {
+    if (reply.verification_queued === false || reply.cases_queued === false) return 'Completion recorded. Report the delivery gap. Do not repeat the station.'
+    return 'Refresh story_status and the guide. Check report delivery and new learning groups.'
+  }
+  if (tool !== 'claim_work' || !reply.brief?.run_here?.execution) return null
+  let note = 'Follow the frozen execution skill in the authorized sandbox. Report missing capabilities. '
+  if (reply.agent_monitoring !== true || reply.reporting_version !== 2) return note + 'Omit verification fields.'
+  note += 'Send measured checks once on complete_work.'
+  if (reply.verification_contract?.cases === true) note += ' Include sanitized cases, tester, plan and where_ran.'
+  return note
+}
