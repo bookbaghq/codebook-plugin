@@ -111,6 +111,11 @@ test('older claims and disconnected stations do not trigger unadvertised reports
   for (const fields of [{}, { agent_monitoring: true }, { reporting_version: 2 }]) assert.match(note(fields), /Omit verification/)
   assert.match(note({ agent_monitoring: true, reporting_version: 2 }), /cases/)
   assert.doesNotMatch(note({ agent_monitoring: true, reporting_version: 2, verification_contract: {} }), /cases/)
+  const hosted = { agent_monitoring: true, reporting_version: 2, verification_contract: { harness: true } }
+  assert.match(note(hosted), /verification\.harness to agentsmith.*activity\.agent/)
+  for (const fields of [{ agent_monitoring: false }, { reporting_version: 1 }, { verification_contract: { cases: true } }]) {
+    assert.doesNotMatch(note({ ...hosted, ...fields }), /verification\.harness/)
+  }
   assert.match(hostGuidance('complete_work', {recorded:true, cases_queued:false}), /Do not repeat/)
 })
 

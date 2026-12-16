@@ -41,7 +41,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { loopKey, startMeter, renewMeter, notePrompt, noteRequest, noteRequestError, noteTool, completionMeter, endMeter } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, noteRequest, noteRequestError, noteTool, completionMeter, endMeter } from './monitoring'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
@@ -600,8 +600,8 @@ export const register: Register = on => {
     }
     if (e.tool === OWN_TOOLS + 'complete_work') {
       try {
-        const args = e as unknown as { run: number; fence: number; model?: string }
-        const meter = await completionMeter($, e.agentId, args.run, args.fence)
+        const args = e as unknown as Completion
+        const meter = await completionMeter($, e.agentId, args)
         if (meter) local = { args: { ...meter, ...(args.model ? { model: args.model } : {}) } }
       } catch { /* completion is independent of the meter */ }
     }
@@ -650,8 +650,8 @@ export const register: Register = on => {
     // work), a report ends the claim. A declaration with no agentId (the main conversation) leaves the claim's loop as it is.
     if (name === 'claim_work' && typeof data?.run === 'number') {
       try {
-        const reply = data as { reporting_version?: number; agent_monitoring?: boolean; lease?: { fence?: number } }
-        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply.agent_monitoring === true, expiresOf(data.lease), reply.reporting_version === 2)
+        const reply = data as MeterClaim
+        await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease))
       } catch { /* the claim stands */ }
       const rules = rulesOf((data as { rules?: unknown }).rules)
       const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }

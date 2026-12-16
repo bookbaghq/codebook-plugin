@@ -33,14 +33,18 @@ For interactive Codex sessions and desktop subagents, enable the [interactive us
 once per computer. It measures requests between a monitored claim and its matching completion.
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
-or a full approval history. Unmeasured costs stay unknown.
+or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,
+the hook omits the token total for the claim. Measured zeros remain zero.
 
-On claims with `reporting_version: 2`, Claude Code and the supervised Codex manager scan monitored prompts locally and sends only the
-matched secret categories, including an empty set for a clean scan. It reports explicit model blocks and
+On claims with `reporting_version: 2`, Claude Code and the supervised Codex manager scan monitored prompts locally and send only the
+matched secret categories, including an empty set for a clean scan. They report explicit model blocks and
 Codex MCP startup results where the host exposes them. Tool failures alone never imply either.
 Send `verification` on `complete_work` for checks run against a known commit. Include the full
 `commit_sha` and `checks` with a check type, status and numeric metrics. Check `verification_queued`
-before reporting separately. CodeBook also reports checking stations’ decisions when sharing is on.
+and the station’s delivery status before taking further action. CodeBook owns retries.
+On claims with `verification_contract.harness: true`, use `verification.harness` for the executor
+of the checks, such as `agentsmith`. Keep `activity.agent` with the Claude Code or Codex session
+that held the lease. Omit the separate harness field on older claims.
 
 ### Upload a recorded skill comparison
 

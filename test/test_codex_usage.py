@@ -88,10 +88,54 @@ class MeterTests(unittest.TestCase):
     def test_clipped_monitored_claim_with_verification_contract(self):
         contract = dict(version=1, cases=True, max_checks=50, max_cases=500)
         rows = self.rows.copy()
-        rows[4] = call(4, clipped=True, contract=contract)
-        self.assertEqual(self.read(rows)[0]['usage']['total_tokens'], 30)
-        rows[4] = call(4, clipped=True, contract={**contract, 'other': 'unverified'})
-        self.assertEqual(self.read(rows), [])
+        current = dict(version=1, cases=True, harness=True, max_checks=50, max_cases=500)
+        for fields in [contract, current, dict(reversed(current.items()))]:
+            rows[4] = call(4, clipped=True, contract=fields)
+            self.assertEqual(self.read(rows)[0]['usage']['total_tokens'], 30)
+        for fields in [dict(contract, other='unverified'), dict(current, harness=1), dict(current, version=True)]:
+            rows[4] = call(4, clipped=True, contract=fields)
+            self.assertEqual(self.read(rows), [])
+
+    def test_clipped_receipt_requires_unambiguous_monitoring_and_server_identity(self):
+        rows = self.rows.copy()
+        rows[4] = call(4, clipped=True, contract=dict(meter.CASES, harness=True))
+        part = rows[4]["payload"]["item"]["result"]["content"][0]
+        text = part["text"].replace('"agent_monitoring":true,"reporting_version":2',
+                                    '"reporting_version":2,"agent_monitoring":true')
+        part["text"] = text
+        self.assertEqual(self.read(rows)[0]["run"], 4)
+        for edit in [text.replace('"title":"CodeBook"', '"title":"Other"'),
+                     text.replace('"harness":true', '"harness":false,"harness":true'),
+                     text.replace('"isError":false', '"isError":true')]:
+            part["text"] = edit
+            self.assertEqual(self.read(rows), [])
+
+    def test_large_hosted_completion_keeps_only_the_native_session_counters(self):
+        now = int(time.time())
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), now))
+        rows = self.rows.copy()
+        rows[4] = call(4, clipped=True, contract=dict(meter.CASES, harness=True))
+        item = rows[8]["payload"]["item"]
+        item["arguments"]["verification"] = dict(harness="agentsmith", commit_sha="a"*40,
+            cases=[{"name": "subtotal", "status": "passed"}]*50, checks=[{"type": "tests", "status": "passed"}])
+        for order in [item, {"tool": item["tool"], **item}]:
+            rows[8]["payload"]["item"] = order
+            self.read(rows)
+            report, = meter.discover(self.home, [self.root], 1, 1, [])
+            self.assertEqual((report["run"], report["fence"], report["activity"]["agent"]), (4, 5, "codex"))
+            self.assertEqual(report["usage"], dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30))
+            self.assertNotIn("subtotal", json.dumps(report))
+            self.assertNotIn("work_unit", report)
+
+    def test_unknown_and_explicit_zero_usage_are_distinct(self):
+        rows = self.rows[:5] + [self.rows[8], tick(1)]
+        self.assertEqual(self.read(rows), [])  # Repeated snapshot, no new measurement.
+        info = rows[-1]["payload"]["info"]
+        info["last_token_usage"] = tick(0)["payload"]["info"]["total_token_usage"]
+        self.assertEqual(self.read(rows)[0]["usage"]["total_tokens"], 0)
+        self.assertEqual(self.read(self.rows[:7] + [event("token_count", info=None)] + self.rows[7:]), [])
 
     def test_cli_and_reused_thread(self):
         rows = self.rows + [event("task_started"), self.rows[2], call(9, desktop=False), tick(6),

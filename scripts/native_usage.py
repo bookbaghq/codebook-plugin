@@ -109,20 +109,29 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                     reasoning_base = reasoning if previous is not None else 0
             elif msg.get("type") == "token_count":
                 counts = (msg.get("info") or {}).get("total_token_usage") or {}
-                if all(type(counts.get(key)) is int and counts[key] >= 0 for key in fields.values()):
-                    reasoning = counts.get("reasoning_output_tokens")
-                    if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
-                        requests += 1
-                    previous = {key: counts[raw] for key, raw in fields.items()}
+                if (not all(type(counts.get(key)) is int and counts[key] >= 0 for key in fields.values())
+                        or counts["cached_input_tokens"] > counts["input_tokens"]
+                        or counts["total_tokens"] != counts["input_tokens"] + counts["output_tokens"]):
+                    # A malformed final snapshot must never leave the earlier
+                    # partial reading looking like the completed turn's total.
                     if active:
-                        observed = True
+                        return None
+                    previous = None
+                    continue
+                reasoning = counts.get("reasoning_output_tokens")
+                if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
+                    requests += 1
+                previous = {key: counts[raw] for key, raw in fields.items()}
+                if active:
+                    observed = True
             elif active and msg.get("turn_id") == turn and msg.get("type") in ("task_complete", "turn_aborted"):
                 if reporting_v2 and activity is not None and decisions and msg["type"] == "task_complete":
                     activity["model_refusals"] = min(64, max(activity.get("model_refusals", 0), sum(decisions.values())))
                 if not observed:
                     return None
                 result = {key: previous[key] - baseline[key] for key in fields}
-                if min(result.values()) < 0 or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]:
+                if (min(result.values()) < 0 or result["cached_tokens"] > result["input_tokens"]
+                        or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]):
                     return None
                 if activity is not None:
                     failed = activity.get("requests", {}).get("errors", 0)

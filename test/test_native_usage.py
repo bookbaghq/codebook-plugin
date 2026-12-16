@@ -188,6 +188,22 @@ class NativeUsage(unittest.TestCase):
         self.assertIsNone(completion_fence({"items": [item]}, 7))
         self.assertIsNone(completion_fence({"items": [{**item, "status": "failed"}]}, 70))
 
+    def test_partial_final_reading_does_not_promote_an_earlier_sample_to_total(self):
+        def event(kind, **fields):
+            return {"type": "event_msg", "payload": {"type": kind, "turn_id": "one", **fields}}
+
+        def tick(**changes):
+            counts = dict(input_tokens=20, cached_input_tokens=12, output_tokens=4, total_tokens=24)
+            return event("token_count", info={"total_token_usage": {**counts, **changes}})
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "turn.jsonl"
+            for bad in (tick(input_tokens=None), tick(cached_input_tokens=30), event("token_count", info=None)):
+                rows = [{"type": "session_meta", "payload": {"id": "test"}}, event("task_started"),
+                         tick(), bad, event("task_complete")]
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                self.assertIsNone(turn_usage(path, "test", "one"))
+
 
 if __name__ == "__main__":
     unittest.main()
