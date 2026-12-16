@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.48.1 (2026-12-15)
+
+Codex now recognizes clipped monitored claims with the current verification contract. The factory manager skill covers the TokenFox story and PR reports. Claude Code tests verify that the completion hook sends input, output and both cache counts once.
+
 ## 0.48.0 (2026-12-15)
 
 The macOS Codex reporter can follow the enabled Claude user plugin after one opt-in. Refresh preserves the original folders, timestamp and pending receipts. Disabling the linked plugin pauses the reporter. Standalone installations include the station adapter.

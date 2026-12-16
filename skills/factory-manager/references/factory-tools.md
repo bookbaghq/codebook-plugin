@@ -10,6 +10,10 @@
 
 For usage, sessions or problems, look up the relevant enabled tool in the TokenFox skill (older labels say EvalBook). Check `sent_automatically` and `you_report` first. CodeBook delivers monitored station sessions, traces and test runs when sharing is enabled. Skip duplicate reports even if generic provider guidance suggests a manual submission. Never install a personal exporter for a factory connection. Missing measurements stay unknown.
 
+When the connection offers `completed_work`, use it for TokenFox **Token reports**. Set `work` to `stories` or `prs` and search with `q` (story ID, title, repository or #PR). Select `days` (1, 7, 30 or 90), `coverage` (all, linked, missing), and optionally harness, user, model, repository, team or workflow. Follow `next_offset` with `offset`. Pass a row id as `item` for its UTC series and breakdown. Never assign averages to missing rows or add story and PR views together.
+
+Monitored Codex runs send a final fenced receipt through `report_native_usage`. The Claude Code hook attaches measured activity to `complete_work`. CodeBook provides the story link on both paths. Keep unknown usage unknown and never upload a second copy.
+
 CodeBook also reports measured checks received at station completion and decisions from checking stations. Check the completion receipt before sending a separate report. For an explicitly requested skill comparison, use the five trial tools in the connection skill. The plugin’s `scripts/skill_trial.py` can upload a complete set of recorded pairs. A normal station session is not a comparison. Confirm the case prompts and outputs are approved for sharing.
 
 Execute checks with the assigned harness or authorized AgentSmith sandbox. CodeBook delivers reports to TokenFox. Monitor delivery separately from the test outcome.

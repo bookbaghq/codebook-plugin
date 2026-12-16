@@ -21,7 +21,9 @@ METERS = ("input_tokens", "output_tokens", "cached_input_tokens", "total_tokens"
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
 LEASE = re.compile(r'\n  "run": ([1-9]\d*),\n  "story": "[\w-]+",\n  "where": "here",\n  "lease": \{\n    "fence": ([1-9]\d*),\n')
-TAIL = re.compile(r',"agent_monitoring":true,"reporting_version":2\},"isError":false,"_meta":'
+TAIL = re.compile(r',"agent_monitoring":true,"reporting_version":2'
+                  r'(?:,"verification_contract":\{"version":1,"cases":true,"max_checks":50,"max_cases":500\})?'
+                  r'\},"isError":false,"_meta":'
                   r'\{"io\.modelcontextprotocol/serverInfo":\{"name":"codebook","title":"CodeBook","version":"[\d.]+"\}\}\}\Z')
 
 
