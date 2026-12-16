@@ -124,33 +124,55 @@ A personal question carries the affected story and an exact question ID. The sup
 ## Interactive Codex usage
 
 When Codex Desktop or a CLI worker claims a station directly, the manager does not own its thread.
-The optional reporter reads Codex’s local index and native meter records for the checkout trees you choose.
+The optional reporter checks the original working directory (`cwd`) in Codex’s thread index and
+the `cwd` in the matching session’s metadata. Both must fall within the approved `--root` folders.
+Running a station command in a different checkout leaves the thread’s working directory unchanged.
+
+For example, suppose Codex started in the approved workspace `/projects/shop` and ran the station
+command in `/worktrees/shop-123`. Use `--root /projects/shop`. Selecting only the worktree misses
+the attempt, even if the worker was interrupted there. Choose the narrowest approved project folder.
+If only the worktree is approved, start future threads there. Keep the existing permissions in place.
+
 Use Python 3.9 or newer and the signed-in Codex CLI with your trusted CodeBook OAuth server named `codebook`.
 Run the following from the installed plugin directory on macOS.
 
 ```sh
-python3 scripts/codex_usage_macos.py install --root /path/to/workspace --root /path/to/checkouts
+python3 scripts/codex_usage_macos.py install --root /projects/shop
 launchctl print "gui/$(id -u)/work.codebook.codex-usage"
 python3 scripts/codex_usage_macos.py status
 python3 scripts/codex_usage_macos.py refresh
 python3 scripts/codex_usage_macos.py remove
 ```
 
-The first command starts reporting from installation time. The second checks the timer. The last stops
+The first command starts reporting from installation time. Repeat `--root` for each approved workspace
+when installing for multiple projects. The second checks the timer. The last stops
 it and removes its private program copy. Linked installs follow upgrades automatically. Keeping the same
 roots preserves the start time. The timer runs every 90 seconds while signed in and catches up after sleep.
 
-On macOS or Linux, preview a specific past run locally. Replace the timestamp with the earliest completion
-time in Unix seconds. Use `sync` to submit the same selection. To automate on Linux, schedule the sync
-command with a fixed start time and omit `--run`. Only reports from the last 31 days are eligible.
+On macOS or Linux, use `preview` to check a run locally without sending anything. Replace the example
+folder and run ID. Set `--since` to the approved start time in Unix seconds, before the last confirmed
+reading for an interrupted attempt. Only reports from the last 31 days are eligible.
 
 ```sh
-python3 scripts/codex_usage.py preview --root /path/to/workspace --since 1797000000 --run 123
-python3 scripts/codex_usage.py sync --root /path/to/workspace --since 1797000000 --run 123
+python3 scripts/codex_usage.py preview --root /projects/shop --since 1797000000 --run 123
+python3 scripts/codex_usage.py sync --root /projects/shop --since 1797000000 --run 123
 ```
 
-Each monitored v2 claim requires a successful CodeBook receipt and a matching completion in the same turn.
-The reporter counts the model requests that issued those two calls and all requests between them.
+Keep preview output private. If it is empty, check where the thread started and the time window.
+The timer retries automatically. For a manual sync, use the same selection as the preview.
+To automate on Linux, schedule the sync command with a fixed start time and omit `--run`.
+
+Each monitored claim needs a successful CodeBook receipt. Older v2 claims also need a matching
+completion in the same turn. On a claim with `native_usage_version: 1`, the reporter counts the request
+that issued the claim and each confirmed request through completion or interruption. It stops at the
+last lease expiry it saw. After an interrupted turn, a later turn must present a matching successful
+fenced operation before counting resumes. An intervening conversation stays out.
+
+The reporter retries from its existing private journal after an outage. A newer cumulative reading
+replaces the previous reading for the same run and fence. CodeBook credits the difference even if a
+network timeout hid its first acknowledgement. The local supervisor can also replay a confirmed
+partial turn after restart from its saved station thread, including when no terminal event survived.
+Restart the same supervisor with its existing settings. Its status lists `usage_pending`.
 Keep `activity.agent` as `codex` when submitting AgentSmith results on a Codex claim. Include
 `verification.harness` set to `agentsmith` only when `verification_contract.harness` is true.
 The reporter accepts the original v2 verification contract and its harness and evidence extensions.
@@ -158,7 +180,7 @@ When you request a compact completion, the reporter matches its story, run, leas
 and completion detail to the monitored claim and tool call. These checks keep the story and detail local.
 It excludes setup, follow-up conversation and other stations in the turn. It skips copied parent history, general chat forks,
 overlapping claims, changed models and inconsistent usage. It sends the model, measured input, cached,
-output and reasoning tokens, observed request count and tool activity to `report_native_usage`.
+output and reasoning tokens and observed request count to `report_native_usage`.
 No chat text, commands, results or credentials enter the report. A missing provider charge stays unknown.
 
 On a monitored v2 claim advertising `activity_cost_source: true`, both Codex paths accept explicit
@@ -177,7 +199,7 @@ running. Missing measurements or claim receipts remain flagged after eight attem
 Desktop can compress either an active or archived rollout. The reporter checks the indexed file and its
 compressed sibling when the index still names the original. Reading Zstandard requires Python 3.14 or
 a zstd executable in /usr/bin, /opt/homebrew/bin or /usr/local/bin. A spawned worker must have a
-matching parent ID and a new turn with its own claim, completion and consistent counters. The reporter
+matching parent ID and a new turn with its own claim and consistent counters. The reporter
 never tries to infer claims from shell commands, helper scripts or chat text. Use the native CodeBook
 tools for interactive work or the supervisor for assigned turns. Run preview to check a known run.
 A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps.
@@ -185,18 +207,19 @@ A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps
 ### Local Codex commands on macOS
 
 Run `python3 scripts/codex_usage_macos.py refresh` in the installed plugin directory after upgrading
-an existing macOS reporter to 0.48.7. This updates the local host copy used by scripts and preserves
+an existing macOS reporter to 0.49.0. Then run `python3 scripts/codex_usage_macos.py status` to check the linked release. This updates the local host copy used by scripts and preserves
 the approved folders, start time and delivery queue. Direct MCP calls continue to work as before.
 
 A script using the installed local host’s CodeBook observer can now retain a claim or completion even
 if it prints only part of the reply. The host checks the successful server response and the indexed
 working directory. The private command journal stores hashed thread, command and story IDs, the
-operation, run, fence, cost capability and time. Entries age out of matching after 31 days and are pruned on later
+operation, run, fence, cost capability, time and supported lease expiry. Entries age out of matching after 31 days and are pruned on later
 writes. No shell arguments, output or chat content enter this journal.
 
-Keep each boundary in its own successful command in the same Codex turn. The reporter needs both
-command IDs in the original rollout, monitoring enabled on the claim, a matching lease and consistent
-native counters. Separate scripts that bypass this host, interrupted commands, concurrent leases and
+Keep each boundary and heartbeat in its own successful command. The reporter needs the original
+command ID in the native rollout, monitoring enabled on the claim, a matching lease and consistent
+native counters. A stopped worker with a confirmed claim can report even without a completion command.
+Pre-upgrade command markers still need the original completion. Separate scripts that bypass this host, interrupted commands, concurrent leases and
 runs without original measurements can still be missing. Refresh cannot recover earlier shell calls.
 
 The private journal in `~/.local/state/codebook/codex-usage` holds pending measurements and receipt IDs.

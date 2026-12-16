@@ -188,7 +188,7 @@ class Host:
                 if "error" in msg:
                     raise Refused(f"Codex refused {method} (RPC {msg['error'].get('code')}); inspect the dedicated thread.")
                 if (method == "mcpServer/tool/call" and params.get("server") == "codebook"
-                        and params.get("tool") in ("claim_work", "complete_work")
+                        and params.get("tool") in ("claim_work", "complete_work", "heartbeat_work", "run_note", "run_artifact", "run_tasks", "declare_work")
                         and getattr(self, "observer", None) and params.get("threadId") == self.observer
                         and os.environ.get("CODEX_TOOL_CALL_ID")):
                     try:
@@ -737,6 +737,18 @@ class Manager:
         self.usage_results = queue.Queue()
         self.capability_holds = self.state.setdefault("development_holds", {})
 
+        # A dead app server may leave its last turn without a terminal event.
+        # These threads were created under the supervisor owner lock and never
+        # shared. Replay only the exact station pointers persisted before exit.
+        self.recover_usage()
+
+    def recover_usage(self):
+        workers = [*self.state["workers"].values(), self.state.get("active") or {}]
+        for worker in workers:
+            if (worker.get("native_usage_version") == 1 and worker.get("agent_monitoring") is True
+                    and worker.get("native_fence") and worker.get("turn") and worker.get("thread")):
+                self.queue_usage(worker, {"id": worker["turn"]})
+
     def refresh_interaction(self):
         self.state["interaction_required"] = bool(self.holds or self.state["settings_questions"])
 
@@ -914,6 +926,8 @@ class Manager:
 
     def queue_usage(self, worker, turn):
         # Keep recovery pointers in the existing private supervisor state. No transcript is copied.
+        if worker.get("agent_monitoring") is not True or worker.get("usage_queued"):
+            return
         target = worker.get("item") or worker
         thread = worker["thread"]
         trial = self.state.get("previous_token_trial", {}).get("turns", {})
@@ -929,22 +943,24 @@ class Manager:
             "fence": worker.get("native_fence") or (worker.get("git") or {}).get("fence") or native_usage.completion_fence(turn, target["run"]),
         }
 
-        if worker.get("agent_monitoring"):
-            extended = worker.get("reporting_version") == 2
-            decisions = []
-            activity = pending[key]["activity"] = native_usage.station_activity(turn, extended, decisions)
-            if extended:
-                if decisions:
-                    pending[key]["reply_decisions"] = decisions
-                pending[key]["reporting_v2"] = True
-                if worker.get("activity_cost_source") is True:
-                    pending[key]["activity_cost_source"] = True
-                host = self.development_hosts.get(self.route_key(target["route"])) if target.get("route") else self.host
-                if getattr(host, "startup_lock", None):
-                    with host.startup_lock:
-                        connections = host.startup.pop(thread, [])
-                    if connections:
-                        activity["connections"] = connections
+        if worker.get("native_usage_version") == 1:
+            worker["usage_queued"] = True
+            pending[key].update(native_usage_version=1, expires=worker.get("expires"))
+        extended = worker.get("reporting_version") == 2
+        decisions = []
+        activity = pending[key]["activity"] = native_usage.station_activity(turn, extended, decisions)
+        if extended:
+            if decisions:
+                pending[key]["reply_decisions"] = decisions
+            pending[key]["reporting_v2"] = True
+            if worker.get("activity_cost_source") is True:
+                pending[key]["activity_cost_source"] = True
+            host = self.development_hosts.get(self.route_key(target["route"])) if target.get("route") else self.host
+            if getattr(host, "startup_lock", None):
+                with host.startup_lock:
+                    connections = host.startup.pop(thread, [])
+                if connections:
+                    activity["connections"] = connections
 
 
     def deliver_usage(self, entry):
@@ -963,12 +979,18 @@ class Manager:
                 if info.get("id") == thread and not info.get("forkedFromId") and info.get("path"):
                     activity = dict(entry["activity"]) if entry.get("activity") is not None else None
                     entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], activity,
-                            entry.get("reporting_v2", False), entry.get("reply_decisions"), entry.get("activity_cost_source") is True)
+                            entry.get("reporting_v2", False), entry.get("reply_decisions"),
+                            attempt=entry if entry.get("native_usage_version") == 1 else None,
+                            supports_cost=entry.get("activity_cost_source") is True)
                     if entry["usage"] is not None and activity is not None:
                         entry["activity"] = activity
             if not entry.get("fence") or entry.get("usage") is None:
                 raise Hold("Final native usage or claim receipt unavailable.")
             extra = {"activity": entry["activity"]} if entry.get("activity") else {}
+            if entry.get("native_usage_version") == 1:
+                if not entry.get("measured_at") or not entry.get("activity"):
+                    raise Hold("Missing confirmed station measurement.")
+                extra["measured_at"] = entry["measured_at"]
             result = host.tool("report_native_usage", run=entry["run"], fence=entry["fence"], usage=entry["usage"], **extra)
             if result.get("recorded") is not True or result.get("run") != entry["run"]:
                 raise Hold("Native usage delivery is awaiting a receipt.")
@@ -1073,6 +1095,8 @@ class Manager:
                         and lease["fence"] == active.get("native_fence", lease["fence"])):
                     self.state["workers"][active["key"]] = {"thread": thread, "turn": turn["id"], "run": target["run"],
                             "story": target["story"], "route": target.get("route"), "git": active.get("git", {}), "native_fence": active.get("native_fence"),
+                            "native_usage_version": active.get("native_usage_version"), "expires": active.get("expires"),
+                            "usage_queued": active.get("usage_queued", False),
                             "agent_monitoring": active.get("agent_monitoring", False), "reporting_version": active.get("reporting_version"),
                             "activity_cost_source": active.get("activity_cost_source") is True}
                     self.state["notices"][active["key"]]["done"] = True
@@ -1466,6 +1490,8 @@ class Manager:
                     self.record(reason)
                     continue
                 active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting",
+                              native_usage_version=receipt.get("native_usage_version"),
+                              expires=native_usage.unix_ms(receipt["lease"].get("expires_at")),
                               activity_cost_source=receipt.get("activity_cost_source") is True,
                               agent_monitoring=receipt.get("agent_monitoring") is True, reporting_version=receipt.get("reporting_version"))
                 if (item.get("route") or {}).get("git_pairing"):
@@ -1530,6 +1556,9 @@ def supervise(folder):
         try:
             active = manager.state.get("active") or {}
             workers = list(manager.state["workers"].values()) + [active]
+            # Journal the exact turn before interrupting it. No completion is synthesized.
+            manager.recover_usage()
+            manager.record("Saving interrupted station receipts.")
             for worker in workers:
                 thread = worker.get("thread") or manager.state.get("thread")
                 if manager.host and worker.get("turn") and thread:

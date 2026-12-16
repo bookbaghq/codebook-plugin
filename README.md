@@ -21,17 +21,17 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 Set up TokenFox under **Connections › Apps** in CodeBook. Use the workspace connection and leave sharing on.
 A supported server marks the station claim with `agent_monitoring: true`. The plugin sends measurements
-back to CodeBook under that claim. CodeBook delivers one session per finished local station, with retries.
+back to CodeBook under that claim. CodeBook reconciles cumulative readings for the same monitored attempt before sending usage to TokenFox.
 No personal TokenFox key or global telemetry config is needed. Work outside the factory stays outside this feed.
 
 Claude Code counts model responses, tokens, tools, failures, denials, skill and MCP use during a monitored claim.
 For a monitored v2 station, a model step issuing just the matching claim counts once. Responses from
-another agent or a refused claim are excluded. The Codex manager uses its supervised
-turn's final token receipt, including cached and available reasoning tokens, and observed tool activity.
+another agent or a refused claim are excluded. The Codex manager reports confirmed usage from
+the supervised turn, including cached and available reasoning tokens, and observed tool activity.
 **What installation sets up.** Claude loads this plugin’s hooks and the manager skill in a new session. Installing the plugin does not authorize a factory, grant repository access, install a background reporter or start a paid sandbox. CodeBook provides the project, planning, Git, verification, retest and improvement assignments. The manager asks for the current skill on demand. A claimed worker keeps its frozen version. The host runs the work and CodeBook sends measured reports to TokenFox only when sharing is enabled.
 
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
-once per computer. It measures requests from a monitored claim through its matching completion.
+once per computer. It measures requests from a monitored claim through its matching completion or interruption.
 The reporter can read compressed Desktop archives and exclude copied parent history in spawned workers.
 Use CodeBook’s native tools directly or the supervised worker. On macOS, scripts that call
 the installed CodeBook host can also provide verified command receipts after a reporter refresh.
@@ -52,13 +52,38 @@ Standard Codex token counters contain no price. Codex reports dollars only if it
 records include an explicit [USD measurement](docs/codex-local-manager.md#interactive-codex-usage).
 The plugin never converts tokens, account balances or a subscription fee into a charge. Missing,
 reset or mixed-source readings leave the amount unknown while preserving available token counts.
-Older servers receive the original activity format.
+The same cumulative price travels with a confirmed reading on interruption and with the final
+reading on completion. CodeBook credits only the increase. Older servers receive the original
+activity format.
 
-For a live Claude lease the plugin checkpoints counters, model and turn identifiers in the local plugin
-store. Only the same session and agent can resume that lease. Completion clears the checkpoint and
-session startup sweeps expired ones. A reload during a request leaves token and cost totals unknown.
-CodeBook receives the measured total on completion, including cache reads and writes. TokenFox
-receives the breakdown for that same run. Keep the claim and completion in one worker loop.
+#### Recovery after a stop or restart
+
+With **0.49.0** and a monitored v2 claim carrying `native_usage_version: 1`, both hosts automatically
+report cumulative usage through `report_native_usage` up to the last confirmed request, even after
+an interruption or lease expiry. Only measurements travel on an expired lease.
+The plugin never finishes a station for a stopped worker. A retry reuses the same measurement time and
+counts. CodeBook credits only the increase for that attempt. A replacement gets a separate claim.
+Older servers keep the existing completion path. No counter needs to be submitted by hand.
+
+- **Claude Code** keeps the latest confirmed counters in the plugin store. A restarted host can
+  deliver them on the first request, on its timer or when CodeBook reconnects. The private connector
+  holds the sign-in. Retries back off to hourly and expire after 31 days. `/factory status` shows waiting
+  or expired counts. Only the original session and agent can resume a live meter. A step still in
+  flight stays out. Missing usage makes the final total unknown. An earlier delivered reading may remain.
+- **Codex** resumes through the existing local manager or your optional interactive reporter. On macOS
+  [refresh the command host](docs/codex-local-manager.md#local-codex-commands-on-macos) after upgrading.
+  This keeps your approved directories and schedule. No reporter is installed by the upgrade.
+
+In Claude Code, choose **plugin:codebook:codebook** in `/mcp` when another CodeBook connector is present.
+A tool with the same name on another connector cannot authorize reporting. Keep claim and completion in
+the same worker loop. The claim request counts only when that call was the step’s only tool.
+
+Resuming a completed `codebook:factory-worker` print session with its original `--resume` ID can also
+recover missing readings from before the upgrade. The plugin checks only that worker’s own regular
+transcript file (up to 4 MiB) on resume. It requires a single monitored plugin claim, matching successful
+completion, and final counters for each unique response. It checks for a compatible private connector
+before replaying an older claim. It never searches other files or uploads the transcript. A copied,
+incomplete or ambiguous session stays unknown.
 
 On claims with `reporting_version: 2`, Claude Code and the supervised Codex manager scan monitored prompts locally and send only the
 matched secret categories, including an empty set for a clean scan. They report explicit model blocks and

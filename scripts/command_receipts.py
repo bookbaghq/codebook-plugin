@@ -4,6 +4,7 @@ No shell parsing. A marker has no counters or authority on its own. It is
 usable only with the original native rollout and matching thread and command.
 """
 from contextlib import closing
+import datetime
 import hashlib
 import json
 import os
@@ -13,8 +14,23 @@ import re
 import sqlite3
 import time
 
+RENEWALS = ("heartbeat_work", "run_tasks", "run_note", "run_artifact", "declare_work")
 LABEL = "work.codebook.codex-usage"
 LIFETIME = 31 * 86400
+
+
+def unix_ms(stamp):
+    """Only host timestamps with an explicit zone, or server Unix milliseconds."""
+    if type(stamp) is int and stamp > 0:
+        return stamp
+    if isinstance(stamp, str):
+        try:
+            value = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            if value.tzinfo:
+                return round(value.timestamp() * 1000)
+        except (ValueError, OverflowError):
+            pass
+    return None
 
 
 def watch(plist, directory):
@@ -94,9 +110,19 @@ def observe(params, result, home=None):
         return
     story = data.get("story")
     identity = digest(story) if isinstance(story, str) and story else None
+    lease = data.get("lease") or {}
+    expiry = unix_ms(lease.get("expires_at"))
     if op == "claim_work":
-        fence = (data.get("lease") or {}).get("fence")
+        fence = lease.get("fence")
+        if lease.get("expired") is True:
+            return
+        if type(data.get("native_usage_version")) is not int or data["native_usage_version"] != 1:
+            expiry = None
         if data.get("where") != "here" or data.get("agent_monitoring") is not True or data.get("reporting_version") != 2:
+            return
+    elif op in RENEWALS:
+        fence = args.get("fence")
+        if not expiry or lease.get("fence") != fence:
             return
     elif op == "complete_work":
         fence = args.get("fence")
@@ -115,16 +141,21 @@ def observe(params, result, home=None):
         path.chmod(0o600)
         db.execute("CREATE TABLE IF NOT EXISTS marker(thread TEXT, command TEXT, op TEXT, run INTEGER, "
                    "fence INTEGER, story TEXT, at INTEGER, PRIMARY KEY(thread,command))")
+        # Separate table so older installed host copies can still insert their seven columns.
+        db.execute("CREATE TABLE IF NOT EXISTS lease(thread TEXT, command TEXT, expiry INTEGER, PRIMARY KEY(thread,command))")
         db.execute("DELETE FROM marker WHERE at < ?", (now - LIFETIME,))
+        db.execute("DELETE FROM lease WHERE NOT EXISTS (SELECT 1 FROM marker m WHERE m.thread=lease.thread AND m.command=lease.command)")
         # Keep the original marker schema writable by an older local host.
         db.execute("CREATE TABLE IF NOT EXISTS cost_claim(thread TEXT, command TEXT, at INTEGER, PRIMARY KEY(thread,command))")
         db.execute("DELETE FROM cost_claim WHERE at < ?", (now - LIFETIME,))
         owner = digest(thread)
-        if op == "complete_work":
+        if op != "claim_work":
             claim = db.execute("SELECT story FROM marker WHERE thread=? AND op='claim_work' AND run=? AND fence=?",
                                (owner, run, fence)).fetchall()
             if len(claim) != 1 or (identity and identity != claim[0][0]):
                 return
+        if expiry and op != "complete_work":
+            db.execute("INSERT OR IGNORE INTO lease VALUES(?,?,?)", (owner, digest(command), expiry))
         # Multiple boundaries in one command have no separable request meter.
         db.execute("INSERT INTO marker VALUES(?,?,?,?,?,?,?) ON CONFLICT(thread,command) DO UPDATE SET op='ambiguous'",
                    (owner, digest(command), op, run, fence, identity, now))
@@ -141,6 +172,8 @@ def markers(directory, thread):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cost_claim'").fetchone():
             capable = {row[0] for row in db.execute("SELECT command FROM cost_claim WHERE thread=? AND at>=?",
                                                   (digest(thread), int(time.time()) - LIFETIME))}
-        return {command: (op, run, fence, command in capable) for command, op, run, fence in
-                db.execute("SELECT command, op, run, fence FROM marker WHERE thread=? AND at>=?",
-                           (digest(thread), int(time.time()) - LIFETIME))}
+        join = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lease'").fetchone()
+        sql = ("SELECT command, op, run, fence, expiry FROM marker LEFT JOIN lease USING(thread,command)"
+               if join else "SELECT command, op, run, fence, NULL FROM marker")
+        return {command: (op, run, fence, expiry, command in capable) for command, op, run, fence, expiry in
+                db.execute(sql + " WHERE thread=? AND at>=?", (digest(thread), int(time.time()) - LIFETIME))}
