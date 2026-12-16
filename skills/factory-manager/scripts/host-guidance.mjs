@@ -19,7 +19,7 @@ export function hostGuidance(tool, reply) {
   if (tool !== 'claim_work' || !reply.brief?.run_here?.execution) return null
   let note = 'Follow the frozen execution skill in the authorized sandbox. Report missing capabilities. '
   if (reply.agent_monitoring !== true || reply.reporting_version !== 2) return note + 'Omit verification fields.'
-  note += 'Send measured checks once on complete_work.'
+  note += 'Send measured checks once on complete_work. CodeBook links monitored usage to the story. Skip duplicate reports. Use TokenFox completed_work for story and PR usage when enabled.'
   if (reply.verification_contract?.cases === true) note += ' Include sanitized cases, tester, plan and where_ran.'
   return note
 }

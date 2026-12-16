@@ -29,7 +29,7 @@ def tick(n):
     return event("token_count", info={"total_token_usage": usage(n), "last_token_usage": usage(1)})
 
 
-def call(run, claim=True, desktop=True, clipped=False):
+def call(run, claim=True, desktop=True, clipped=False, contract=None):
     name = "claim_work" if claim else "complete_work"
     result = dict(run=run, where="here")
     args = dict(run=run)
@@ -40,6 +40,8 @@ def call(run, claim=True, desktop=True, clipped=False):
         result["recorded"] = True
         args.update(fence=5, summary="NEVER_SEND")
     reply = {"isError": False, "structuredContent": result}
+    if contract is not None:
+        result['verification_contract'] = contract
     if clipped:
         text = json.dumps({"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
                            "structuredContent": result, "isError": False,
@@ -82,6 +84,14 @@ class MeterTests(unittest.TestCase):
         self.assertEqual([first["run"], second["run"]], [4, 8])
         self.assertNotIn("NEVER_SEND", json.dumps([first, second]))
         self.assertNotIn("cost_usd", second["activity"])
+
+    def test_clipped_monitored_claim_with_verification_contract(self):
+        contract = dict(version=1, cases=True, max_checks=50, max_cases=500)
+        rows = self.rows.copy()
+        rows[4] = call(4, clipped=True, contract=contract)
+        self.assertEqual(self.read(rows)[0]['usage']['total_tokens'], 30)
+        rows[4] = call(4, clipped=True, contract={**contract, 'other': 'unverified'})
+        self.assertEqual(self.read(rows), [])
 
     def test_cli_and_reused_thread(self):
         rows = self.rows + [event("task_started"), self.rows[2], call(9, desktop=False), tick(6),

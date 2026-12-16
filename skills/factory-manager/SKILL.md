@@ -48,6 +48,7 @@ For host-specific actions read only the relevant reference.
 - For local repository access use [checkout discovery](references/local-checkout.md). For sandbox fixtures use [local testing](references/local-testing.md).
 - For permission questions use [decision handling](references/operating-policy.md). For changed governance, uncertain writes and approval recovery use [review and recovery](references/review-and-recovery.md).
 - For connection skills, usage and owner controls use [factory tools](references/factory-tools.md).
+- For a TokenFox story or PR chart, use the enabled `completed_work` tool with `work`, `q`, `days` and optional `item`. See [Token reports](references/factory-tools.md#7-measuring-the-work-with-tokenfox) for filters and automatic usage delivery.
 - Project knowledge is CodeBook's. Start from the frozen brief. MadeBook supplies only configured policy and approvals. TokenFox (formerly EvalBook) measures results. Use only the knowledge tools this session advertises. The factory notes are not project guidance, and a worker never reads them: their standing decisions reach its brief. See the [knowledge contract](references/knowledge-contract.md).
 
 ## 4c. A call refused for a stale tool list

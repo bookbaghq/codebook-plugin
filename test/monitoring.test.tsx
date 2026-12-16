@@ -47,12 +47,19 @@ test('the hook adds tool measurements only to the monitored claim and stops at c
       : { run: 12, recorded: true }
     return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
   })
+  on('turn.step', async function* () {
+    return { turnId: 'turn', index: 0, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+      usage: { model: 'test-model', input_tokens: 20, output_tokens: 10, cache_read_input_tokens: 18, cache_creation_input_tokens: 7 } }
+  })
   await $.tool.call({ tool: own + 'claim_work', run: 12 } as never)
+  const step = $.turn.step({ turnId: 'turn', index: 0, model: 'test-model', messageCount: 1 })
+  while (!(await step.next()).done) { /* drain the simulated model response */ }
   await $.tool.call({ tool: 'Read', file_path: 'private' } as never)
   const complete = () => $.tool.call({ tool: own + 'complete_work', run: 12, fence: 2 } as never)
   await complete()
   await complete()
-  expect(completions).toEqual([{ agent: 'claude_code', tools: [{ name: 'Read', calls: 1, failures: 0, denied: 0 }], mcp_servers: [] }, undefined])
+  expect(completions).toEqual([{ agent: 'claude_code', turns: 1, requests: { count: 1 },
+    tokens: { input: 20, output: 10, cache_read: 18, cache_write: 7 }, tools: [{ name: 'Read', calls: 1, failures: 0, denied: 0 }], mcp_servers: [] }, undefined])
 })
 
 test('subagent dollars and request errors stay within the renewed lease', async () => {
