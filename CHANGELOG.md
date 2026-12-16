@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.47.0 (2026-12-15)
+
+The manager requests CodeBook agent skills for planning, Git, verification, retests and improvement. The harness executes the frozen station brief. Connected factories can report measured cases with checks and track delivery separately.
+
 ## 0.46.0 (2026-12-15)
 
 - Report native model, token, request and tool usage for monitored interactive Codex claims, including desktop subagents. Add a scoped preview, retry queue and optional macOS timer.
