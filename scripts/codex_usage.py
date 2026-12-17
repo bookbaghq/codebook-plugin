@@ -20,7 +20,7 @@ from command_receipts import confirms_completion
 
 
 CONNECTOR = "asdk_app_6ae7a331462c819191be7734d0491085"
-# Desktop sometimes clips a large MCP result between the pretty-printed receipt
+# Codex can clip a large MCP result between the pretty-printed receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
 MONITORING = re.compile(r',\s*"(?:activity_cost_source|agent_monitoring|native_usage_version|reporting_version|verification_contract)"\s*:')
@@ -34,7 +34,7 @@ def unique_fields(pairs):
     return fields
 
 
-def clipped_claim(text, direct=False):
+def clipped_claim(text, *, direct=False):
     start = '{"content":[{"type":"text","text":"'
     split = re.split("…[0-9]+ chars truncated…", text)
     if len(split) != 2 or not text.startswith(start + "{"):
@@ -50,18 +50,23 @@ def clipped_claim(text, direct=False):
         envelope = json.loads('{"structuredContent":{' + split[1][tail.start() + 1:], object_pairs_hook=unique_fields)
     except ValueError:
         return {}
-    # The host already names a direct server on the call, and its reply can omit
-    # _meta. A hosted reply needs it, and one that is present must always match.
-    anonymous = direct and "_meta" not in envelope
-    if (set(envelope) != {"structuredContent", "isError"} | (set() if anonymous else {"_meta"})
-            or envelope["isError"] is not False):
+    if envelope.get("isError") is not False:
         return {}
-    if not anonymous:
-        server = envelope["_meta"].get("io.modelcontextprotocol/serverInfo") if isinstance(envelope["_meta"], dict) else None
+    fields = envelope["structuredContent"]
+    if "_meta" in envelope:
+        if set(envelope) != {"structuredContent", "isError", "_meta"} or not isinstance(envelope["_meta"], dict):
+            return {}
+        server = envelope["_meta"].get("io.modelcontextprotocol/serverInfo")
         if (not isinstance(server, dict) or server.get("name") != "codebook" or server.get("title") != "CodeBook"
                 or not re.fullmatch(r"[\d.]+", str(server.get("version")))):
             return {}
-    fields = envelope["structuredContent"]
+    else:
+        # Direct CLI replies lack the Desktop connector's serverInfo. Only the
+        # successful native claim event itself can establish the server here.
+        if (not direct or set(envelope) != {"structuredContent", "isError"}
+                or "native_usage_version" not in fields or header.get("where") != "here"
+                or set(header) - {"governance", "run", "story", "where", "lease", "deadline_at"}):
+            return {}
     # Require the known contract exactly, including JSON types (True == 1 in Python).
     allowed = {"agent_monitoring": True, "reporting_version": 2}
     if "native_usage_version" in fields:
@@ -84,7 +89,7 @@ def clipped_claim(text, direct=False):
                 lease=header["lease"], **fields)
 
 
-def receipt(result, direct=False):
+def receipt(result, *, direct_claim=False):
     if isinstance(result.get("structuredContent"), dict):
         return result["structuredContent"]
     parts = result.get("content") or []
@@ -94,7 +99,7 @@ def receipt(result, direct=False):
     try:
         data = json.loads(text)
     except ValueError:
-        return clipped_claim(text, direct)
+        return clipped_claim(text, direct=direct_claim and result.get("isError") is False)
     if not isinstance(data, dict) or data.get("isError"):
         return {}
     return data["structuredContent"] if isinstance(data.get("structuredContent"), dict) else data
@@ -228,7 +233,9 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                         args = item.get("arguments") or {}
                         if not isinstance(args, dict):
                             return
-                        data = receipt(item.get("result") or {}, item.get("server") == "codebook")
+                        direct_claim = (op == "claim_work" and item.get("server") == "codebook"
+                                        and item.get("connectorId") is None)
+                        data = receipt(item["result"], direct_claim=direct_claim)
                         run, story = args.get("run"), data.get("story")
                         valid = type(run) is int and run > 0 and type(data.get("run")) is int and data["run"] == run
                         lease = data.get("lease") or {}

@@ -5,7 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
-- The Codex reporter keeps confirmed tokens from an interrupted CLI run when Codex shortens a claim from the direct `codebook` server. Hosted connector claims still need their server identity. The first sync after updating rechecks sessions within the approved folders, start time and 31-day window once, and leaves acknowledged receipts unchanged.
+## 0.50.1 (2026-12-16)
+
+- Scheduled Codex reporting recognizes a shortened claim from the direct CodeBook server when its run, lease and native monitoring fields are intact. The Desktop connector still requires its server identity. The estimate includes confirmed requests from local helpers under the same claim.
+- On the first sync after upgrading, the reporter checks for skipped sessions within the previously approved folders, start time and 31-day window. It keeps acknowledged receipts and uses the existing delivery queue.
 
 ## 0.50.0 (2026-12-16)
 
