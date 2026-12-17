@@ -12,7 +12,7 @@ const monitored = { run: 4, where: 'here', agent_monitoring: true, reporting_ver
 const tokens = { input: 4, output: 3, cache_read: 10, cache_write: 6 }
 const agent = 'claude_code'
 
-type Report = { activity: { cost_usd?: number; cost_source?: string }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
+type Report = { activity: { agent?: string; cost_usd?: number; cost_source?: string }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
 function engine(send: (report: Report) => unknown) {
   const store = new Map<string, unknown>()
   let time = now
@@ -153,6 +153,67 @@ test('outage, late acknowledgement, completion and a replacement preserve both c
   await flushUsage($)
   expect(attempts.map(a => a.usage.total_tokens)).toEqual([23, 23, 26, 23])
   expect([...ledger.values()]).toEqual([26, 23])
+})
+
+test('one run handed from Claude Code to Codex to a replacement counts three distinct attempts', async () => {
+  const ledger = new Map<string, Report>()
+  const receive = (report: Report) => {
+    const id = report.run + ':' + report.fence
+    const previous = ledger.get(id)
+    if (!previous || report.measured_at > previous.measured_at) ledger.set(id, report)
+  }
+  const sent: Report[] = []
+  const { $, advance } = engine(report => {
+    sent.push(report)
+    receive(report)
+    if (sent.length > 1) return { recorded: true, run: report.run } // first reply lost
+  })
+
+  await startMeter($, 'original', 4, 4, { ...monitored, lease: { fence: 4 } }, monitored.lease.expires_at)
+  const key = await loopKey($, 'original')
+  noteRequest(key, usage, 'turn')
+  await checkpointMeter($, key)
+  await flushUsage($)
+  await beginStep($, key)
+  modelStep(key, null, 'turn', undefined, []) // no response between confirmed requests
+  await finishStep($, key)
+  noteRequest(key, usage, 'turn')
+  await checkpointMeter($, key)
+  await beginStep($, key)
+  endMeter(key, 4)
+  await finishStep($, key)
+
+  // Exact sync payloads from test_interrupted_codex_handoff_retries_then_sends_its_latest_total.
+  const codex = { run: 4, fence: 5, measured_at: 1797296523001,
+    usage: { input_tokens: 16, cached_tokens: 12, output_tokens: 4, total_tokens: 20 },
+    activity: { agent: 'codex', model: 'example-model', turns: 1, requests: { count: 2 }, tokens: { reasoning: 2 } } }
+  const latest = { run: 4, fence: 5, measured_at: 1797296524000,
+    usage: { input_tokens: 24, cached_tokens: 18, output_tokens: 6, total_tokens: 30 },
+    activity: { agent: 'codex', model: 'example-model', turns: 1, requests: { count: 3 }, tokens: { reasoning: 3 } } }
+  receive(codex)
+  receive(codex)
+
+  await startMeter($, 'replacement', 4, 6, { ...monitored, lease: { fence: 6 } }, monitored.lease.expires_at)
+  const replacement = await loopKey($, 'replacement')
+  for (let i = 0; i < 3; i++) noteRequest(replacement, usage, 'turn')
+  await checkpointMeter($, replacement)
+  expect(sent.map(r => [r.run, r.fence, r.usage.total_tokens])).toEqual([[4, 4, 23]])
+  receive(latest)
+  receive(codex) // stale delivery after takeover
+  advance(60000)
+  await flushUsage($)
+  await flushUsage($)
+  expect((await completionMeter($, 'replacement', { run: 4, fence: 6 }))?.activity.requests?.count).toBe(3)
+  endMeter(replacement, 4)
+
+  const byAttempt = sent.sort((a, b) => a.fence - b.fence)
+  expect(byAttempt.map(r => [r.run, r.fence, r.activity.agent, r.usage.total_tokens])).toEqual([
+    [4, 4, agent, 23], [4, 4, agent, 46], [4, 6, agent, 69],
+  ])
+  expect(await usageStatus($)).toEqual([])
+  const totals = Object.fromEntries([...ledger].map(([id, r]) => [id, r.usage.total_tokens]))
+  expect(totals).toEqual({ '4:4': 46, '4:5': 30, '4:6': 69 })
+  expect(Object.values(totals).reduce((sum, total) => sum + total, 0)).toBe(145)
 })
 
 test('a long outage retains more than 64 attempts, bounded by time, and preserves measured zero', async () => {
