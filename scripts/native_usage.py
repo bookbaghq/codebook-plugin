@@ -7,6 +7,7 @@ import subprocess
 import re
 from pathlib import Path
 
+import codex_helpers
 from command_receipts import RENEWALS, read_result, unix_ms
 
 
@@ -28,6 +29,26 @@ def native_price(usage):
     return Decimal(str(amount)), source
 
 
+# Standard API comparison, USD per 10 million tokens, 2026-12-16.
+# https://developers.openai.com/api/docs/pricing. Reasoning is part of output.
+RATES = {"gpt-6.3-astra": (80, 4, 400), "gpt-6.2-astra": (80, 4, 400),
+         "gpt-6.2-sol": (20, 1, 100), "gpt-6.1-terra": (10, .5, 50), "gpt-6-luna": (1, .1, 5)}
+
+
+def estimate_request(model, last):
+    if model not in RATES or not codex_helpers.counts(last):
+        return None
+    inp, cached, out = last["input_tokens"], last["cached_input_tokens"], last["output_tokens"]
+    fresh_rate, read_rate, output_rate = (Decimal(str(v)) for v in RATES[model])
+    if inp > 272000:
+        fresh_rate *= 2
+        read_rate *= 2
+        # https://developers.openai.com/api/docs/models/gpt-6.2-astra
+        output_rate *= Decimal("1.5") if model == "gpt-6.2-astra" else 2
+    units = (inp - cached) * fresh_rate + cached * read_rate + out * output_rate
+    return units / 10000000, "estimated"
+
+
 class CostInterval:
     """A single continuous, single-source meter for one verified token interval."""
     def __init__(self, previous, first=False):
@@ -37,7 +58,7 @@ class CostInterval:
         self.total = Decimal(0)
         self.valid = True
 
-    def observe(self, cumulative, last, matched, duplicate=False):
+    def observe(self, cumulative, last, matched, duplicate=False, model=None):
         current, step = native_price(cumulative), native_price(last)
         if not self.valid or current is False or step is False:
             self.valid = False
@@ -51,6 +72,8 @@ class CostInterval:
             self.valid = False
             return
         reading = step
+        if matched and current is None and step is None and self.previous is None:
+            reading = estimate_request(model, last)
         if current and (self.previous or self.first):
             amount, source = current
             base, previous_source = self.previous or (Decimal(0), source)
@@ -167,9 +190,11 @@ def rollout(path):
         raise OSError("Incomplete Codex archive") from error
 
 
-def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None, attempt=None, supports_cost=False):
+def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_decisions=None, attempt=None, supports_cost=False, resolve_helper=None):
     """An opted-in supervisor has an independent, persisted claim before turn/start.
     For that worker only, EOF or interruption can seal the last confirmed reading."""
+    starts = {}
+    started = ended = None
     measured_at = None
     expires = attempt.get("expires") if attempt else None
     fields = {"input_tokens": "input_tokens", "output_tokens": "output_tokens",
@@ -221,6 +246,9 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 payload = row.get("payload") or {}
                 item = payload.get("item") or {}
                 if (row.get("type") == "event_msg" and payload.get("thread_id") == thread
+                        and payload.get("turn_id") == turn):
+                    codex_helpers.spawn(starts, item, thread, started)
+                if (row.get("type") == "event_msg" and payload.get("thread_id") == thread
                         and payload.get("turn_id") == turn and item.get("type") == "McpToolCall"
                         and item.get("server") == "codebook" and item.get("status") == "completed"
                         and not item.get("error") and not (item.get("result") or {}).get("isError")):
@@ -251,6 +279,7 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 if active and prior_turn and previous is None:
                     return None  # An earlier turn has no validated usage baseline.
                 if active:
+                    started = unix_ms(row.get("timestamp"))
                     baseline = previous or dict.fromkeys(fields, 0)
                     reasoning_base = reasoning if previous is not None else 0
                     if supports_cost and reporting_v2 and activity is not None:
@@ -285,7 +314,7 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                             and last[raw] == counts[raw] - old[key] for key, raw in fields.items())
                     if msg.get("thread_id", thread) != thread or msg.get("turn_id", turn) != turn:
                         cost.valid = False
-                    cost.observe(counts, last, exact, duplicate=observed and counts["total_tokens"] == old["total_tokens"])
+                    cost.observe(counts, last, exact, model=activity.get("model"), duplicate=observed and counts["total_tokens"] == old["total_tokens"])
                 if active and counts["total_tokens"] > (previous or baseline)["total_tokens"]:
                     last = (msg.get("info") or {}).get("last_token_usage")
                     if attempt and last is not None and any(
@@ -303,6 +332,7 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 if active:
                     observed = True
             elif active and msg.get("turn_id") == turn and msg.get("type") in ("task_complete", "turn_aborted"):
+                ended = unix_ms(row.get("timestamp"))
                 completed = msg["type"] == "task_complete"
                 if reporting_v2 and activity is not None and decisions and completed:
                     activity["model_refusals"] = min(64, max(activity.get("model_refusals", 0), sum(decisions.values())))
@@ -328,6 +358,15 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
             activity.setdefault("requests", {})["count"] = requests + failed
         if type(reasoning) is int and type(reasoning_base) is int and 0 <= reasoning - reasoning_base <= result["output_tokens"]:
             activity["tokens"] = {"reasoning": reasoning - reasoning_base}
+        if attempt and starts and expires:
+            joined = codex_helpers.combined(dict(usage=result, activity=activity, measured_at=measured_at),
+                                            thread, starts, min(ended or expires, expires), resolve_helper)
+            attempt["measured_at"] = joined["measured_at"]
+            activity.update(joined["activity"])
+            if "cost_usd" not in joined["activity"]:
+                activity.pop("cost_usd", None)
+                activity.pop("cost_source", None)
+            result = joined["usage"]
     return result
 
 

@@ -21,6 +21,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paired_git
 import native_usage
+import codex_helpers
+import command_receipts
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,70}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
@@ -192,7 +194,6 @@ class Host:
                         and getattr(self, "observer", None) and params.get("threadId") == self.observer
                         and os.environ.get("CODEX_TOOL_CALL_ID")):
                     try:
-                        import command_receipts
                         command_receipts.observe(params, msg["result"])
                     except Exception:
                         # A local journal failure must never cause a second tool invocation.
@@ -983,10 +984,23 @@ class Manager:
                 info = host.call("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
                 if info.get("id") == thread and not info.get("forkedFromId") and info.get("path"):
                     activity = dict(entry["activity"]) if entry.get("activity") is not None else None
+                    def resolve_helper(child):
+                        # Only locally spawned descendants in the supervisor's own working directory.
+                        try:
+                            metadata = host.call("thread/read", {"threadId": child, "includeTurns": False})["thread"]
+                        except Hold:
+                            return
+                        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+                        if metadata.get("id") == child and info.get("cwd") and metadata.get("path"):
+                            path = codex_helpers.session_file(home, child, metadata["path"])
+                            if path:
+                                return path, lambda cwd: cwd == info["cwd"], command_receipts.markers(
+                                    Path.home() / ".local/state/codebook/codex-usage", child)
+
                     entry["usage"] = native_usage.turn_usage(info["path"], thread, entry["turn"], activity,
                             entry.get("reporting_v2", False), entry.get("reply_decisions"),
                             attempt=entry if entry.get("native_usage_version") == 1 else None,
-                            supports_cost=entry.get("activity_cost_source") is True)
+                            supports_cost=entry.get("activity_cost_source") is True, resolve_helper=resolve_helper)
                     if entry["usage"] is not None and activity is not None:
                         entry["activity"] = activity
             if not entry.get("fence") or entry.get("usage") is None:

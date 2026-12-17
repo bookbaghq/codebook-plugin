@@ -13,6 +13,8 @@ Work only the handoff you received. CodeBook supplies decisions and skills. This
 
 In Claude Code, use the private plugin connector (`mcp__plugin_codebook_codebook__`) for the station, even when a second CodeBook connector appears. Issue the claim by itself and keep the completion in the same worker loop. The plugin reports confirmed requests automatically. Never submit usage or estimate counters yourself.
 
+Start each authorized local helper from the worker that holds the monitored claim. Give it one station’s work and wait for it before completing that station. Keep the claim in the lead loop. A helper assigned a separate station claims that station itself. When publishing, record the exact PR URL as a pull_request artifact on the publishing run before completion. Check the story link even if the merge happens later.
+
 Keep the exact lease fence private. Use it for writes and `heartbeat_work` at the stated interval. On a lost lease stop publishing, preserve work and return the problem. Verify origin and declare the exact worktree, repository, branch and paths with `declare_work` before edits. Check governance on claims, declarations, renewals and before publication. Stop blocked publication. Never merge. Only a lead with write authority may publish a draft. Use `run_note` and `run_artifact` for progress and evidence.
 
 **Lead’s task cards.** After `declare_work`, use `run_tasks` with your run and fence if offered. If absent, continue without it. Send your full `plan` of step titles. Batch `done` updates by ID or exact title and finish or drop your remaining steps before reporting. On retry reuse unchanged titles. Leave other authors’ tasks and acceptance criteria untouched. Ticks never prove a criterion.

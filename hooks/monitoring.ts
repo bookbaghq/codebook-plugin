@@ -2,6 +2,7 @@
 // Never read the transcript, tool payloads, or the session-wide cost ledger.
 import type { EngineInterface, TurnUsage } from 'claude-code'
 
+import { estimateRequest } from './usage-prices'
 import { type Counts, type Price, price, amount, saveUsage, discardUsage, settleUsage } from './native-usage'
 type Tool = { name: string; calls: number; failures: number; denied: number }
 type Meter = {
@@ -10,6 +11,7 @@ type Meter = {
   supportsCost: boolean; price?: Price; incompleteCost?: boolean
   usd?: number; model?: string; turns: number; lastTurn?: string; prompts: number
   scans?: string[][]; refusals?: number
+  helpers?: Map<string, { turn?: string; index?: number }>
   skills: Map<string, number>
 }
 const active = new Map<string, Meter>()
@@ -95,7 +97,7 @@ function stepPrice(usage: TurnUsage | null, estimate?: number): Price | undefine
   if ('cost_usd' in usage || 'cost_source' in usage) {
     return 'cost_usd' in usage && 'cost_source' in usage ? price(usage.cost_usd, usage.cost_source) : undefined
   }
-  return price(estimate, 'estimated')
+  return price(estimateRequest(usage) ?? estimate, 'estimated')
 }
 
 // Only the owning loop may reopen a live lease. Persist a small allowlist of
@@ -108,7 +110,7 @@ async function restoreMeter($: EngineInterface, key: string) {
     const data = await $.store.get(PREFIX + key) as Pick<Meter, 'run' | 'fence' | 'expiresAt' | 'tokens' |
       'native' | 'measured' | 'confirmed' |
       'turns' | 'requests' | 'errors' | 'supportsHarness' | 'lastTurn' | 'model' | 'supportsCost' |
-      'price' | 'incompleteCost'> & { v2: boolean } | undefined
+      'price' | 'incompleteCost'> & { v2: boolean; helpers?: [string, { turn?: string; index?: number }][] } | undefined
     if (!data || active.has(key)) return
     const { run, fence, expiresAt, turns, requests, errors, supportsHarness, v2, model, lastTurn } = data
     if (!count(run) || !run || !count(fence) || !fence || !expiresAt || !count(expiresAt) ||
@@ -122,7 +124,7 @@ async function restoreMeter($: EngineInterface, key: string) {
     if (active.size >= 64) evictMeter()
     const saved = price(data.price?.usd, data.price?.source)
     active.set(key, { run, fence, expiresAt, turns, requests, errors, tokens,
-      native: data.native === true, measured: data.measured, confirmed: data.confirmed, supportsHarness: supportsHarness === true,
+      helpers: new Map(data.helpers), native: data.native === true, measured: data.measured, confirmed: data.confirmed, supportsHarness: supportsHarness === true,
       supportsCost: data.supportsCost === true, price: saved,
       incompleteCost: data.incompleteCost === true || errors > 0 || (requests > 0 && !saved),
       ...(v2 === true ? { scans: [] } : {}), model: typeof model === 'string' ? model : undefined,
@@ -130,24 +132,40 @@ async function restoreMeter($: EngineInterface, key: string) {
   } catch { /* Host storage is optional. */ }
 }
 
+// Sibling agent loops share one cumulative receipt. Serialize writes so an
+// earlier, slower store operation cannot overwrite a later child's counters.
+const writes = new Map<string, Promise<void>>()
 export async function checkpointMeter($: EngineInterface, key: string, inFlight = false) {
+  const owner = active.get(key)
+  if (!owner) return
+  const write = (writes.get(key) ?? Promise.resolve()).then(async () => {
+    if (owner === active.get(key)) await writeMeter($, key, inFlight)
+  })
+  writes.set(key, write)
+  try { await write } finally { if (writes.get(key) === write) writes.delete(key) }
+}
+
+async function writeMeter($: EngineInterface, key: string, inFlight: boolean) {
   const m = active.get(key)
   if (!m?.expiresAt) return
-  const { run, fence, expiresAt, turns, requests, errors, tokens, model, lastTurn, supportsHarness } = m
+  const { run, fence, expiresAt, turns, requests, errors, model, lastTurn, supportsHarness } = m
+  const tokens = m.tokens && { ...m.tokens }
+  const helpers = m.helpers?.size ? [...m.helpers] : undefined
+  const { incompleteCost, price: cost } = m
   try {
     if (m.native && inFlight) return // Never erase the last confirmed request on an interrupt.
     if (m.native && requests && requests !== m.confirmed) {
       if (tokens) {
         const measured = Math.max(await $.clock.now(), (m.measured ?? 0) + 1)
         await saveUsage($, { run, fence, requests, measured_at: measured, model, tokens,
-          ...(m.supportsCost && !m.incompleteCost && m.price && { price: m.price }) })
+          ...(m.supportsCost && !incompleteCost && cost && { price: cost }) })
         m.measured = measured
       } else if (m.measured) await discardUsage($, run, fence, m.measured)
       m.confirmed = requests
     }
     await $.store.set(PREFIX + key, { run, fence, expiresAt, turns, requests, errors, supportsHarness,
-      ...(m.native && { native: true, measured: m.measured, confirmed: m.confirmed }),
-      ...(m.supportsCost && { supportsCost: true, ...(inFlight || m.incompleteCost ? { incompleteCost: true } : { price: m.price }) }),
+      ...(m.native && { native: true, measured: m.measured, confirmed: m.confirmed, ...(helpers && { helpers }) }),
+      ...(m.supportsCost && { supportsCost: true, ...(inFlight || incompleteCost ? { incompleteCost: true } : { price: cost }) }),
       v2: !!m.scans, ...(model && { model }), ...(lastTurn && { lastTurn }), ...(!inFlight && tokens && { tokens: { ...tokens } }) })
   } catch {
     try { await $.store.delete(PREFIX + key) } catch { /* preserve the in-memory reading */ }
@@ -169,6 +187,71 @@ export async function loopKey($: EngineInterface, agent?: string): Promise<strin
   const meter = active.get(key)
   if (meter?.expiresAt !== undefined && meter.expiresAt <= await $.clock.now()) await finishMeter($, key, meter.run)
   return key
+}
+
+// A helper never receives the lead's authority. Its host-issued spawn ID
+// routes only usage, and only while this exact monitored claim is live.
+async function ownerOf($: EngineInterface, loop: string) {
+  const direct = active.get(loop)
+  if (direct) return direct.native ? loop : undefined
+  const [session] = JSON.parse(loop)
+  const prefix = '[' + JSON.stringify(session) + ','
+  const find = () => [...active].find(([key, m]) => key.startsWith(prefix) && m.native && m.helpers?.has(loop))?.[0]
+  let key = find()
+  if (!key) {
+    for (const id of await $.store.keys()) {
+      if (id.startsWith(PREFIX + prefix)) await restoreMeter($, id.slice(PREFIX.length))
+    }
+    key = find()
+  }
+  if (key && (active.get(key)?.expiresAt ?? 0) > await $.clock.now()) return key
+}
+
+export async function spawningOwner($: EngineInterface, parent?: string) {
+  const key = await ownerOf($, await loopKey($, parent))
+  const meter = key && active.get(key)
+  if (key && meter) return { key, run: meter.run, fence: meter.fence }
+}
+
+export async function bindHelper($: EngineInterface, owner: { key: string; run: number; fence: number }, agent: string) {
+  const child = await loopKey($, agent)
+  const m = active.get(owner.key)
+  if (!m?.native || m.run !== owner.run || m.fence !== owner.fence || active.has(child)) return
+  m.helpers ??= new Map()
+  if (m.helpers.has(child)) return
+  m.helpers.set(child, {})
+  await checkpointMeter($, owner.key)
+}
+
+export async function detachHelper($: EngineInterface, child: string) {
+  const key = await ownerOf($, child)
+  if (key && key !== child && active.get(key)?.helpers?.delete(child)) await checkpointMeter($, key)
+}
+
+export async function helperStep($: EngineInterface, child: string, turn: string, index: number,
+    usage: TurnUsage | null, tools: readonly { name: string }[], estimate?: number) {
+  if (active.has(child)) return
+  const key = await ownerOf($, child)
+  if (!key || key === child) return
+  const m = active.get(key)
+  const prior = m?.helpers?.get(child)
+  if (!m?.helpers || !prior) return
+  if (tools.some(t => t.name.endsWith('__claim_work'))) {
+    await detachHelper($, child)
+    return
+  }
+  if (!usage || (prior.turn === turn && (prior.index ?? -1) >= index)) return
+  if (![usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens,
+        usage.cache_read_input_tokens].every(count)) return
+  m.helpers.set(child, { turn, index })
+  // Never move the parent loop's resumption boundary to a helper's turn
+  // or price one helper at its parent's rate.
+  const { model, lastTurn, turns } = m
+  noteRequest(key, usage, turn, undefined, estimate)
+  m.model = model
+  m.lastTurn = lastTurn
+  m.turns = turns + Number(prior.turn !== turn)
+  await checkpointMeter($, key)
 }
 
 export async function agentEstimate($: EngineInterface, id?: string): Promise<number | undefined> {
@@ -362,7 +445,10 @@ export function endMeter(key: string, run: number) {
 
 export async function finishMeter($: EngineInterface, key: string, run: number) {
   if (active.get(key)?.run !== run) return
-  const native = active.get(key)?.native
+  const owner = active.get(key)
+  const native = owner?.native
+  await writes.get(key)
+  if (active.get(key) !== owner) return
   endMeter(key, run)
   // A streaming host can enter its next step while delivery is still in progress.
   // Do not reopen the just-finished lease from its live checkpoint.

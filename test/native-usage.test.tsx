@@ -1,7 +1,8 @@
+import { estimateRequest } from '../hooks/usage-prices'
 import type { EngineInterface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { resumedReading } from '../hooks/resume-usage'
-import { beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, checkpointMeter } from '../hooks/monitoring'
+import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, checkpointMeter } from '../hooks/monitoring'
 import { saveUsage, flushUsage, usageStatus } from '../hooks/native-usage'
 
 const tool = 'mcp__plugin_codebook_codebook__'
@@ -242,4 +243,95 @@ test('compact completion closes only on the same successful disposition', () => 
   expect(confirmedCompletion(request, { ...receipt, recorded: false })).toBe(false)
   expect(confirmedCompletion({ ...request, run: 6 }, receipt)).toBe(false)
   expect(confirmedCompletion(request, { ...receipt, story: 'other' })).toBe(false)
+})
+
+test('native helper and nested helper have one priced claim, including the dispatch and final requests', async (host, on) => {
+  mock.store(on)
+  mock.clock(on, { now })
+  on('session.id', () => ({ value: 'private-family' }))
+  const reports: Report[] = []
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:codebook:codebook' } }))
+  on('mcp.call', (_, e) => {
+    if (e.tool === 'report_native_usage') reports.push(e.args as Report)
+    return { value: { content: [], isError: false, structuredContent: { recorded: true, run: 4 } } }
+  })
+  on('agent.list', () => ({ value: [] }))
+  on('agent.spawn', (_, e) => ({ agentId: e.parentAgentId ? 'nested' : 'helper', model: 'claude-sonnet-5-5' }))
+  on('tool.call', (_, e) => {
+    const data = e.tool === tool + 'claim_work' ? { ...monitored, activity_cost_source: true }
+      : { run: 4, recorded: true, where: 'here' }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  on('turn.step', async function* (_, e) {
+    const name = tool + (e.index === 0 ? 'claim_work' : 'complete_work')
+    const input = e.index === 0 ? { run: 4 } : { run: 4, fence: 7 }
+    if (!e.agentId) await host.tool.call({ tool: name, ...input } as never)
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: e.agentId ? [] : [{ name, input }],
+      stopReason: 'tool_use' as const, usage: { ...usage, model: e.agentId ? 'claude-sonnet-5-5' : 'claude-opus-5-5' } }
+  })
+  async function step(index: number, agentId?: string) {
+    const it = host.turn.step({ turnId: agentId ?? 'turn', agentId, index, model: 'model', messageCount: 1 })
+    while (!(await it.next()).done) { /* drain */ }
+  }
+  await step(0)
+  await host.agent.spawn({ prompt: 'PRIVATE' } as never)
+  await host.agent.spawn({ parentAgentId: 'helper', prompt: 'PRIVATE' } as never)
+  await step(0, 'helper')
+  await step(0, 'helper') // duplicate index
+  await step(0, 'nested')
+  await step(0, 'unrelated')
+  await step(1)
+  const last = reports.at(-1)
+  expect(last).toEqual({
+    run: 4, fence: 7, measured_at: now + 3,
+    usage: { input_tokens: 80, cached_tokens: 40, output_tokens: 12, total_tokens: 92 },
+    activity: { agent, model: 'claude-opus-5-5', requests: { count: 4 },
+      tokens: { input: 16, output: 12, cache_read: 40, cache_write: 24 }, cost_usd: .000324, cost_source: 'estimated' },
+  })
+  await step(1, 'nested')
+  expect(reports.at(-1)).toEqual(last)
+})
+
+test('parallel helpers survive reload, detach on a separate claim and never gain the lead fence', async () => {
+  const attempts: Report[] = []
+  const { $, advance } = engine(report => { attempts.push(report); return { recorded: true, run: report.run } })
+  const lead = await loopKey($, 'lead')
+  const sibling = await loopKey($, 'sibling')
+  const first = await loopKey($, 'first')
+  const second = await loopKey($, 'second')
+  const priced = { ...monitored, activity_cost_source: true }
+  const u = { ...usage, model: 'claude-opus-5-5' }
+  await startMeter($, 'lead', 20, 1, priced, now + 5000)
+  await startMeter($, 'sibling', 21, 3, priced, now + 5000)
+  const owner = (await spawningOwner($, 'lead'))!
+  await Promise.all(['first', 'second'].map(id => bindHelper($, owner, id)))
+  expect(await completionMeter($, 'first', { run: 20, fence: 1 })).toBe(null)
+  noteRequest(lead, u, 'main')
+  await Promise.all([checkpointMeter($, lead), helperStep($, first, 'a', 0, u, []), helperStep($, second, 'b', 0, u, [])])
+  endMeter(lead, 20)
+  await helperStep($, first, 'a', 0, u, [])
+  await helperStep($, second, 'b', 1, u, [{ name: tool + 'claim_work' }])
+  await helperStep($, second, 'b', 2, u, [])
+  await helperStep($, first, 'a', 1, u, [])
+  const result = (await completionMeter($, 'lead', { run: 20, fence: 1 }))!
+  expect(result.activity.cost_usd).toBe(.000432)
+  expect(result.activity.requests?.count).toBe(4)
+  expect((await completionMeter($, 'sibling', { run: 21, fence: 3 }))?.activity.tokens).toBe(undefined)
+  advance(6000)
+  await helperStep($, first, 'a', 2, u, [])
+  await flushUsage($)
+  expect(attempts.map(a => [a.run, a.usage.total_tokens, a.activity.cost_usd])).toEqual([[20, 92, .000432]])
+  endMeter(lead, 20)
+  endMeter(sibling, 21)
+})
+
+test('subscription prices distinguish cache lifetimes and context tiers, and never guess a model', () => {
+  const opus = { ...usage, model: 'claude-opus-5-5' }
+  expect(estimateRequest(opus)).toBe(.000108)
+  expect(estimateRequest({ ...opus, ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 2 })).toBe(.000114)
+  expect(estimateRequest({ ...opus, ephemeral_1h_input_tokens: 7 })).toBe(undefined)
+  expect(estimateRequest({ ...opus, model: 'claude-opus-5-5-unrecognized' })).toBe(undefined)
+  const haiku = { ...usage, input_tokens: 100000, model: 'claude-haiku-5-5', cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 }
+  expect(estimateRequest(haiku)).toBe(.01)
+  expect(estimateRequest({ ...haiku, input_tokens: 100001 })).toBe(.0500005)
 })

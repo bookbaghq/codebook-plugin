@@ -41,7 +41,7 @@ import type { Status } from './factory'
 import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
-import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, completionRecorded, confirmedCompletion, beginStep, finishStep, checkpointMeter, sweepMeters, agentEstimate } from './monitoring'
+import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, completionRecorded, confirmedCompletion, beginStep, finishStep, checkpointMeter, sweepMeters, agentEstimate, spawningOwner, bindHelper, helperStep, detachHelper } from './monitoring'
 import { recoverPrintWorker, recoverLegacy } from './resume-usage'
 import { flushUsage, settleUsage, unverifiedConnector, usageStatus } from './native-usage'
 import { refusalText, staleToolNote } from './stale'
@@ -589,6 +589,15 @@ export const register: Register = on => {
       : next(e)
   }).catch(($, e, next) => next(e))
 
+  on('agent.spawn', async ($, e, next) => {
+    const owner = await spawningOwner($, e.parentAgentId).catch(() => undefined)
+    const started = await next(e)
+    if (owner && started.agentId) {
+      try { await bindHelper($, owner, started.agentId) } catch { /* optional meter */ }
+    }
+    return started
+  })
+
   on('turn.step', async function* ($, e, next) {
     if (!e.agentId && starting) {
       starting = false
@@ -605,6 +614,7 @@ export const register: Register = on => {
         const key = await loopKey($, e.agentId)
         const after = before === undefined ? undefined : await agentEstimate($, e.agentId)
         const estimate = before !== undefined && after !== undefined && after >= before ? after - before : undefined
+        if (e.agentId) await helperStep($, key, e.turnId, e.index, result.usage, result.toolUses, estimate)
         modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses, estimate)
         await finishStep($, key)
       } catch { /* optional meter */ }
@@ -644,6 +654,9 @@ export const register: Register = on => {
     }
     let claimStep
     if (e.tool === OWN_TOOLS + 'claim_work') {
+      if (e.agentId) {
+        try { await detachHelper($, await loopKey($, e.agentId)) } catch { /* optional meter */ }
+      }
       try { claimStep = takeClaimStep(await loopKey($, e.agentId), (e as unknown as { run?: number }).run) } catch { /* optional meter */ }
     }
     let ran = await next(local ? ({ ...e, ...local.args } as typeof e) : e)

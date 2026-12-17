@@ -12,7 +12,9 @@ def station_guidance(receipt):
             guidance += ("The supervisor automatically reports cumulative usage for confirmed requests, even after "
                          "interruption. It retries after restart or reconnect. CodeBook counts each request once across resume and "
                          "completion. A replacement claim counts separately. Leave missing readings unknown and never "
-                         "submit tokens manually. ")
+                         "submit tokens manually. Start authorized local helpers from this worker and wait for them "
+                         "before completing. The meter includes helpers and estimates supported subscription costs. "
+                         "Record the exact PR URL as a pull_request artifact on its publishing run. ")
         guidance += ("Include verification on complete_work only for checks measured on a clean commit. "
                      "Use the full commit_sha and numeric checks with type, status and metrics. Omit logs and source. ")
         contract = receipt.get("verification_contract") or {}
