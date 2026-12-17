@@ -165,7 +165,9 @@ To automate on Linux, schedule the sync command with a fixed start time and omit
 Each monitored claim needs a successful CodeBook receipt. Older v2 claims also need a matching
 completion in the same turn. On a claim with `native_usage_version: 1`, the reporter counts the request
 that issued the claim and each confirmed request through completion or interruption. It stops at the
-last lease expiry it saw. After an interrupted turn, a later turn must present a matching successful
+last lease expiry it saw. Codex can shorten the middle of a large claim reply. The reporter accepts it
+only with one clip marker, an intact claim header and the exact monitoring fields. A reply through the
+hosted connector must also carry CodeBook's server identity. After an interrupted turn, a later turn must present a matching successful
 fenced operation before counting resumes. An intervening conversation stays out.
 
 The reporter retries from its existing private journal after an outage. A newer cumulative reading

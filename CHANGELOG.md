@@ -5,6 +5,8 @@ not yet in a released version.
 
 ## Unreleased
 
+- The Codex reporter keeps confirmed tokens from an interrupted CLI run when Codex shortens a claim from the direct `codebook` server. Hosted connector claims still need their server identity. The first sync after updating rechecks sessions within the approved folders, start time and 31-day window once, and leaves acknowledged receipts unchanged.
+
 ## 0.50.0 (2026-12-16)
 
 - Claude Code and Codex include the confirmed requests of local helpers and nested helpers under the station that spawned them. A helper claiming its own run reports separately. Copied Codex history is excluded even when Desktop rewrites its timestamps.

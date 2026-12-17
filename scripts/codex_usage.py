@@ -34,7 +34,7 @@ def unique_fields(pairs):
     return fields
 
 
-def clipped_claim(text):
+def clipped_claim(text, direct=False):
     start = '{"content":[{"type":"text","text":"'
     split = re.split("…[0-9]+ chars truncated…", text)
     if len(split) != 2 or not text.startswith(start + "{"):
@@ -50,13 +50,17 @@ def clipped_claim(text):
         envelope = json.loads('{"structuredContent":{' + split[1][tail.start() + 1:], object_pairs_hook=unique_fields)
     except ValueError:
         return {}
-    if (set(envelope) != {"structuredContent", "isError", "_meta"} or envelope["isError"] is not False
-            or not isinstance(envelope["_meta"], dict)):
+    # The host already names a direct server on the call, and its reply can omit
+    # _meta. A hosted reply needs it, and one that is present must always match.
+    anonymous = direct and "_meta" not in envelope
+    if (set(envelope) != {"structuredContent", "isError"} | (set() if anonymous else {"_meta"})
+            or envelope["isError"] is not False):
         return {}
-    server = envelope["_meta"].get("io.modelcontextprotocol/serverInfo")
-    if (not isinstance(server, dict) or server.get("name") != "codebook" or server.get("title") != "CodeBook"
-            or not re.fullmatch(r"[\d.]+", str(server.get("version")))):
-        return {}
+    if not anonymous:
+        server = envelope["_meta"].get("io.modelcontextprotocol/serverInfo") if isinstance(envelope["_meta"], dict) else None
+        if (not isinstance(server, dict) or server.get("name") != "codebook" or server.get("title") != "CodeBook"
+                or not re.fullmatch(r"[\d.]+", str(server.get("version")))):
+            return {}
     fields = envelope["structuredContent"]
     # Require the known contract exactly, including JSON types (True == 1 in Python).
     allowed = {"agent_monitoring": True, "reporting_version": 2}
@@ -80,7 +84,7 @@ def clipped_claim(text):
                 lease=header["lease"], **fields)
 
 
-def receipt(result):
+def receipt(result, direct=False):
     if isinstance(result.get("structuredContent"), dict):
         return result["structuredContent"]
     parts = result.get("content") or []
@@ -90,7 +94,7 @@ def receipt(result):
     try:
         data = json.loads(text)
     except ValueError:
-        return clipped_claim(text)
+        return clipped_claim(text, direct)
     if not isinstance(data, dict) or data.get("isError"):
         return {}
     return data["structuredContent"] if isinstance(data.get("structuredContent"), dict) else data
@@ -224,7 +228,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                         args = item.get("arguments") or {}
                         if not isinstance(args, dict):
                             return
-                        data = receipt(item.get("result") or {})
+                        data = receipt(item.get("result") or {}, item.get("server") == "codebook")
                         run, story = args.get("run"), data.get("story")
                         valid = type(run) is int and run > 0 and type(data.get("run")) is int and data["run"] == run
                         lease = data.get("lease") or {}
@@ -436,7 +440,7 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
-        cursor = fingerprint + ":native-v1"
+        cursor = fingerprint + ":native-v2"
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
         for report in discover(home, roots, cutoff, changed, runs, directory):
