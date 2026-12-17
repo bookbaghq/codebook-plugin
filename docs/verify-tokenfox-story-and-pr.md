@@ -46,6 +46,15 @@ zero means no tokens were used. Never enter or estimate missing tokens.
 A merged PR can be missing its story link. If several PRs share a story, each
 needs its own session link. Use the story to check the full count.
 
+## Check helper costs
+
+With plugin 0.50.0, start the helpers in the monitored lead’s loop and let them finish
+before the lead completes. Have the publishing worker record the exact PR URL as a
+pull_request artifact. After delivery, select **Cost** and filter by estimated prices.
+Search for the completed story and then the merged PR. The lead’s session includes its helpers.
+The session model identifies the lead. Each supported model contributes its own request prices.
+See [pricing and coverage](../README.md#helper-usage-and-subscription-estimates).
+
 ## After an interruption
 
 With [0.49.0 recovery](../README.md#recovery-after-a-stop-or-restart) on a monitored

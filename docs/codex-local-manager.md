@@ -191,6 +191,18 @@ The reporter subtracts a verified starting counter or sums matching individual r
 snapshots count once. Conflicting prices, a missing interval, a source change or a counter reset leave
 the amount unknown. Receipts retain the same amount and source across retries.
 
+In 0.50.0, a confirmed request without a native price can carry an `estimated` USD comparison.
+The reporter matches exact model IDs and prices fresh input, cache reads and output once per request.
+It applies the long-context tier above 272,000 input tokens. See the [model schedule](../scripts/native_usage.py).
+For a mixed crew the session identifies the lead and the estimate uses each worker’s own model.
+
+The lead must spawn each helper during its monitored v2 claim with native usage v1. Both hosts
+check the parent and child relationship and count only confirmed requests through the station boundary.
+Keep interactive helpers within approved roots. Supervisor helpers use the lead’s working directory.
+Wait for helpers before completing. Use a new worker to claim another station.
+The interactive journal retains a request-count watermark so a delayed helper can extend the same
+reading without resending it on every scan.
+
 The supervisor and interactive reporter both read compressed Codex rollouts. They check the entire
 compressed file before accepting a receipt. The supervisor keeps new measured receipts with a valid
 claim fence in its private queue for retries for up to 31 days, backing off to hourly retries while
@@ -207,7 +219,7 @@ A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps
 ### Local Codex commands on macOS
 
 Run `python3 scripts/codex_usage_macos.py refresh` in the installed plugin directory after upgrading
-an existing macOS reporter to 0.49.0. Then run `python3 scripts/codex_usage_macos.py status` to check the linked release. This updates the local host copy used by scripts and preserves
+an existing macOS reporter to 0.50.0. Then run `python3 scripts/codex_usage_macos.py status` to check the linked release. This updates the local host copy used by scripts and preserves
 the approved folders, start time and delivery queue. Direct MCP calls continue to work as before.
 
 A script using the installed local host’s CodeBook observer can now retain a claim or completion even

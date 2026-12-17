@@ -23,6 +23,7 @@ export function hostGuidance(tool, reply) {
   if (reply.native_usage_version === 1) {
     note += ' Claude Code automatically reports cumulative usage for confirmed requests, even after interruption. It retries after restart or reconnect.' +
       ' CodeBook counts each request once across resume and completion. A replacement claim counts separately.' +
+      ' Start local helpers inside this claim and wait for them. Record the exact PR on its publishing run. The meter includes helpers and estimates supported subscription costs.' +
       ' Leave missing readings unknown and never submit tokens manually.'
   }
   if (reply.verification_contract?.harness === true) note += ' Set verification.harness to agentsmith for AgentSmith checks. Keep activity.agent with the session that held the claim.'

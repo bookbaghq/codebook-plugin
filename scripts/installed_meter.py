@@ -11,7 +11,7 @@ import re
 import sys
 
 NAME = "codebook@codebook"
-FILES = ("codex_usage.py", "codex-manager.py", "paired_git.py", "native_usage.py", "station_host.py", "command_receipts.py")
+FILES = ("codex_usage.py", "codex-manager.py", "paired_git.py", "native_usage.py", "station_host.py", "command_receipts.py", "codex_helpers.py")
 
 
 def installed(home):

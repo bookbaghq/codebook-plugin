@@ -13,12 +13,13 @@ import sys
 import time
 
 import native_usage
+import codex_helpers
+from codex_helpers import METERS, counts
 import command_receipts
 from command_receipts import confirms_completion
 
 
 CONNECTOR = "asdk_app_6ae7a331462c819191be7734d0491085"
-METERS = ("input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "reasoning_output_tokens")
 # Desktop sometimes clips a large MCP result between the pretty-printed receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
@@ -107,15 +108,6 @@ def operation(item):
             return name[len("codebook."):]
 
 
-def counts(raw):
-    values = tuple(raw.get(k) for k in METERS)
-    if not all(type(n) is int and n >= 0 for n in values):
-        return None
-    inp, out, cached, total, reasoning = values
-    if inp + out == total and cached <= inp and reasoning <= out and not raw.get("cache_write_input_tokens"):
-        return values
-
-
 def tool_event(item):
     kind = item.get("type", "")
     # Convert rollout casing to app-server casing for the existing activity allowlist.
@@ -138,9 +130,17 @@ def fork_start(meta):
     return datetime.datetime.fromisoformat(meta["timestamp"].replace("Z", "+00:00"))
 
 
-def reports(path, thread, since=0, roots=(), markers=None):
+def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
     """Count only confirmed requests in a verified claim. An open interval ends at the
     last complete native reading. Never carry its baseline into another conversation."""
+    starts = {}
+    started = None
+
+    def reading(end=None):
+        if not starts or not expires:
+            return snapshot
+        return codex_helpers.combined(snapshot, thread, starts, min(end or expires, expires), resolve_helper)
+
     snapshot = None
     expires = None
     resumed = None
@@ -157,7 +157,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
         if (first.get("type") != "session_meta" or meta.get("id") != thread or born is False
                 or (roots and not within(meta.get("cwd"), roots))):
             return
-        for line in stream:
+        for line in codex_helpers.own_rows(stream, thread, meta):
             if not line.endswith("\n"):
                 break
             if not any(k in line for k in ('"turn_context"', '"event_msg"', '"session_meta"')):
@@ -167,7 +167,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                 continue
             if '"item_completed"' in line and not any(t in line for t in (
                     '"McpToolCall"', '"CommandExecution"', '"FileChange"', '"WebSearch"', '"CollabAgentToolCall"',
-                    '"ImageView"', '"DynamicToolCall"')):
+                    '"ImageView"', '"DynamicToolCall"', '"SubAgentActivity"')):
                 continue
             row = json.loads(line)
             p = row.get("payload") or {}
@@ -186,7 +186,9 @@ def reports(path, thread, since=0, roots=(), markers=None):
             kind = p.get("type")
             if kind in ("task_started", "task_complete", "turn_aborted") and active:
                 if snapshot:
-                    yield snapshot
+                    until = native_usage.unix_ms(row.get("timestamp")) or snapshot["measured_at"]
+                    yield reading(until)
+                    starts = {child: (begin, min(stop, until)) for child, (begin, stop) in starts.items()}
                     # A subsequent turn needs a new fenced receipt before counting again.
                     resumed = (active, snapshot, model, expires)
                 snapshot = active = None
@@ -251,6 +253,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                                       usage["total_tokens"], saved["activity"]["tokens"]["reasoning"])
                             base = tuple(n - d for n, d in zip(previous, offset))
                             active, snapshot, expires = prior, saved, until
+                            started = at
                             if cost:
                                 # Keep the earlier segment's total, skip intervening chat charges.
                                 cost.previous, cost.first = previous_price, False
@@ -270,6 +273,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                             continue
                         active = {"run": run, "fence": fence}
                         claim_story, expires = story, lease_end
+                        started, starts = native_usage.unix_ms(row.get("timestamp")), {}
                         supports_cost = (boundary[4:] == (True,) if boundary
                                          else data.get("activity_cost_source") is True)
                         cost = native_usage.CostInterval(previous_price, first=fresh and not born) if supports_cost else None
@@ -282,6 +286,8 @@ def reports(path, thread, since=0, roots=(), markers=None):
                         finished = True
                         completed = datetime.datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()
                 if active:
+                    if expires and not finished:
+                        codex_helpers.spawn(starts, item, thread, started)
                     items.append(tool_event(item))
             elif kind == "token_count":
                 info = p.get("info") or {}
@@ -296,7 +302,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                 at = native_usage.unix_ms(row.get("timestamp"))
                 if expires and (not at or at > expires):
                     if snapshot:
-                        yield snapshot
+                        yield reading()
                     active = snapshot = None
                     continue
                 recent = info.get("last_token_usage") or {}
@@ -312,7 +318,7 @@ def reports(path, thread, since=0, roots=(), markers=None):
                     continue
                 requests += 1
                 if cost:
-                    cost.observe(cumulative, recent, True)
+                    cost.observe(cumulative, recent, True, model=model)
                 if finished or expires:
                     inp, out, cached, total, reasoning = (n - b for n, b in zip(previous, base))
                     if (at / 1000 if expires else completed) >= since and 0 <= total <= 2147483647:
@@ -327,10 +333,10 @@ def reports(path, thread, since=0, roots=(), markers=None):
                         snapshot = report
                     if finished:
                         if snapshot:
-                            yield snapshot
+                            yield reading(at)
                         snapshot = active = None
     if active and snapshot:
-        yield snapshot
+        yield reading()
 
 
 
@@ -370,23 +376,32 @@ def discover(home, roots, since, changed, runs, directory=None):
     latest = max(paths, key=lambda p: int(p.stem[6:]))
     db = sqlite3.connect(latest.as_uri() + "?mode=ro", uri=True)
     try:
-        rows = db.execute("SELECT id, rollout_path, cwd FROM threads WHERE updated_at >= ?", (changed,))
-        for thread, name, cwd in rows:
+        def resolve_helper(child):
+            row = db.execute("SELECT rollout_path, cwd FROM threads WHERE id=?", (child,)).fetchone()
+            if not row or not row[0] or not within(row[1], roots):
+                return
+            filename = codex_helpers.session_file(home, child, row[0])
+            if filename:
+                return filename, lambda cwd: within(cwd, roots), command_receipts.markers(directory, child) if directory else None
+
+        # A long-running helper may be the only thread whose index entry changed.
+        query = "SELECT id, rollout_path, cwd FROM threads WHERE updated_at >= ?"
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_spawn_edges'").fetchone():
+            query = """WITH RECURSIVE changed(id) AS (
+                     SELECT id FROM threads WHERE updated_at >= ?
+                     UNION SELECT parent_thread_id FROM thread_spawn_edges JOIN changed ON child_thread_id=changed.id)
+                     SELECT id, rollout_path, cwd FROM threads JOIN changed USING(id)"""
+        for thread, name, cwd in db.execute(query, (changed,)):
             if not within(cwd, roots) or not name or not re.fullmatch(r"[0-9a-f-]{36}", thread):
                 continue
-            path = Path(name)
-            if path.suffix == ".jsonl" and not path.exists():
-                path = path.with_suffix(".jsonl.zst")
-            if not path.is_absolute() or path.resolve() != path:
-                continue
-            if (not path.name.endswith(("-" + thread + ".jsonl", "-" + thread + ".jsonl.zst")) or not path.is_file()
-                    or not any(home / d in path.parents for d in ("sessions", "archived_sessions"))):
+            path = codex_helpers.session_file(home, thread, name)
+            if not path:
                 continue
             try:
                 # Buffer only meter rows until the decoder reaches EOF. A
                 # corrupt or truncated compressed file must leave no receipt.
                 markers = command_receipts.markers(directory, thread) if directory else None
-                batch = list(reports(path, thread, since, roots, markers))
+                batch = list(reports(path, thread, since, roots, markers, resolve_helper))
                 for report in batch:
                     if not runs or report["run"] in runs:
                         yield report
@@ -406,7 +421,8 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         return 0
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     fingerprint = hashlib.sha256(json.dumps([list(map(str, roots)), since, runs]).encode()).hexdigest()
-    # Only failed deliveries retain counters. Acknowledgements keep just the claim ID.
+    # Keep only a request-count watermark after acknowledgement. A helper's
+    # index can catch up after the parent's last timestamp has already shipped.
     db = sqlite3.connect(directory / "receipts.sqlite")
     try:
         db.execute("CREATE TABLE IF NOT EXISTS cursor (scope TEXT PRIMARY KEY, checked INTEGER)")
@@ -415,6 +431,8 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.execute("BEGIN IMMEDIATE")
         if not any(r[1] == "measured_at" for r in db.execute("PRAGMA table_info(receipt)")):
             db.execute("ALTER TABLE receipt ADD COLUMN measured_at INTEGER DEFAULT 0")
+        if not any(r[1] == "requests" for r in db.execute("PRAGMA table_info(receipt)")):
+            db.execute("ALTER TABLE receipt ADD COLUMN requests INTEGER")
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
@@ -422,11 +440,14 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
         for report in discover(home, roots, cutoff, changed, runs, directory):
-            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at) VALUES(?,?,?,?,?,?) "
+            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at,requests) VALUES(?,?,?,?,?,?,?) "
                        "ON CONFLICT(scope,run,fence) DO UPDATE SET pending=excluded.pending, "
-                       "measured_at=excluded.measured_at, attempts=0, retry=0 "
-                       "WHERE excluded.measured_at > receipt.measured_at",
-                       (fingerprint, report["run"], report["fence"], now, json.dumps(report), report.get("measured_at", 0)))
+                       "measured_at=excluded.measured_at, requests=excluded.requests, attempts=0, retry=0 "
+                       "WHERE excluded.measured_at > receipt.measured_at OR "
+                       "(excluded.measured_at > 0 AND excluded.measured_at = receipt.measured_at "
+                       "AND excluded.requests > receipt.requests)",
+                       (fingerprint, report["run"], report["fence"], now, json.dumps(report), report.get("measured_at", 0),
+                        report["activity"]["requests"]["count"]))
         db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (cursor, now))
         due = db.execute("SELECT pending FROM receipt WHERE scope=? AND pending IS NOT NULL AND retry<=? "
                          "ORDER BY retry LIMIT 12", (fingerprint, now)).fetchall()
@@ -437,8 +458,8 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.commit()
 
         def acknowledge(report, duplicate):
-            db.execute("UPDATE receipt SET pending=NULL WHERE scope=? AND run=? AND fence=? AND measured_at=?",
-                       (fingerprint, report["run"], report["fence"], report.get("measured_at", 0)))
+            db.execute("UPDATE receipt SET pending=NULL WHERE scope=? AND run=? AND fence=? AND measured_at=? AND pending=?",
+                       (fingerprint, report["run"], report["fence"], report.get("measured_at", 0), json.dumps(report)))
             db.commit()
             print(json.dumps({"run": report["run"], "recorded": True, "duplicate": duplicate}))
 

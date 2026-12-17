@@ -44,17 +44,27 @@ the hook omits the token total for the claim. Measured zeros remain zero.
 **Cost per claim.** On monitored v2 claims advertising `activity_cost_source: true`, the plugin sends
 `activity.cost_usd` and `activity.cost_source` together. A provider charge is labeled `provider`, a cost
 the host measured at a stated rate is `metered`, and a list-price calculation from the host is `estimated`.
-Claude Code exposes an estimated cost ledger for individual subagents. The hook measures the change
-around each request, including the step that issued a matching claim. A typed request price takes
-precedence over that estimate. The main Claude conversation has no isolated agent ledger.
+Explicit request prices take precedence. A cumulative reading replaces the earlier one for that claim.
+CodeBook credits only the increase. Older servers receive the original activity format.
 
-Standard Codex token counters contain no price. Codex reports dollars only if its native usage
-records include an explicit [USD measurement](docs/codex-local-manager.md#interactive-codex-usage).
-The plugin never converts tokens, account balances or a subscription fee into a charge. Missing,
-reset or mixed-source readings leave the amount unknown while preserving available token counts.
-The same cumulative price travels with a confirmed reading on interruption and with the final
-reading on completion. CodeBook credits only the increase. Older servers receive the original
-activity format.
+#### Helper usage and subscription estimates
+
+With **0.50.0**, start each authorized local helper from the worker holding a monitored v2 claim
+with `native_usage_version: 1`. Wait for the helpers before completion. The station includes the lead’s
+requests and confirmed requests from those helpers, including nested ones. A worker with an
+independent claim reports under its own run. The publishing worker records its exact PR URL
+as a pull_request artifact while holding the claim. CodeBook verifies the link for TokenFox.
+An unrelated chat, a standalone Git action or a shared folder alone supplies no claim.
+
+On subscriptions, the host can report tokens without a price. With `activity_cost_source: true`,
+the plugin estimates each supported request at standard API rates. The station model names the lead.
+Each helper uses its own rate. TokenFox shows these amounts as estimates and excludes them from billed spend.
+The estimates use [OpenAI pricing](https://developers.openai.com/api/docs/pricing) and
+[Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) checked December 16, 2026.
+See the exact [Codex models](scripts/native_usage.py) and [Claude models](hooks/usage-prices.ts).
+Claude distinguishes reported one-hour cache writes and assumes five minutes for unspecified writes.
+An isolated Claude agent cost change can price a model outside that list.
+Missing counters, incompatible sources or unsupported rates can leave the cost unknown.
 
 #### Recovery after a stop or restart
 

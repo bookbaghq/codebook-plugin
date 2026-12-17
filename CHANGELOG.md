@@ -5,6 +5,12 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.50.0 (2026-12-16)
+
+- Claude Code and Codex include the confirmed requests of local helpers and nested helpers under the station that spawned them. A helper claiming its own run reports separately. Copied Codex history is excluded even when Desktop rewrites its timestamps.
+- On monitored claims that accept a price source, supported subscription models now include an estimated USD amount based on each request’s token categories and model. Explicit host prices retain their source.
+- Update the plugin and reload Claude Code. For an existing Mac reporter, run `python3 scripts/codex_usage_macos.py refresh` from the installed package. Restart an active supervisor from the new release after its workers finish.
+
 ## 0.49.1 (2026-12-16)
 
 - Claude Code and Codex workers can describe task cards, mark the current step in progress and record findings. Older connectors still receive plans and completion updates.
