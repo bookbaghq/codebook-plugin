@@ -61,10 +61,12 @@ def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False
     if contract is not None:
         result['verification_contract'] = contract
     if clipped:
-        text = json.dumps({"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
-                           "structuredContent": result, "isError": False,
-                           "_meta": {"io.modelcontextprotocol/serverInfo": {
-                               "name": "codebook", "title": "CodeBook", "version": "1.0.0"}}}, separators=(",", ":"))
+        envelope = {"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
+                    "structuredContent": result, "isError": False}
+        if desktop:
+            envelope["_meta"] = {"io.modelcontextprotocol/serverInfo": {
+                "name": "codebook", "title": "CodeBook", "version": "1.0.0"}}
+        text = json.dumps(envelope, separators=(",", ":"))
         reply = {"isError": False, "content": [{"type": "text",
                  "text": text[:text.index("NEVER_SEND")] + "…200 chars truncated…" + text[text.rindex("NEVER_SEND"):]}]}
     return event("item_completed", item=dict(type="McpToolCall", arguments=args, result=reply,
@@ -196,6 +198,37 @@ class MeterTests(unittest.TestCase):
                      text.replace('"isError":false', '"isError":true')]:
             part["text"] = edit
             self.assertEqual(self.read(rows), [])
+
+    def test_clipped_direct_claim_requires_the_native_server_and_complete_contract(self):
+        rows = self.rows.copy()
+        rows[4] = call(4, desktop=False, clipped=True, native=True, cost=True,
+                       contract=dict(meter.CASES, harness=True, evidence=True))
+        item = rows[4]["payload"]["item"]
+        report, = self.read(rows)
+        self.assertEqual(report["usage"]["total_tokens"], 30)
+        self.assertEqual(report["activity"]["requests"]["count"], 3)
+        self.assertNotIn("NEVER_SEND", json.dumps(report))
+        # A direct server can omit connector metadata. Never infer connector identity
+        # from the embedded text, or ignore conflicting/invalid metadata.
+        for change in [dict(server="codex_apps", connectorId=meter.CONNECTOR, tool="codebook.claim_work"),
+                       dict(server="other"), dict(connectorId="other"), dict(status="failed"),
+                       dict(arguments={"run": 41}), dict(tool="heartbeat_work")]:
+            changed = dict(rows[4], payload=dict(rows[4]["payload"], item=dict(item, **change)))
+            self.assertEqual(self.read(rows[:4] + [changed] + rows[5:]), [], change)
+        part = item["result"]["content"][0]
+        text = part["text"]
+        for malformed in [text[:-1] + ',"_meta":null}', text[:-1] + ',"extra":1}',
+                          text.replace('"isError":false', '"isError":true'),
+                          text.replace('"native_usage_version":1,', ''),
+                          text.replace('"agent_monitoring":true', '"agent_monitoring":1'),
+                          text.replace('"harness":true', '"harness":false,"harness":true'),
+                          text.replace('…200 chars truncated…', '…1 chars truncated……2 chars truncated…')]:
+            self.assertNotEqual(text, malformed)
+            part["text"] = malformed
+            self.assertEqual(self.read(rows), [])
+        part["text"] = text
+        item["result"].pop("isError")
+        self.assertEqual(self.read(rows), [])
 
     def test_large_hosted_completion_keeps_only_the_native_session_counters(self):
         now = int(time.time())

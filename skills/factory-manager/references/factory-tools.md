@@ -16,7 +16,7 @@ On v2 claims with `agent_monitoring: true` and `native_usage_version: 1`, Codex 
 
 CodeBook links usage to the story and its pull requests. It counts each request once across retries, resume and `complete_work`. A replacement worker gets a separate attempt under a new fence. Keep missing readings unknown and never submit tokens manually. On older monitored claims, Codex reports usage at completion and Claude Code attaches activity to `complete_work`.
 
-In plugin 0.50.0 the lead starts authorized local helpers inside its monitored claim and waits for them. The meter includes nested helpers. A separate station keeps its own claim. The publishing worker records the exact PR URL as a pull_request artifact before completion. Check the story and each merged PR in TokenFox separately. Treat shared measurements as one set of requests.
+In plugin 0.50.1 the lead starts authorized local helpers inside its monitored claim and waits for them. The meter includes nested helpers. A separate station keeps its own claim. The publishing worker records the exact PR URL as a pull_request artifact before completion. Check the story and each merged PR in TokenFox separately. Treat shared measurements as one set of requests.
 
 Let the native meter supply the cost and its source. Keep provider charges, metered costs and host estimates distinct when describing a run. Never fill a missing price from token counts, an account balance, a subscription or another turn. A missing price does not require rerunning the work.
 

@@ -15,6 +15,14 @@ For a positive count, switch from **Over time** to **By type** to see available
 categories such as **Input**, **Read from cache**, **Written to cache**, **Output**
 and **Reasoning**. Use the displayed total because raw counters can overlap.
 
+## Check more than one PR on a story
+
+After all merges arrive, search by repository and select each PR separately. Compare the chart
+with the runs that recorded that PR. Work with no single verified PR, such as planning or an
+interrupted attempt before publication, can remain on the story alone. When a second PR merges,
+refresh the first chart. Its earlier single-PR match can narrow to the runs explicitly linked
+to it. Count the story once when comparing overall usage.
+
 ## Check each agent
 
 1. In either report, open **Filters** and set **Agent** to **Codex**.
@@ -48,7 +56,7 @@ needs its own session link. Use the story to check the full count.
 
 ## Check helper costs
 
-With plugin 0.50.0, start the helpers in the monitored lead’s loop and let them finish
+With plugin 0.50.1, start the helpers in the monitored lead’s loop and let them finish
 before the lead completes. Have the publishing worker record the exact PR URL as a
 pull_request artifact. After delivery, select **Cost** and filter by estimated prices.
 Search for the completed story and then the merged PR. The lead’s session includes its helpers.

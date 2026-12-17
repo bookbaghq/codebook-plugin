@@ -92,6 +92,28 @@ class HelperTests(unittest.TestCase):
                 self.assertEqual(meter.sync(self.home, [self.root], 1, [], self.home / "queue", send=send), expected)
         self.assertEqual(attempts, [report, report])
 
+    def test_scheduled_cli_with_clipped_claim_prices_helpers_and_acks_once(self):
+        self.lead[3] = call(4, desktop=False, clipped=True, native=True, cost=True,
+                            contract=dict(meter.CASES, harness=True, evidence=True))
+        self.lead[-3] = call(4, claim=False, desktop=False)
+        self.write(THREAD, self.lead)
+        sent = []
+
+        def send(batch, ack):
+            for reading in batch:
+                sent.append(reading)
+                ack(reading, False)
+
+        for delta in (0, 90, 180):
+            with patch("builtins.print"), patch.object(meter.time, "time", return_value=TIME // 1000 + delta):
+                self.assertEqual(meter.sync(self.home, [self.root], 1, [], self.home / "queue", send=send), 0)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["usage"]["total_tokens"], 60)
+        self.assertEqual(sent[0]["activity"]["requests"]["count"], 6)
+        self.assertEqual(sent[0]["activity"]["cost_usd"], .0004428)
+        self.assertEqual(sent[0]["activity"]["cost_source"], "estimated")
+        self.assertNotIn("NEVER_SEND", json.dumps(sent))
+
     def test_delayed_index_and_delayed_ack_at_same_measurement_time(self):
         with closing(sqlite3.connect(self.index)) as db, db:
             db.execute("DELETE FROM threads WHERE id=?", (CHILD,))

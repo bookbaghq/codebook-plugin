@@ -49,7 +49,7 @@ CodeBook credits only the increase. Older servers receive the original activity 
 
 #### Helper usage and subscription estimates
 
-With **0.50.0**, start each authorized local helper from the worker holding a monitored v2 claim
+With **0.50.1**, start each authorized local helper from the worker holding a monitored v2 claim
 with `native_usage_version: 1`. Wait for the helpers before completion. The station includes the lead’s
 requests and confirmed requests from those helpers, including nested ones. A worker with an
 independent claim reports under its own run. The publishing worker records its exact PR URL
