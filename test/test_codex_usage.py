@@ -517,6 +517,43 @@ class MeterTests(unittest.TestCase):
         markers = {command_receipts.digest(command): ("claim_work", 4, 5, report["measured_at"] + 5000)}
         self.assertEqual(list(meter.reports(self.file, THREAD, markers=markers)), [report])
 
+    @patch("codex_usage.time.time", return_value=1797328800)
+    def test_interrupted_codex_handoff_retries_then_sends_its_latest_total(self, clock):
+        rows = self.rows[:8]
+        rows[4] = call(4, native=True)
+        aborted = dict(event("turn_aborted"), timestamp="2026-12-15T01:02:05.000Z")
+        self.read(rows + [aborted])
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), clock.return_value))
+
+        sent = []
+        def sync(received):
+            def send(batch, ack):
+                sent.extend(batch)
+                if received:
+                    ack(batch[0], False)
+            with patch("builtins.print"):
+                pending = meter.sync(self.home, [self.root], 1, [], self.home / "state", send=send)
+            clock.return_value += 80
+            return pending
+
+        self.assertEqual(sync(False), 1)
+        self.assertEqual(sync(False), 1)
+        # The interrupted rollout gains one more confirmed reading before the abort, never a completion.
+        self.read(rows + [dict(tick(4), timestamp="2026-12-15T01:02:04.000Z"), aborted])
+        self.assertEqual(sync(True), 0)
+        self.assertEqual(sync(True), 0)
+
+        # These are the Codex deliveries replayed in native-usage.test.tsx.
+        first = dict(run=4, fence=5, measured_at=1797296523001,
+                     usage=dict(input_tokens=16, cached_tokens=12, output_tokens=4, total_tokens=20),
+                     activity=dict(agent="codex", model=MODEL, turns=1, requests={"count": 2}, tokens={"reasoning": 2}))
+        latest = dict(run=4, fence=5, measured_at=1797296524000,
+                      usage=dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30),
+                      activity=dict(agent="codex", model=MODEL, turns=1, requests={"count": 3}, tokens={"reasoning": 3}))
+        self.assertEqual(sent, [first, first, latest])
+
     def test_resumed_attempt_supersedes_its_receipt_and_keeps_replacement_separate(self):
         rows = self.rows[:8]
         rows[4] = call(4, native=True)
