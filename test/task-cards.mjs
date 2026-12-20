@@ -13,7 +13,7 @@ function example(guide, key) {
 
 export function registerTaskCardTests(test, worker, manager) {
   const [helper, lead] = worker.split('Station lead.')
-  const tools = manager.split('## 10. Tasks and swimlanes')[1]
+  const tools = manager.split('## 10. Tasks')[1]
 
   test('the lead sends run_tasks batches for its own plan, with requirements, progress and findings', () => {
     assert.ok(!helper.includes('run_tasks'))
@@ -61,28 +61,5 @@ export function registerTaskCardTests(test, worker, manager) {
     assert.equal(authorize(row, false), 'OWNER_APPROVAL_REQUIRED')
     assert.equal(authorize({ ...row, title: 'Check exports' }, true), 'stale')
     assert.equal(authorize(row, true), 'approved')
-  })
-
-  test('preview and save are scoped board operations with no station or run mutations', () => {
-    for (const part of ['board_swimlanes', 'set_board_swimlanes', 'current write authority',
-      'stations and run status stayed unchanged', 'Grouping never moves a story or starts a run']) {
-      assert.ok(tools.includes(part), part)
-    }
-    const scope = { factory: 'fixture', workflow: 'wf2' }
-    const board = { mode: 'none', station: 'Development', run: { id: 9, status: 'running' } }
-    const preview = { ...scope, ...example(tools, 'group_by') }
-    const save = { ...scope, ...example(tools, 'mode') }
-    const before = structuredClone(board)
-    const read = ({ group_by } = {}) => group_by ?? board.mode
-    const write = ({ mode }, authorized) => {
-      if (authorized) board.mode = mode
-    }
-    assert.deepEqual(preview, { ...scope, group_by: 'priority' })
-    assert.deepEqual(save, { ...scope, mode: read(preview) })
-    write(save, false)
-    assert.deepEqual(board, before)
-    write(save, true)
-    assert.equal(read(), 'priority')
-    assert.deepEqual(board, { ...before, mode: 'priority' })
   })
 }

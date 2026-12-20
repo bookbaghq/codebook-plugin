@@ -5,6 +5,10 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.51.1 (2026-12-20)
+
+- Swimlanes are gone from CodeBook, so the manager's guidance no longer names `board_swimlanes`, `set_board_swimlanes` or a story's `lane`. They only drew the board. Use `work_orders` to see how far a feature has got.
+
 ## 0.51.0 (2026-12-19)
 
 For the CodeBook with warehouses and factories. It needs that CodeBook and does not work with the one before it.
