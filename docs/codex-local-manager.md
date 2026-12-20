@@ -101,7 +101,7 @@ A Codex station worker follows the same [knowledge contract](../skills/factory-m
 - MadeBook supplies only the policy and approval constraints configured for this factory.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
-The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reports missing or stale guidance with `report_knowledge_gap`. When the connection does not offer one of them, it names the missing operation, records the gap with `run_note` and continues. The supervisor's own notes and the factory notes are never handed to a worker, beyond the standing decisions in its brief.
+The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reads the factory's memory with `factory_memory` when a title in its brief fits, and suggests what the run taught it with `suggest_memory`. When the connection does not offer one of them, it names the missing operation, records what it learned with `run_note` and continues. The supervisor's own notes and Manager memory are never handed to a worker.
 
 **Check what you have.** Record what you observe, not what a guide says:
 
@@ -111,7 +111,7 @@ codex mcp list
 python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 ```
 
-`codex mcp list` must show the signed-in `codebook` server. In a Codex session, `/mcp` lists the tools that connection really offers: look for `run_knowledge_index`, `retrieve_run_knowledge` and `report_knowledge_gap`. `status` reports the running supervisor, whose version is the `version` in the `.claude-plugin/plugin.json` of the package it was started from. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. The contract and the station prompt above are in package source from 0.34.0. A running supervisor uses them only after you stop it and start it again from that package.
+`codex mcp list` must show the signed-in `codebook` server. In a Codex session, `/mcp` lists the tools that connection really offers: look for `run_knowledge_index`, `retrieve_run_knowledge`, `factory_memory` and `suggest_memory`. `status` reports the running supervisor, whose version is the `version` in the `.claude-plugin/plugin.json` of the package it was started from. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. The contract and the station prompt above are in package source from 0.34.0. A running supervisor uses them only after you stop it and start it again from that package.
 
 **The contract as a Codex skill.** From the package, `node skills/factory-manager/scripts/read-knowledge-guidance.mjs project codex` prints the file for `.agents/skills/codebook-knowledge-contract/SKILL.md`. You place the file yourself, never over one you already have. The file enables no connector and gives no identity, permission or tool. The connected manager in Codex or ChatGPT presents pending owner questions and applies your answer to the change you reviewed. Claude Code provides the Factory pane, `/factory` commands and a shell hook for direct Git publication.
 

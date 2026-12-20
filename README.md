@@ -462,9 +462,10 @@ manager's to decide. Anything that spends, deletes or changes the factory waits 
 for a station that writes code, a smaller one where it is enough), and says which in one line. CodeBook picks none and
 keeps no model per station; it records the model each run reports.
 
-**Factory notes.** The owner's standing decisions about how the factory works are kept as factory notes in CodeBook
-(`factory_notes`, `save_factory_note`). The manager reads them first, saves a new decision when you state one, and every
-station's brief carries the standing ones.
+**The factory's memory.** What the factory has learned is kept in CodeBook, where everyone who can open the factory sees
+it: **Factory memory** for every agent, **Manager memory** for the owner's decisions, and **Learning** for what agents
+suggest. The manager reads it first, saves a decision when you state one, and keeps or drops each suggestion
+(`factory_memory`, `save_memory`, `suggest_memory`, `decide_memory`).
 
 ## Connected apps and tools
 
@@ -478,11 +479,11 @@ Each product owns one thing, by the owner's decision of 25 Nov 2026:
 - MadeBook supplies only the policy and approval constraints configured for this factory. If its PR verdict requests story risk, the manager can answer directly from the frozen story and matching publication [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk). TokenFox is optional. Configure the MadeBook manager connection separately from worker clients, or have an authorized admin enter the verified answer on the PR.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
-The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. It reports missing or stale guidance as a proposed correction, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and the factory notes are never handed to a worker beyond the standing decisions in its brief.
+The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. When the run taught it something the next agent should know, it suggests a memory, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and Manager memory is never handed to a worker.
 
 | | Where it stands |
 | --- | --- |
-| Shipped in CodeBook | A claimed brief carries `knowledge`, and the connector answers `run_knowledge_index`, `retrieve_run_knowledge`, `report_knowledge_gap`, `list_knowledge_gaps`, `read_knowledge_gap` and `read_verified_lessons` (seen on app.codebook.work on 28 Nov 2026). |
+| Shipped in CodeBook | A claimed brief carries `knowledge`, and the connector answers `run_knowledge_index` and `retrieve_run_knowledge`. Since 20 Dec 2026 the brief also carries `memory`, and the connector answers `factory_memory` and `suggest_memory`. |
 | In this package's source | The contract, its selector and both skill projections, from version 0.34.0. |
 | Decided, not yet shipped | MadeBook as the only home of policy and approvals. A factory linked to MadeBook can still receive its governed brief the earlier way, so follow what the current brief and tools return. The self-fixing rule for tool problems is a separate story and is not in this package yet. |
 

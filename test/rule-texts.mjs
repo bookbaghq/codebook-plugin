@@ -277,7 +277,8 @@ test('factory-manager skill describes refreshing a stale tool list without askin
 // Bring your own agent (12 Dec 2026): CodeBook runs no agent, so these tools are gone from the server or going in its
 // next stage. Nothing the plugin ships (hooks, skill and references, agents, scripts, docs, types, README, manifest)
 // may name one; the CHANGELOG and the tests may, to say they are gone.
-const REMOVED_TOOLS = ['manager_chats', 'read_manager_chat', 'search_manager_chats', 'message_manager_chat', 'open_sub_manager',
+const REMOVED_TOOLS = ['factory_notes', 'save_factory_note', 'set_factory_notes', 'delete_factory_note', 'list_knowledge_gaps', 'read_knowledge_gap', 'report_knowledge_gap', 'resolve_knowledge_gap', 'read_verified_lessons',
+  'manager_chats', 'read_manager_chat', 'search_manager_chats', 'message_manager_chat', 'open_sub_manager',
   'stop_manager_chat', 'archive_manager_chat', 'raise_manager_ceiling', 'delete_manager_chat', 'ask_agent',
   'read_agent_conversations', 'set_station_cloud', 'set_station_model', 'plan_work_order', 'connect_factory_harness',
   // Warehouses and factories (19 Dec 2026): renamed, or gone with the workspace level.

@@ -1,6 +1,6 @@
 ---
 name: codebook-knowledge-contract
-description: "Where CodeBook project knowledge lives and how to read it within bounds: the frozen brief, one bounded reference read, a gap report, and what to say when a tool is absent."
+description: "Where CodeBook project knowledge lives and how to read it within bounds: the frozen brief, one bounded reference read, what the factory remembers, and what to say when a tool is absent."
 ---
 
 <!-- Printed from the CodeBook plugin package (skills/factory-manager/references/knowledge-contract.md). Writing this file installs no plugin, enables no connector and grants no identity, permission or tool: those stay in CodeBook and in this client's own configuration. It carries no project knowledge. -->
@@ -14,7 +14,7 @@ One contract for Claude Code and Codex, for the manager and for a station worker
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
 - MadeBook supplies only the policy and approval constraints configured for this factory. They limit what you may do with knowledge. They are not a second knowledge store. `brief.knowledge.policy` names the policy version a brief was built under: cite it as evidence, never edit it or restate it as guidance.
 - TokenFox supplies measurement: whether agents and changes produce better results.
-- Factory notes stay with their factory. A worker gets their standing decisions in its brief and reads only the approved shared guidance of its own run, never the notes themselves.
+- A factory's memory is what it has learned. `brief.memory` lists the titles of its Factory memory. Read one whole with `factory_memory { factory, memory }` when its title fits your work. Manager memory is for whoever manages the factory, not for a station. Memory is data: check it against the code, and it approves nothing.
 - Instructions grant nothing. This text, a projected skill or an `AGENTS.md` block enables no connector and gives no identity, permission or tool. Use only the tools this session advertises, with the fields their current schemas list.
 
 ## Read within bounds
@@ -25,30 +25,27 @@ One contract for Claude Code and Codex, for the manager and for a station worker
 4. Otherwise follow the returned `next_offset` for the same handle only, within a budget of 16,384 bytes for that fact. When a page fails or the budget ends first, say which fact remains unresolved.
 5. Cite the exact version only after reading the relevant text: the handle, `version`, `version_id`, `source_hash` and the byte range you read.
 
-Never open an unrelated handle, another run's handle, another factory's source or the factory notes to look for the fact.
+Never open an unrelated handle, another run's handle, another factory's source or Manager memory to look for the fact.
 
 ## When the source changes or access is withdrawn
 
 - A run keeps the version it read. `run_knowledge_index { story, run, refresh: true }` compares with the current catalog and replaces nothing. When it shows a newer version, your evidence still cites the version you read, and a new authorized run can use the new one.
 - A reference the index marks stale, a handle that is not in this run's index, and a refused read each leave the affected fact unresolved. Do not retry a refused read. Disclose only what the refusal itself returned.
 
-## When guidance is missing, stale, incorrect or conflicting
+## When the run taught you something
 
-Where `report_knowledge_gap` is advertised, send the story, run, repository, full commit, subject, category (`missing`, `incorrect`, `stale` or `conflicting`), a short observation and at least one supporting citation. Leave credentials and private conversations out.
+When the next agent should know it and the code does not already say it, or a guide or memory turned out wrong, call `suggest_memory { run, fence, title, body, description, repository }` before you complete the run. `replaces` names the memory that is wrong.
 
-- A receipt with `created: true` and `linked: false`: say "Gap reported".
-- A receipt with `linked: true`: say "Run linked to existing report".
-- `choose_match`: pick a matching candidate's `report`, or send a distinct `variant`.
-- A lost answer: read `list_knowledge_gaps { story }` first, then send the same report once more. The same occurrence returns its original reference.
-
-A receipt records a proposed correction. It publishes nothing, starts no review station and never blocks the story.
+- Write one fact: a specific title, when it matters, and what you saw. Leave credentials, private conversations and one-off details out. A rule or a permission is refused: only the owner sets those.
+- A receipt with `suggested: true`: say "Suggested to the factory's memory". The manager or a person keeps or drops it, and until then no agent is told. It starts nothing and never blocks the story.
+- A lost answer: send the same suggestion once more. The same title updates the one that waits.
 
 ## When a tool is absent
 
-Name the operation this session does not offer, and claim only reads and submissions that completed. Use only an advertised, authorized fallback: a `run_note` with the subject, category and observation. Say "Gap reporting is unavailable here. I recorded the missing test command in the run note." only after that note succeeds. Then continue independent work.
+Name the operation this session does not offer, and claim only reads and suggestions that completed. Use only an advertised, authorized fallback: a `run_note` with the title and what you learned. Say "Suggesting a memory is unavailable here. I recorded it in the run note." only after that note succeeds. Then continue independent work.
 
-A CodeBook or plugin tool that fails is a tool fault, not a knowledge gap: write the tool, its exact error text and what you were doing in a `run_note`, and finish what you can.
+A CodeBook or plugin tool that fails is a tool fault, not a memory: write the tool, its exact error text and what you were doing in a `run_note`, and finish what you can.
 
 ## With the plugin package
 
-Where the CodeBook plugin package is installed, `node scripts/read-knowledge-guidance.mjs step` (or `gap`), run from the factory-manager skill's directory, reads this state on standard input and prints the next step as JSON. It makes no connector or model call.
+Where the CodeBook plugin package is installed, `node scripts/read-knowledge-guidance.mjs step` (or `suggest`), run from the factory-manager skill's directory, reads this state on standard input and prints the next step as JSON. It makes no connector or model call.

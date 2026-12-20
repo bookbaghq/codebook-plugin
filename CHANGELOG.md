@@ -5,6 +5,14 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.52.0 (2026-12-20)
+
+For the CodeBook with the factory's memory. It needs that CodeBook.
+
+- Factory notes are now the **factory's memory**, and everyone who can open the factory sees all of it. The manager reads Manager memory first, saves your decisions there, and keeps or drops what agents suggest.
+- A station's agent reads what the factory has learned (`factory_memory`) and suggests what its run taught it (`suggest_memory`). This replaces knowledge-gap reports.
+- The guidance no longer names `factory_notes`, `save_factory_note`, `set_factory_notes`, `delete_factory_note`, `report_knowledge_gap` or `list_knowledge_gaps`: CodeBook removed them.
+
 ## 0.51.1 (2026-12-20)
 
 - Swimlanes are gone from CodeBook, so the manager's guidance no longer names `board_swimlanes`, `set_board_swimlanes` or a story's `lane`. They only drew the board. Use `work_orders` to see how far a feature has got.
