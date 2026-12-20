@@ -27,7 +27,7 @@ Never open an unrelated handle, another run's handle, another factory's source o
 
 ## When the run taught you something
 
-When the next agent should know it and the code does not already say it, or a guide or memory turned out wrong, call `suggest_memory { run, fence, title, body, description, repository }` before you complete the run. `replaces` names the memory that is wrong.
+When the next agent should know it and the code does not already say it, or a guide or memory turned out wrong, call `suggest_memory { run, fence, title, body, description }` before you complete the run. `replaces` names the memory that is wrong.
 
 - Write one fact: a specific title, when it matters, and what you saw. Leave credentials, private conversations and one-off details out. A rule or a permission is refused: only the owner sets those.
 - A receipt with `suggested: true`: say "Suggested to the factory's memory". The manager or a person keeps or drops it, and until then no agent is told. It starts nothing and never blocks the story.

@@ -309,30 +309,17 @@ def owner_question(item, question, arguments, **fields):
     return record
 
 
-def development_route(config, brief, status, story):
-    """A host assignment never authorizes a new story or an unrelated checkout."""
-    routes = config.get("development_routes", {})
-    fields = status.get("story") or {}
-    selected = {name for name, route in routes.items()
-                if {story, fields.get("reference")} & set(route.get("stories", []))}
-    declared = {row["repository"].lower() for row in (status.get("working_on") or {}).get("work", [])
-                if row.get("source") == "declared" and isinstance(row.get("repository"), str)}
-    assigned = fields.get("repository")
-    if isinstance(assigned, dict):
-        assigned = assigned.get("full_name") or assigned.get("name")
-    if isinstance(assigned, str) and REPOSITORY.fullmatch(assigned):
-        declared.add(assigned.lower())
-    names = selected | declared
-    if len(names) != 1:
-        return None, "Set one unambiguous repository assignment for this story."
-    repo = next(iter(names))
+def development_route(config, brief):
+    """The checkout of the factory's one repository. A host assignment never authorizes an unrelated checkout."""
+    repositories = brief.get("repositories") or []
+    if len(repositories) != 1:
+        return None, "The factory has no repository CodeBook can use."
+    repo = str(repositories[0].get("name") or "").lower()
     origins = {"https://github.com/" + repo, "https://github.com/" + repo + ".git"}
-    allowed = any(row.get("name", "").lower() == repo and row.get("writable") is True
-                  and (row.get("url") or "").lower() in origins
-                  for row in brief.get("repositories", []))
+    allowed = repositories[0].get("writable") is True and (repositories[0].get("url") or "").lower() in origins
     if not allowed or not REPOSITORY.fullmatch(repo):
-        return None, "The story repository is unavailable for writes in this workflow."
-    route = routes.get(repo)
+        return None, "The factory's repository is unavailable for writes in this workflow."
+    route = config.get("development_routes", {}).get(repo)
     if not route:
         return None, f"Configure a Development route for {repo} or hand this run to an eligible host."
     binding = config.get("git_pairings", {}).get(repo)
@@ -573,7 +560,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
                     and parse_qs(uri.query).get("card") == [story] and board.isascii() and board.isdecimal()):
                 candidate["url"] = "https://app.codebook.work" + uri.path + "?card=" + story + "&board=" + board
         if candidate.get("station") == "Development":
-            route, problem = development_route(config, brief, status, story)
+            route, problem = development_route(config, brief)
             candidate.update(development=True, route=route, capability_problem=problem)
         ready.append(candidate)
     return ready, "Waiting for fresh eligible local work in this scope."
@@ -1678,8 +1665,8 @@ def main():
         parser.error("repository routes must be configured with the route command")
     if args.action in ("follow", "retry") and not args.story:
         parser.error("follow/retry requires --story")
-    if args.story and args.action not in ("follow", "start", "retry", "route"):
-        parser.error("--story is valid on start, follow, retry or route")
+    if args.story and args.action not in ("follow", "start", "retry"):
+        parser.error("--story is valid on start, follow or retry")
     if args.manage_ready and args.action != "start":
         parser.error("--manage-ready is an option for start")
     if args.cwd and args.action != "start":
@@ -1762,11 +1749,10 @@ def main():
             routes = dict(config.get("development_routes", {}))
             if any(r["checkout"] == checkout and name != args.repo for name, r in routes.items()):
                 parser.error("each repository must have its own isolated checkout")
-            rows = sorted(set(args.story))
-            if len(rows) > 64 or (args.repo not in routes and len(routes) >= 64):
-                parser.error("use at most 64 stories per route and 64 routes per workflow")
+            if args.repo not in routes and len(routes) >= 64:
+                parser.error("use at most 64 routes per workflow")
             routes[args.repo] = {"repository": args.repo, "checkout": checkout, "permissions": args.permissions,
-                                 "config_profile": args.config_profile, "stories": rows, "revision": time.time_ns()}
+                                 "config_profile": args.config_profile, "revision": time.time_ns()}
             save(folder/"control.json", {**config, "development_routes": routes})
             print("Development route recorded. The supervisor verifies the repository and probes the selected sandbox before dispatch.")
             return

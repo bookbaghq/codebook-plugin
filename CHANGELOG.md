@@ -5,6 +5,13 @@ not yet in a released version.
 
 ## Unreleased
 
+For the CodeBook where a factory has exactly one repository. It needs that CodeBook.
+
+- A factory has **one repository**, chosen at Bookbag when the factory is made. Nothing in the plugin connects or chooses one: `connect_repository` is gone, and `create_factory` takes the `repository`.
+- The tools that took a repository no longer do: `update_card`, `save_memory`, `suggest_memory`, `feature_map`, `set_feature_map`, `propose_agents_block`, `read_agent_rules`, `change_factory_setting`, `pair_run_here_git` and `unpair_run_here_git`.
+- The host's rules are read with `factory_guide { governance: true }` instead of `governance_repository`.
+- The Codex supervisor works on the factory's repository. `route` no longer takes `--story`.
+
 ## 0.52.0 (2026-12-20)
 
 For the CodeBook with the factory's memory. It needs that CodeBook.

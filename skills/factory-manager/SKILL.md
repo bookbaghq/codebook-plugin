@@ -10,7 +10,7 @@ description: "Manage CodeBook factory work in this session: an existing Run here
 alone with Yes and No. Wait before asking anything about scope, workflows or folders, calling manager tools
 or editing. Use the client’s question tool or ask in chat. A missing dialog or a dismissed question gives no consent.
 Honor an explicit choice without asking. With No or "outside the factory", work directly and skip this skill.
-With Yes or an explicit factory request, continue below. Use one choice across repositories and follow-ups
+With Yes or an explicit factory request, continue below. Use one choice across follow-ups
 for this job. Ask again for a new job. Reads and assigned station work skip the question.
 
 ## Request the CodeBook manager
