@@ -134,7 +134,7 @@ test('the store is one JSON file under the home folder: a folder is saved with i
   // A factory with no settings here has the default: 3 runs at once.
   expect(factorySettings(computer, 'f1')).toEqual({ factory: 'f1', name: null, runsAtOnce: 3 })
   expect(repoKey('git@github.com:Acme/Shop.git')).toBe('acme/shop')
-  expect(repoKey('https://gitlab.example.com/group/sub/project.git')).toBe('group/sub/project')
+  expect(repoKey('https://github.example.com/Acme/Web.git')).toBe('acme/web')
 })
 
 test('two sessions writing at once both keep their change: a write lands only on the version it read', async ($, on) => {

@@ -38,7 +38,7 @@
   "factory_board": ["factory!","workflow","backlog_offset","backlog_revision","backlog_limit"],
   "factory_dashboard": ["factory!","days"],
   "factory_events": ["factory!","after","limit","workflow","kinds"],
-  "factory_guide": ["factory!","workflow","agent","assignment","exclude","one_time","governance","target_branch","pull_request","connection","connection_tool","connection_offset","backlog_offset","backlog_limit"],
+  "factory_guide": ["factory!","workflow","agent","assignment","exclude","one_time","governance","target_branch","connection","connection_tool","connection_offset","backlog_offset","backlog_limit"],
   "factory_memory": ["factory!","memory","kind","state","query","limit","offset"],
   "factory_operations": ["factory!"],
   "feature_map": ["factory!"],

@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.53.1 (2026-12-20)
+
+- The guidance no longer mentions GitLab: a factory's repository is on GitHub, through Bookbag. `factory_guide { governance: true }` no longer takes `pull_request`, which only served GitLab approvals.
+
 ## 0.53.0 (2026-12-20)
 
 For the CodeBook where a factory has exactly one repository. It needs that CodeBook.
