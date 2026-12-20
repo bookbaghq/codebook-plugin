@@ -744,7 +744,7 @@ def owner_question_handoff():
         # A factory-wide question (a setting asked on the factory) reaches its owner whatever stories are assigned.
         manager.config = dict(scope, stories=[], manage_ready=False)
         factory_question = question(story=None, workflow=None, question_id=60, reserved="settings",
-                                    question="Turn on Send to EvalBook for this factory?")
+                                    question="Turn on Send to TokenFox for this factory?")
         manager.observe_settings_questions({"for_person": [factory_question]})
         assert manager.state["settings_questions"] == {f"question:{scope['factory']}:escalation:60": {
             "question_id": 60, "question": factory_question["question"],
@@ -912,7 +912,7 @@ def question_watcher_lifecycle():
                "story": {"story": "adopted"}, "on_you": True, "delivery": "chat", "reserved": True,
                "answer_with": ["answer_question"], "question_id": 7, "question": "Approve the purchase?"}
         factory_wide = {**row, "story": None, "workflow": None, "question_id": 12, "reserved": "settings",
-                        "question": "Turn on Send to EvalBook for this factory?"}
+                        "question": "Turn on Send to TokenFox for this factory?"}
         cfg = {"questions_only": True, "questions": [row, factory_wide, row, factory_wide,
                 {**factory_wide, "delivery": None, "question_id": 13}, {**row, "on_you": False, "question_id": 8},
                 {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},

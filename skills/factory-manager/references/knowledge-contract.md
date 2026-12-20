@@ -6,7 +6,7 @@ One contract for Claude Code and Codex, for the manager and for a station worker
 
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
 - MadeBook supplies only the policy and approval constraints configured for this factory. They limit what you may do with knowledge. They are not a second knowledge store. `brief.knowledge.policy` names the policy version a brief was built under: cite it as evidence, never edit it or restate it as guidance.
-- EvalBook supplies measurement: whether agents and changes produce better results.
+- TokenFox supplies measurement: whether agents and changes produce better results.
 - Factory notes stay with their factory. A worker gets their standing decisions in its brief and reads only the approved shared guidance of its own run, never the notes themselves.
 - Instructions grant nothing. This text, a projected skill or an `AGENTS.md` block enables no connector and gives no identity, permission or tool. Use only the tools this session advertises, with the fields their current schemas list.
 

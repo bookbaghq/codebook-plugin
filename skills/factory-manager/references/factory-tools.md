@@ -8,7 +8,7 @@
 
 ## 7. Measuring the work with TokenFox
 
-For usage, sessions or problems, look up the relevant enabled tool in the TokenFox skill (some labels still say EvalBook). Check `sent_automatically` and `you_report` first. CodeBook delivers monitored station sessions, traces and test runs when sharing is enabled. Skip duplicate reports even if generic provider guidance suggests a manual submission. Never install a personal exporter for a factory connection. Missing measurements stay unknown.
+For usage, sessions or problems, look up the relevant enabled tool in the TokenFox skill. Check `sent_automatically` and `you_report` first. CodeBook delivers monitored station sessions, traces and test runs when sharing is enabled. Skip duplicate reports even if generic provider guidance suggests a manual submission. Never install a personal exporter for a factory connection. Missing measurements stay unknown.
 
 When the connection offers `completed_work`, use it for TokenFox **Token reports**. Set `work` to `stories` or `prs` and search with `q` (story ID, title, repository or #PR). Select `days` (1, 7, 30 or 90), `coverage` (all, linked, missing), and optionally harness, user, model, repository, team or workflow. Follow `next_offset` with `offset`. Pass a row id as `item` for its UTC series and breakdown. Never assign averages to missing rows or add story and PR views together.
 
@@ -43,7 +43,7 @@ and is refused changes.
   acknowledges or resolves an alert. Read the available settings in `factory_guide.settings`. How far you go alone is the `goes_alone` setting, changed like any other on the owner's yes. The owner controls the kill switch and emergency revoke on the website.
 - **Outcomes**: `outcomes { factory, story }` says what became of one finished story. When the person tells you shipped
   work broke production or had to be redone, offer `report_outcome { story, kind: "production_issue" |
-  "human_override" | "deployed" | "rolled_back", note }`: it is recorded on the story and told to EvalBook when linked,
+  "human_override" | "deployed" | "rolled_back", note }`: it is recorded on the story and told to TokenFox when linked,
   so ask first.
 - **The dashboard**: `factory_dashboard { factory, days }` — productivity and spending. Use it to answer "how much is
   the factory getting done, and what does it use?".

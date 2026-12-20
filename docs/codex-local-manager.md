@@ -99,7 +99,7 @@ A Codex station worker follows the same [knowledge contract](../skills/factory-m
 
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
 - MadeBook supplies only the policy and approval constraints configured for this factory.
-- EvalBook supplies measurement: whether agents and changes produce better results.
+- TokenFox supplies measurement: whether agents and changes produce better results.
 
 The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reports missing or stale guidance with `report_knowledge_gap`. When the connection does not offer one of them, it names the missing operation, records the gap with `run_note` and continues. The supervisor's own notes and the factory notes are never handed to a worker, beyond the standing decisions in its brief.
 
@@ -117,7 +117,7 @@ python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 
 ## Station usage
 
-The supervisor reads the final native counters for its assigned turn and sends one fenced receipt through CodeBook. It exports counts only to EvalBook projects whose trace sharing was on when the run finished. An unmeasured run stays unknown. Delivery retries and idle observation run in the supervisor process. The private supervisor status shows outstanding receipts under `usage_pending`. Interactive chats outside an assigned station have separate usage.
+The supervisor reads the final native counters for its assigned turn and sends one fenced receipt through CodeBook. It exports counts only to TokenFox projects whose trace sharing was on when the run finished. An unmeasured run stays unknown. Delivery retries and idle observation run in the supervisor process. The private supervisor status shows outstanding receipts under `usage_pending`. Interactive chats outside an assigned station have separate usage.
 
 Each new station starts a fresh thread with a 64,000-token automatic compaction threshold. This applies only to supervisor-created threads. Store the task checkpoint, repository revision and evidence on the story so the next station can retrieve what it needs.
 

@@ -26,7 +26,7 @@ const CLIENTS = ['claude_code', 'codex']
 const OWNERSHIP = [
   'CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.',
   'MadeBook supplies only the policy and approval constraints configured for this factory.',
-  'EvalBook supplies measurement: whether agents and changes produce better results.',
+  'TokenFox supplies measurement: whether agents and changes produce better results.',
 ]
 const PRIVACY = [
   'Factory notes stay with their factory.',
@@ -62,7 +62,7 @@ function integrationPolicies() {
   assert.ok(skill.includes('[knowledge contract](references/knowledge-contract.md)'))
   assert.ok(worker.includes('[knowledge contract](../skills/factory-manager/references/knowledge-contract.md)'))
   for (const [name, text] of [['The manager skill', skill], ['The factory-worker agent', worker]]) {
-    for (const part of ['Project knowledge is CodeBook\'s', 'frozen brief', 'MadeBook supplies only configured policy and approval', 'EvalBook']) {
+    for (const part of ['Project knowledge is CodeBook\'s', 'frozen brief', 'MadeBook supplies only configured policy and approval', 'TokenFox']) {
       assert.ok(text.includes(part), `${name} does not say: ${part}`)
     }
   }
@@ -80,7 +80,7 @@ function integrationPolicies() {
   for (const part of ['Project knowledge is CodeBook\'s: start from the frozen brief and make no knowledge call when it answers.',
     'retrieve_run_knowledge in pages of at most 8192 bytes', 'cite only the version you read', 'report_knowledge_gap when this session advertises it',
     'When a knowledge tool is absent, name it, record the gap with run_note and continue.',
-    'MadeBook supplies only configured policy and approvals, EvalBook measures, and the factory notes are not worker guidance: their standing decisions are in the brief.']) {
+    'MadeBook supplies only configured policy and approvals, TokenFox measures, and the factory notes are not worker guidance: their standing decisions are in the brief.']) {
     assert.ok(codex.includes(part), `the Codex station prompt does not say: ${part}`)
   }
 

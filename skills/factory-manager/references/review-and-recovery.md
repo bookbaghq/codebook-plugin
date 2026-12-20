@@ -19,7 +19,7 @@ Read the relevant case for a person review, waiting question, failed run or fina
   story reaches the person's station, so they decide here and never have to open app.codebook.work. A yes approves
   with `approve_station`; never move the card with `send_card` (to Done or anywhere) in place of an approval: that
   skips the station and CodeBook's merge rules.
-- **A run waiting for EvalBook** (`waiting.on: "evalbook"`): the station's EvalBook suite is evaluating the change;
+- **A run waiting for TokenFox** (`waiting.on: "evalbook"`): the station's TokenFox suite is evaluating the change;
   nobody here answers it. Say so, and follow the story until it moves.
 - **A question from a run**: an agent's `request_person` (`waiting.question`), the manager's `ask_person` or an
   escalation (`story_status.question`), or a `needs_you` item. The plugin wakes this session with "CodeBook: #57 has a

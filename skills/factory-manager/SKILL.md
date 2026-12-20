@@ -52,7 +52,7 @@ For host-specific actions read only the relevant reference.
 - For AgentSmith checks, keep native session usage with the worker that holds the claim. When `verification_contract.harness` is true, set `verification.harness` to `agentsmith`. Omit that field on other claims.
 - Keep each station’s local helpers under the worker that holds its claim. Have that worker wait for its helpers and record the exact PR as a pull_request artifact on the publishing run. For a separate station, dispatch a new worker with its own claim. Use the host’s measured usage and estimated costs. Leave an unavailable measurement unknown.
 - For a TokenFox story or PR chart, use the enabled `completed_work` tool with `work`, `q`, `days` and optional `item`. See [Token reports](references/factory-tools.md#7-measuring-the-work-with-tokenfox) for filters and automatic usage delivery.
-- Project knowledge is CodeBook's. Start from the frozen brief. MadeBook supplies only configured policy and approvals. TokenFox (formerly EvalBook) measures results. Use only the knowledge tools this session advertises. The factory notes are not project guidance, and a worker never reads them: their standing decisions reach its brief. See the [knowledge contract](references/knowledge-contract.md).
+- Project knowledge is CodeBook's. Start from the frozen brief. MadeBook supplies only configured policy and approvals. TokenFox measures results. Use only the knowledge tools this session advertises. The factory notes are not project guidance, and a worker never reads them: their standing decisions reach its brief. See the [knowledge contract](references/knowledge-contract.md).
 
 ## 4c. A call refused for a stale tool list
 
