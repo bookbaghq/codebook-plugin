@@ -15,11 +15,10 @@ export function registerTaskCardTests(test, worker, manager) {
   const [helper, lead] = worker.split('Station lead.')
   const tools = manager.split('## 10. Tasks and swimlanes')[1]
 
-  test('the lead sends run_tasks batches for its own plan, with richer fields only when supported', () => {
+  test('the lead sends run_tasks batches for its own plan, with requirements, progress and findings', () => {
     assert.ok(!helper.includes('run_tasks'))
-    for (const text of ['run_tasks', 'run and fence', 'If absent, continue without it', 'reuse unchanged titles',
+    for (const text of ['run_tasks', 'run and fence', 'reuse unchanged titles',
       'other authors’ tasks and acceptance criteria untouched', 'Ticks never prove a criterion',
-      'only `plan` and `done`', 'lack or explicitly reject these fields', 'Never fall back on a lease or permission refusal',
       'read back the task card before retrying']) assert.ok(lead.includes(text), text)
 
     const task = 'Check export'
@@ -27,12 +26,9 @@ export function registerTaskCardTests(test, worker, manager) {
     const finish = { run: 1, fence: 2, done: [task] }
     const start = { ...plan, ...example(lead, 'describe'), ...example(lead, 'status') }
     const end = { ...finish, ...example(lead, 'note') }
-    // Stand in for the modern and plan-only connector schemas. Refuse
-    // unsupported fields before applying any part of a batch.
-    const runTasks = (rows, call, rich) => {
-      const keys = ['run', 'fence', 'plan', 'done']
-      if (rich) keys.push('status', 'describe', 'note')
-      if (Object.keys(call).some(k => !keys.includes(k))) return 'unsupported'
+    // Stand in for the connector: unknown fields and another fence are refused before any part of a batch is applied.
+    const runTasks = (rows, call) => {
+      if (Object.keys(call).some(k => !['run', 'fence', 'plan', 'done', 'status', 'describe', 'note'].includes(k))) return 'unsupported'
       if (call.run !== 1 || call.fence !== 2) return 'refused'
       for (const title of call.plan ?? []) rows[title] ??= { status: 'todo' }
       for (const { task, status } of call.status ?? []) rows[task].status = status
@@ -41,20 +37,12 @@ export function registerTaskCardTests(test, worker, manager) {
       for (const title of call.done ?? []) rows[title].status = 'done'
       return 'ok'
     }
-    for (const rich of [true, false]) {
-      const rows = {}
-      for (const call of [start, end]) {
-        const { describe, status, note, ...basic } = call
-        const result = runTasks(rows, call, rich)
-        assert.equal(result, rich ? 'ok' : 'unsupported')
-        if (result === 'unsupported') assert.equal(runTasks(rows, basic, rich), 'ok')
-        if (call === start) assert.equal(rows[task].status, rich ? 'inprogress' : 'todo')
-      }
-      assert.deepEqual(rows[task], rich
-        ? { status: 'done', description: 'Verify the CSV headers', note: 'The CSV headers match' }
-        : { status: 'done' })
-      assert.equal(runTasks(rows, { ...plan, fence: 3 }, rich), 'refused')
-    }
+    const rows = {}
+    assert.equal(runTasks(rows, start), 'ok')
+    assert.equal(rows[task].status, 'inprogress')
+    assert.equal(runTasks(rows, end), 'ok')
+    assert.deepEqual(rows[task], { status: 'done', description: 'Verify the CSV headers', note: 'The CSV headers match' })
+    assert.equal(runTasks(rows, { ...plan, fence: 3 }), 'refused')
   })
 
   test('the manager distinguishes unavailable reads and gates deletion on exact title and owner approval', () => {

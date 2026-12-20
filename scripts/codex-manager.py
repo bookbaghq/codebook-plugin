@@ -569,7 +569,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
             uri = urlsplit(status.get("url") or "")
             board = parse_qs(uri.query).get("board", [""])[0]
             if (uri.scheme == "https" and uri.netloc == "app.codebook.work"
-                    and re.fullmatch(r"/workspace/[A-Za-z0-9_-]+/factory/"+re.escape(config["factory"]), uri.path)
+                    and uri.path == "/factories/" + config["factory"] + "/board"
                     and parse_qs(uri.query).get("card") == [story] and board.isascii() and board.isdecimal()):
                 candidate["url"] = "https://app.codebook.work" + uri.path + "?card=" + story + "&board=" + board
         if candidate.get("station") == "Development":
@@ -633,15 +633,15 @@ def prompt(scope, item, receipt=None):
             "For one missing fact, read one authorized reference by its handle with retrieve_run_knowledge in pages of "
             "at most 8192 bytes, stop when it is answered and cite only the version you read. Report missing or stale "
             "guidance with report_knowledge_gap when this session advertises it. When a knowledge tool is absent, name it, "
-            "record the gap with run_note and continue. MadeBook supplies only configured policy and approvals, EvalBook "
+            "record the gap with run_note and continue. MadeBook supplies only configured policy and approvals, TokenFox "
             "measures, and the factory notes are not worker guidance: their standing decisions are in the brief. "
-            "When the brief says the factory sends its runs to EvalBook, report each inline pull request comment you post "
+            "When the brief says the factory sends its runs to TokenFox, report each inline pull request comment you post "
             "with run_note as the brief says: the finding as text, with the comment's pull_request_url, comment_url, path and line. "
             "For a factory publication, give the manager the run, frozen brief.card key, reference and risk.level "
             "(or missing), and matching factory_publications receipt. Only the manager answers MadeBook story risk requests. "
             "Never send the full brief, a fence or credentials in the handoff. "
             "After complete_work, read story_status and report that run's evalbook_trace line (its station in stations); "
-            "never ask the person to look at EvalBook to confirm it. "
+            "never ask the person to look at TokenFox to confirm it. "
             "Do not run another station or manager, self-QA, merge or change settings.")
 
 
@@ -1399,12 +1399,9 @@ class Manager:
         return previous != cursor
 
     def note_brief(self, brief):
-        """What a manager brief says about owner questions. The supervisor registers nothing with CodeBook: since
+        """What factory_guide says about owner questions. The supervisor registers nothing with CodeBook: since
         12 Dec 2026 a station is worked by whichever connected session claims it, so there is no connection to select."""
-        settings = brief.get("settings") or {}
-        self.supports_approval_questions = bool(
-            "answer_question" in (brief.get("tools") or {}).get("people", []) or
-            settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
+        self.supports_approval_questions = "answer_question" in (brief.get("tools") or {}).get("people", [])
         if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
             self.observe_settings_questions()
 

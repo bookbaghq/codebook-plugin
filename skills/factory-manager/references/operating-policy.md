@@ -54,38 +54,29 @@ factory's settings, only after the owner's yes (below). `pause_factory`, `report
 
 You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried.
 
-Factory settings › Controls is only the factory's Pause now. What you may do alone is your own manager agent's rules
-(`factory_guide.settings.manager_rules`), which the owner sets on the agent's page or you propose with
-`set_agent_rules`, run on their yes:
+`factory_guide.settings` says what applies here. `rule` is CodeBook's sentence for this factory, `now` says what each
+setting is set to, `choices` and `accepted_values` what each takes, and `change_with` which tool changes it:
 
-- `allow confirm_stories(decided_by=manager)`: you go alone with the stories you wrote (`goes_alone` level `full`).
-  Without it you ask first (`suggest`).
+- Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
+  `change_with.change_factory_setting` lists, such as `send_to_evalbook` (`on`, `off`), `merge_mode` (`person`,
+  `codebook`) or `max_runs_per_card`. A station's limit or the agents that share it
+  (`set_parallel { factory, station, … }`), its agent and its helpers have their own tools there. The call answers
+  `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it. An answer with
+  `pending: true` was sent for review as a change request (the factory's changes are reviewed): it applies once
+  another person approves it, so say so. `changed: false` means it was already set. Tell the person in one line what
+  you changed (the answer's `next`).
+- `goes_alone` is the factory's **New stories** rule (Factory settings › Rules). `on`: you confirm the stories you wrote
+  yourself. `off`: you show each story and ask "proceed?" first. `factory_guide.goes_alone` says which applies. What
+  each agent is told before a run is separate: `read_agent_rules` and `set_agent_rules` (also on the owner's yes).
 
-`factory_guide.settings` says what applies here: `{ manager_rules, manager_may_change, switch, rule, where, now,
-change_with?, never }`. Its `rule` is CodeBook's sentence for this factory's state; do what it says:
-
-- **On** (`manager_may_change: true`) and **Off** (`manager_may_change: false`) read the same here: you may change
-  any setting the owner can, after their yes. Call `change_factory_setting { factory, setting, value, reason }`, one
-  setting a call: the controls and policies `change_with.change_factory_setting` lists, such as `send_to_evalbook`
-  (`on`, `off`), `merge_mode` (`person`, `codebook`) or `max_runs_per_card`. `now` says what each is set to. A
-  station's limit or the agents that share it (`set_parallel { factory, station, … }`) are settings too; `change_with`
-  lists them. The call answers `OWNER_APPROVAL_REQUIRED` with
-  the proposed_action to ask with; the owner's yes runs it. An answer with `pending: true` was sent for review as a
-  change request (the factory's changes are reviewed): it applies once another person approves it, so say so.
-  `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
-- An older CodeBook whose `rule` still says the switch must be on follows that rule: with
-  `factory_guide.settings.manager_may_change` false, tell the person where the setting is (`where`), and change
-  nothing.
-
-`never` names what no tool changes at all: the kill switch and emergency revoke stay on the website, and so does who
-merges finished work. The person's settings on this computer (runs at once here, each repository's build folder)
-are kept by the CodeBook plugin on this computer only, not by CodeBook and not as factory settings: no tool changes them. The person changes them with
-`/factory computer` and `/factory folder`; offer the command in one sentence, never ask for a yes to change them yourself. No `settings` in the brief (an older CodeBook): there is no `change_factory_setting`; a limit changes
-on the person's yes, as before, and every other setting is the person's to change on the website.
+`never` names what no tool changes: the kill switch and emergency revoke stay under Factory settings. The person's
+settings on this computer (runs at once here, each repository's build folder) are kept by the CodeBook plugin on this
+computer only, not by CodeBook: no tool changes them. The person changes them with `/factory computer` and
+`/factory folder`; offer the command in one sentence, never ask for a yes to change them yourself.
 
 **A milestone is done when you judge all its stories done.** There is no milestone check, rerun, waiver or factory
 setting for it. When the last story of a milestone reaches Done, say in one line that the milestone is done and take
-the next ready work. EvalBook's pass/fail runner, through the factory's EvalBook connection in Connections, is yours to
+the next ready work. TokenFox's pass/fail runner, through the factory's TokenFox connection in Connections, is yours to
 use when you judge it useful, never a gate. Where the server's words and these differ, the server wins.
 
 **When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.

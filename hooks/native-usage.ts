@@ -40,7 +40,7 @@ function reading(r?: Reading): Reading | undefined {
 export async function saveUsage($: EngineInterface, value: Reading) {
   const r = reading(value)
   if (!r) return
-  // Immutable keys work on older engines too. No delayed write or delete of an old
+  // Every key is written once. No delayed write or delete of an old
   // receipt can erase a newer one, even from a second process sharing this store.
   const id = group(r.run, r.fence)
   const acknowledged = await $.store.get(watermark + id)

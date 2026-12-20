@@ -8,11 +8,13 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerKnowledgeContractTests } from './knowledge-contract.mjs'
 import { registerTaskCardTests } from './task-cards.mjs'
+import { registerConnectorToolTests } from './connector-tools.mjs'
 import { passingTestFile } from './support/passing-test-file.mjs'
 
 const cases = []
 const test = (name, run) => cases.push({ name, run })
 registerKnowledgeContractTests(test)
+registerConnectorToolTests(test)
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** A file as one line of plain words: line breaks, list markers and Markdown emphasis do not count. */
@@ -108,7 +110,7 @@ test('guide discovery delegates to the server and handles missing skills or cons
   assert.ok(!skill.includes('git worktree add') && !worker.includes('git worktree add'))
 })
 
-test('older claims and disconnected stations do not trigger unadvertised reports', () => {
+test('unmonitored claims and disconnected stations do not trigger unadvertised reports', () => {
   const claim = { brief: { run_here: { execution: {} } }, verification_contract: { cases: true } }
   const note = fields => hostGuidance('claim_work', { ...claim, ...fields })
   for (const fields of [{}, { agent_monitoring: true }, { reporting_version: 2 }]) assert.match(note(fields), /Omit verification/)
@@ -178,9 +180,8 @@ test('person-owned decisions select owner approval guidance', () => {
   assert.match(guidanceFor('confirm_stories', { error: { code: 'FORBIDDEN', goes_alone: { next_action: 'ask_person' } } }), /wait for the person’s yes/)
 })
 
-test('legacy approval metadata preserves ask-first fallback', () => {
-  assert.match(guidanceFor('propose_stories', proposed({ may_confirm_yourself: true })), /decided_by: "manager"/)
-  for (const route of [{ may_confirm_yourself: false }, {}, undefined, { level: 'full', alone: true }, { may_confirm_yourself: 'true' }]) {
+test('a proposal answer with no next action is asked first', () => {
+  for (const route of [{ may_confirm_yourself: true }, { may_confirm_yourself: false }, {}, undefined, { level: 'full', alone: true }, { may_confirm_yourself: 'true' }]) {
     assert.match(guidanceFor('propose_stories', proposed(route)), /wait for the person’s yes/)
   }
   assert.match(guidanceFor('propose_stories', proposed({ next_action: 'unknown', may_confirm_yourself: true })), /Leave this proposal pending/)
@@ -278,7 +279,10 @@ test('factory-manager skill describes refreshing a stale tool list without askin
 // may name one; the CHANGELOG and the tests may, to say they are gone.
 const REMOVED_TOOLS = ['manager_chats', 'read_manager_chat', 'search_manager_chats', 'message_manager_chat', 'open_sub_manager',
   'stop_manager_chat', 'archive_manager_chat', 'raise_manager_ceiling', 'delete_manager_chat', 'ask_agent',
-  'read_agent_conversations', 'set_station_cloud', 'set_station_model', 'plan_work_order', 'connect_factory_harness']
+  'read_agent_conversations', 'set_station_cloud', 'set_station_model', 'plan_work_order', 'connect_factory_harness',
+  // Warehouses and factories (19 Dec 2026): renamed, or gone with the workspace level.
+  'manager_brief', 'manager_memory', 'save_manager_memory', 'set_manager_memory', 'delete_manager_memory', 'list_workspaces',
+  'list_workspace_flows', 'set_workspace_flow']
 
 test('no hook, skill, reference, agent, script or doc names a removed tool', () => {
   const shipped = ['hooks', 'skills', 'agents', 'scripts', 'docs', 'types']

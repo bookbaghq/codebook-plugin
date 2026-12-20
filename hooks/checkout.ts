@@ -17,7 +17,7 @@
 //
 // What is kept on this computer only (local.ts): the build folder of each repository, asked for after Yes to "Use the
 // factory for this?" when none is saved or it has moved, and "I always work outside the factory in this repository"
-// (/factory outside always), which CodeBook no longer keeps.
+// (/factory outside always).
 
 import type { EngineInterface } from 'claude-code'
 
@@ -28,8 +28,7 @@ import { folderAsk, folderNeed, folderQuestion, isOutsideAlways, noteAsked, repo
 export type CheckoutAnswer = {
   repository?: { name?: string; host?: string | null }
   factory_work?: boolean
-  outside?: boolean
-  factories?: { factory?: string; name?: string; outside?: boolean; standing_decisions?: number | null; merge?: { at_done?: boolean; person_station?: string | null; who?: string | null } | null }[]
+  factories?: { factory?: string; name?: string }[]
   instructions?: string | null
   message?: string
 }
@@ -40,17 +39,10 @@ export type Known = {
   at: number
   repository: string
   factoryWork: boolean
-  outside: boolean
   factories: string[]
   instructions: string | null
   /** The ids of the factories working here, when CodeBook said. */
   factoryIds?: string[]
-  /** How many standing decisions the factory has, when CodeBook said. */
-  standing?: number | null
-  /** True only when every factory working here says CodeBook merges at Done and keeps no person's station. */
-  mergesAtDone?: boolean
-  /** Who merges, in one sentence, when it is not CodeBook alone; null when CodeBook did not say. */
-  mergeWho?: string | null
 }
 
 /** A folder that is a git checkout with an origin on a host. */
@@ -139,20 +131,11 @@ function knownOf(key: string, at: number, data: CheckoutAnswer | null): Known | 
   if (data === null || typeof data.factory_work !== 'boolean') return null
   const factories = (data.factories ?? []).map(one => one.name).filter((name): name is string => typeof name === 'string' && name !== '')
   const factoryIds = (data.factories ?? []).map(one => one.factory).filter((id): id is string => typeof id === 'string' && id !== '')
-  const active = (data.factories ?? []).filter(one => one.outside !== true)
-  const mergesAtDone = active.length > 0 && active.every(one => one.merge?.at_done === true && !one.merge.person_station)
-  const keeper = active.find(one => one.merge && !(one.merge.at_done === true && !one.merge.person_station))
-  const mergeWho = keeper?.merge ? (typeof keeper.merge.who === 'string' && keeper.merge.who !== '' ? keeper.merge.who
-    : keeper.merge.person_station ? `a person at the station "${keeper.merge.person_station}"` : 'a person') : null
   return {
     key,
     at,
-    mergesAtDone,
-    standing: (data.factories ?? []).reduce<number | null>((sum, one) => (typeof one.standing_decisions === 'number' && one.standing_decisions >= 0 ? (sum ?? 0) + one.standing_decisions : sum), null),
-    mergeWho,
     repository: data.repository?.name ?? key,
     factoryWork: data.factory_work,
-    outside: data.outside === true,
     factories: [...new Set(factories)],
     instructions: typeof data.instructions === 'string' && data.instructions !== '' ? data.instructions : null,
     factoryIds: [...new Set(factoryIds)],
@@ -188,9 +171,9 @@ function lookup($: EngineInterface, checkout: Checkout): Promise<Known | null> {
 }
 
 /**
- * What CodeBook says about a checkout's repository. An answer kept within the last minute is used as it is. An older
- * one is asked again, waited for one second at most, and used as kept when CodeBook does not answer in time: so a
- * switch the person flipped on the website is seen within a minute, and a session offline keeps what it knew. With
+ * What CodeBook says about a checkout's repository. An answer kept within the last minute is used as it is. One
+ * kept longer is asked again, waited for one second at most, and used as kept when CodeBook does not answer in time: so
+ * a repository that joined or left a factory is seen within a minute, and a session offline keeps what it knew. With
  * nothing kept, CodeBook is asked and waited for at most `waitMs`. Null when nothing is known in time.
  */
 export async function knownFor($: EngineInterface, checkout: Checkout, waitMs: number): Promise<Known | null> {
@@ -211,8 +194,7 @@ export async function knownFor($: EngineInterface, checkout: Checkout, waitMs: n
 
 /**
  * At session start: ask CodeBook about the folder's repository again, whatever is kept, without waiting. A session
- * started after the person flipped their switch on the website, or after a repository joined or left a factory, then
- * knows by its first prompt.
+ * started after a repository joined or left a factory then knows by its first prompt.
  */
 export async function askAtStart($: EngineInterface, dir: string): Promise<void> {
   const checkout = await checkoutOf($, dir)
@@ -226,7 +208,7 @@ export async function askAtStart($: EngineInterface, dir: string): Promise<void>
 export async function adoptCheckout($: EngineInterface, tool: string, args: unknown, data: unknown): Promise<void> {
   if (tool !== 'checkout_factory') return
   const asked = args as { repository?: unknown; host?: unknown } | null
-  const answered = data as (CheckoutAnswer & { repository?: unknown; outside?: boolean }) | null
+  const answered = data as CheckoutAnswer | null
   const named = typeof asked?.repository === 'string' ? asked.repository : ''
   const remote = remoteOf(named) ?? (typeof asked?.host === 'string' && /^[^/\s]+\/[^\s]+$/.test(named) ? { host: asked.host.toLowerCase(), name: named.replace(/\.git$/i, '') } : null)
   if (remote === null || answered === null) return
@@ -320,7 +302,7 @@ export async function factoryHere($: EngineInterface, dir: string, waitMs: numbe
   const checkout = await checkoutOf($, dir)
   if (checkout === null) return null
   const known = await knownFor($, checkout, waitMs)
-  if (known === null || !known.factoryWork || known.outside) return null
+  if (known === null || !known.factoryWork) return null
   if ((await outsideKeys($)).includes(checkout.key)) return null
   if (await isOutsideAlways($, checkout.name)) return null
   return { checkout, known, answer: await answerFor($, checkout.key) }
@@ -328,11 +310,8 @@ export async function factoryHere($: EngineInterface, dir: string, waitMs: numbe
 
 const names = (known: Known): string => known.factories.map(name => `"${name}"`).join(', ') || 'a CodeBook factory'
 
-/** The one line about the factory's standing decisions: how many, when CodeBook said, and where they are. */
-export function standingLine(known: Known): string {
-  const count = typeof known.standing === 'number' ? `The factory has ${known.standing} standing decision${known.standing === 1 ? '' : 's'}; ` : ''
-  return `Standing decisions: ${count}factory_guide carries them in factory_guide.memory. Read it before anything else.`
-}
+/** Where the factory's standing decisions are. */
+export const STANDING_LINE = 'Standing decisions: factory_guide carries them in factory_guide.memory. Read it before anything else.'
 
 /** The line that keeps the question asked at each new job, after an answer. */
 const askAgain = `At the next new coding job, ask "${QUESTION}" again.`
@@ -345,8 +324,7 @@ const askAgain = `At the next new coding job, ask "${QUESTION}" again.`
 export function contextText(checkout: Checkout, known: Known, answer: Answer | null = null, folder: string | null = null): string {
   if (answer === 'no') return `CodeBook: the person said No: this job works as usual, not through the factory. ${askAgain}`
   const here = `CodeBook: this folder (${checkout.top}) is a checkout of ${known.repository}, which the CodeBook factory ${names(known)} works on.`
-  // An earlier server may send unconditional manager instructions. Keep them out of
-  // the initial prompt, including when the answer arrives after session start.
+  // CodeBook's manager instructions wait for a Yes: before it, the note is the question alone.
   if (answer === null) return [
     here,
     `For each new coding job (edit, PR or merge), your first question must be asked alone. Ask the person with the AskUserQuestion tool: question "${QUESTION}", header "Factory", options "Yes" and "No". If the tool is unavailable in interactive chat, ask there. Wait for the answer before scope, workflow, folder or story questions, manager calls or edits. Silence is not consent.`,
@@ -363,7 +341,7 @@ export function contextText(checkout: Checkout, known: Known, answer: Answer | n
       '- If the person says they are working outside the factory here, do as they say. They can turn the question off for this session with /factory outside (and back on with /factory inside); for always, in every session on this computer, they type /factory outside always (kept on this computer only; /factory inside always undoes it). Never suggest it to get round a step.',
       '- A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.',
     ].join('\n'),
-    standingLine(known),
+    STANDING_LINE,
     ...(folder === null ? [] : [folder]),
   ].join('\n\n')
 }
@@ -435,10 +413,7 @@ export async function askBefore($: EngineInterface, reaches: Reach[], waitMs: nu
   for (const reach of reaches) {
     const here = await factoryHere($, reach.dir, waitMs)
     if (here === null || here.answer === 'no') continue
-    // The factory says CodeBook merges at Done and keeps no person's station: a manager session may merge its pull requests.
-    if (reach.what === 'merge' && here.known.mergesAtDone === true) continue
-    const who = reach.what === 'merge' && here.known.mergeWho ? ` Here ${here.known.mergeWho} merges.` : ''
-    return `CodeBook: ${here.known.repository} is worked by the factory ${names(here.known)}, and this ${WHAT[reach.what]} does not come from one of its stations' runs.${who} Allow it to do this yourself, this once. Or refuse it and ask Claude to put the change through the factory (a story, "proceed?", then the stations). /factory outside turns this question off for this session.`
+    return `CodeBook: ${here.known.repository} is worked by the factory ${names(here.known)}, and this ${WHAT[reach.what]} does not come from one of its stations' runs. Allow it to do this yourself, this once. Or refuse it and ask Claude to put the change through the factory (a story, "proceed?", then the stations). /factory outside turns this question off for this session.`
   }
   return null
 }
@@ -465,8 +440,7 @@ export async function outsideCommand($: EngineInterface, outside: boolean, alway
     : `On this computer you always work outside the factory in ${repo}: /factory inside always turns the factory back on for every session.`
   const known = await knownFor($, checkout, 4000)
   if (known === null) return `CodeBook could not be asked about ${checkout.name} just now (signed out or offline), so nothing changed. /factory list checks the sign-in.`
-  if (!known.factoryWork && !known.outside) return `No CodeBook factory of yours works on ${known.repository}: Claude already works as usual here.`
-  if (known.outside) return `You already work outside the factory in ${known.repository}, as CodeBook says: nothing changed.`
+  if (!known.factoryWork) return `No CodeBook factory of yours works on ${known.repository}: Claude already works as usual here.`
   await setSessionOutside($, checkout.key, outside)
   // Back inside counts as Yes for the job at hand; the next new job is asked again.
   if (!outside) await setAnswer($, checkout.key, 'yes')
@@ -480,8 +454,7 @@ export async function checkoutLine($: EngineInterface): Promise<string | null> {
   const checkout = await checkoutOf($, await $.session.cwd())
   if (checkout === null) return null
   const known = await knownFor($, checkout, 0)
-  if (known === null || (!known.factoryWork && !known.outside)) return null
-  if (known.outside) return `This folder: a checkout of ${known.repository}, worked by the factory ${names(known)} — you work outside the factory here.`
+  if (known === null || !known.factoryWork) return null
   if (await isOutsideAlways($, checkout.name)) return `This folder: a checkout of ${known.repository}, worked by the factory ${names(known)} — on this computer you always work outside the factory here (/factory inside always turns it back on).`
   const answer = await answerFor($, checkout.key)
   const how = (await outsideKeys($)).includes(checkout.key) ? 'Outside the factory for this session (/factory outside). /factory inside turns the question back on.'

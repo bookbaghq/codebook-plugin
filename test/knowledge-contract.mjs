@@ -26,7 +26,7 @@ const CLIENTS = ['claude_code', 'codex']
 const OWNERSHIP = [
   'CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.',
   'MadeBook supplies only the policy and approval constraints configured for this factory.',
-  'EvalBook supplies measurement: whether agents and changes produce better results.',
+  'TokenFox supplies measurement: whether agents and changes produce better results.',
 ]
 const PRIVACY = [
   'Factory notes stay with their factory.',
@@ -62,7 +62,7 @@ function integrationPolicies() {
   assert.ok(skill.includes('[knowledge contract](references/knowledge-contract.md)'))
   assert.ok(worker.includes('[knowledge contract](../skills/factory-manager/references/knowledge-contract.md)'))
   for (const [name, text] of [['The manager skill', skill], ['The factory-worker agent', worker]]) {
-    for (const part of ['Project knowledge is CodeBook\'s', 'frozen brief', 'MadeBook supplies only configured policy and approval', 'EvalBook']) {
+    for (const part of ['Project knowledge is CodeBook\'s', 'frozen brief', 'MadeBook supplies only configured policy and approval', 'TokenFox']) {
       assert.ok(text.includes(part), `${name} does not say: ${part}`)
     }
   }
@@ -80,7 +80,7 @@ function integrationPolicies() {
   for (const part of ['Project knowledge is CodeBook\'s: start from the frozen brief and make no knowledge call when it answers.',
     'retrieve_run_knowledge in pages of at most 8192 bytes', 'cite only the version you read', 'report_knowledge_gap when this session advertises it',
     'When a knowledge tool is absent, name it, record the gap with run_note and continue.',
-    'MadeBook supplies only configured policy and approvals, EvalBook measures, and the factory notes are not worker guidance: their standing decisions are in the brief.']) {
+    'MadeBook supplies only configured policy and approvals, TokenFox measures, and the factory notes are not worker guidance: their standing decisions are in the brief.']) {
     assert.ok(codex.includes(part), `the Codex station prompt does not say: ${part}`)
   }
 
@@ -199,7 +199,7 @@ function retrievalGaps() {
 
     // A sufficient brief, with or without indexed items: zero knowledge calls.
     let server = factory()
-    for (const brief of [server.claim(1, { story: 'S1', workspace: 'acme' }), server.claim(2, { story: 'S2', workspace: 'empty' })]) {
+    for (const brief of [server.claim(1, { story: 'S1', factory: 'acme' }), server.claim(2, { story: 'S2', factory: 'empty' })]) {
       const step = read(server, who, brief, { fact: null })
       assert.equal(step.step, 'continue')
       assert.deepEqual(step.claims, { reads: [], submissions: [], notes: 0 })
@@ -207,7 +207,7 @@ function retrievalGaps() {
     assert.equal(server.calls.length, 0, say('a sufficient brief makes no knowledge call'))
 
     // A two-page guide answered on its first page: one bounded read of the one relevant handle, then stop.
-    let brief = server.claim(3, { story: 'S3', workspace: 'acme' })
+    let brief = server.claim(3, { story: 'S3', factory: 'acme' })
     const k = Object.fromEntries(brief.knowledge.items.map(item => [item.title, item.handle]))
     let step = read(server, who, brief, { fact: 'the rule sentence test command', title: 'Plugin test procedure', needle: FIRST })
     assert.deepEqual(server.calls, [{ client: kind, tool: 'retrieve_run_knowledge', args: { story: 'S3', run: 3, handle: k['Plugin test procedure'], fence: 1, offset: 0, limit: 8192 } }])
@@ -218,7 +218,7 @@ function retrievalGaps() {
 
     // A fact on the second page: the returned next_offset, for the same handle, and no further.
     server = factory()
-    brief = server.claim(3, { story: 'S3', workspace: 'acme' })
+    brief = server.claim(3, { story: 'S3', factory: 'acme' })
     step = read(server, who, brief, { fact: 'the native guard test command', title: 'Plugin test procedure', needle: SECOND })
     assert.deepEqual(server.calls.map(call => [call.tool, call.args.handle, call.args.offset, call.args.limit]),
       [['retrieve_run_knowledge', 'k1', 0, 8192], ['retrieve_run_knowledge', 'k1', 8192, 8192]])
@@ -237,7 +237,7 @@ function retrievalGaps() {
     assert.equal(server.calls.length, 6)
     // A reference the brief had no room for is found in one index page, never by opening bodies.
     server = factory()
-    brief = server.claim(4, { story: 'S4', workspace: 'acme', inBrief: 1 })
+    brief = server.claim(4, { story: 'S4', factory: 'acme', inBrief: 1 })
     assert.equal(brief.knowledge.omitted, 2)
     step = read(server, who, brief, { fact: 'what the sandbox notes begin with', title: 'Proof sandbox notes', needle: 'Keep each station' })
     assert.deepEqual(server.calls.map(call => [call.tool, call.args]), [
@@ -248,7 +248,7 @@ function retrievalGaps() {
 
     // A run frozen on v1 keeps v1 after the source moves to v2; a new authorized run uses v2.
     server = factory()
-    const old = server.claim(5, { story: 'S5', workspace: 'acme' })
+    const old = server.claim(5, { story: 'S5', factory: 'acme' })
     const changed = 'Rule sentences: node --test --test-reporter=tap test/rule-texts.mjs'
     server.publish(1, guide(changed))
     step = read(server, who, old, { fact: 'the rule sentence test command', title: 'Plugin test procedure', needle: FIRST, freshness: true })
@@ -257,7 +257,7 @@ function retrievalGaps() {
     assert.equal(step.evidence.version, 'v1')
     assert.equal(step.newer.version, 'v2')
     assert.match(step.say, /this run keeps version v1, and a new authorized run can use the new one\.$/)
-    const fresh = server.claim(6, { story: 'S6', workspace: 'acme' })
+    const fresh = server.claim(6, { story: 'S6', factory: 'acme' })
     step = read(server, who, fresh, { fact: 'the rule sentence test command', title: 'Plugin test procedure', needle: changed })
     assert.equal(step.evidence.version, 'v2')
     assert.equal(step.newer, undefined)
@@ -276,7 +276,7 @@ function retrievalGaps() {
 
     // Access withdrawn after the brief froze: one refused read, no retry, no citation, nothing disclosed.
     server = factory()
-    brief = server.claim(7, { story: 'S7', workspace: 'acme' })
+    brief = server.claim(7, { story: 'S7', factory: 'acme' })
     server.withdraw(1)
     step = read(server, who, brief, { fact: 'the rule sentence test command', title: 'Plugin test procedure', needle: FIRST })
     assert.equal(server.calls.length, 1)
@@ -289,9 +289,9 @@ function retrievalGaps() {
     // No retrieval: the tool is not advertised, the station has no grant, or the brief has no knowledge section.
     server = factory()
     for (const [reader, brief, missing] of [
-      [client(kind, { without: ['retrieve_run_knowledge'] }), server.claim(8, { story: 'S8', workspace: 'acme' }), 'retrieve_run_knowledge'],
-      [who, server.claim(9, { story: 'S9', workspace: 'acme', retrieval: false }), 'retrieve_run_knowledge'],
-      [who, server.claim(10, { story: 'S10', workspace: 'acme', knowledge: false }), 'brief.knowledge'],
+      [client(kind, { without: ['retrieve_run_knowledge'] }), server.claim(8, { story: 'S8', factory: 'acme' }), 'retrieve_run_knowledge'],
+      [who, server.claim(9, { story: 'S9', factory: 'acme', retrieval: false }), 'retrieve_run_knowledge'],
+      [who, server.claim(10, { story: 'S10', factory: 'acme', knowledge: false }), 'brief.knowledge'],
     ]) {
       step = read(server, reader, brief, { fact: 'the rule sentence test command', title: 'Plugin test procedure', needle: FIRST })
       assert.equal(step.step, 'unresolved')
@@ -303,7 +303,7 @@ function retrievalGaps() {
 
     // Missing guidance with the reporter available: the scoped report, and a receipt that is a proposal.
     server = factory()
-    brief = server.claim(11, { story: 'S11', workspace: 'empty' })
+    brief = server.claim(11, { story: 'S11', factory: 'empty' })
     step = read(server, who, brief, { fact: 'the Windows installer check', title: 'Plugin test procedure', needle: FIRST })
     assert.equal(step.step, 'gap')
     assert.equal(step.category, 'missing')
@@ -315,7 +315,7 @@ function retrievalGaps() {
     assert.equal(sent.say, 'Gap reported.')
     assert.deepEqual(sent.claims.submissions, [{ report: server.reports[0].report, entry: 1, linked: false }])
     // Another run with the same subject links its own evidence to that report.
-    const second = server.claim(12, { story: 'S12', workspace: 'empty' })
+    const second = server.claim(12, { story: 'S12', factory: 'empty' })
     sent = report(server, who, second, gapOf(second))
     assert.equal(sent.say, 'Run linked to existing report.')
     assert.equal(sent.report, server.reports[0].report)
@@ -326,7 +326,7 @@ function retrievalGaps() {
     assert.equal(server.calls.length, 2)
     // Candidates to choose from are a question, not a submission.
     server.reports[0].variant = 'macOS only'
-    const third = server.claim(13, { story: 'S13', workspace: 'empty' })
+    const third = server.claim(13, { story: 'S13', factory: 'empty' })
     sent = report(server, who, third, gapOf(third))
     assert.equal(sent.step, 'choose')
     assert.deepEqual(sent.candidates, [{ report: server.reports[0].report, variant: 'macOS only' }])
@@ -335,7 +335,7 @@ function retrievalGaps() {
     assert.equal(sent.say, 'Run linked to existing report.')
     // A lost answer: the story's own reports are read first, and one more send returns the original reference.
     server = factory()
-    brief = server.claim(14, { story: 'S14', workspace: 'empty' })
+    brief = server.claim(14, { story: 'S14', factory: 'empty' })
     server.loseNextAnswer()
     sent = report(server, who, brief, gapOf(brief))
     assert.deepEqual(server.calls.map(call => call.tool), ['report_knowledge_gap', 'list_knowledge_gaps', 'report_knowledge_gap'])
@@ -346,7 +346,7 @@ function retrievalGaps() {
 
     // No reporter: the missing operation is named, the run note is the only fallback, and it is claimed only once it succeeded.
     server = factory()
-    brief = server.claim(15, { story: 'S15', workspace: 'empty' })
+    brief = server.claim(15, { story: 'S15', factory: 'empty' })
     const mute = client(kind, { without: ['report_knowledge_gap'] })
     sent = report(server, mute, brief, gapOf(brief))
     assert.deepEqual(server.calls.map(call => call.tool), ['run_note'])

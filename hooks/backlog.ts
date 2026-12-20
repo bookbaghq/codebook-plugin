@@ -11,12 +11,13 @@ type Story = {
   proposal?: { reference: string; item: number; waiting_for_proceed: boolean } | null
 }
 
+// factory_board's `unplaced`: the stories at no station yet, which is what /factory backlog lists.
 type Board = {
   factory: string
   name: string
   workflow: { workflow: string; name: string }
-  backlog_count: number
-  backlog?: { offset: number; next_offset: number | null; stories: Story[] }
+  unplaced_count: number
+  unplaced: { offset: number; next_offset: number | null; stories: Story[] }
 }
 
 export async function backlogText($: EngineInterface, words: string[]): Promise<string> {
@@ -43,14 +44,13 @@ export async function readBacklog($: EngineInterface, factory: string, workflow?
   const got = await call<Board>($, 'factory_board', { factory, ...(workflow ? { workflow } : {}), backlog_offset: offset })
   if (!got.ok) return { factory, lines: [got.message] }
   const board = got.data
-  const page = board?.backlog
-  if (!page) return { factory, lines: ['This CodeBook server did not return backlog pages. Open the Backlog drawer in CodeBook to see its stories.'] }
+  const page = board.unplaced
   const command = `/factory backlog ${board.factory} --workflow ${board.workflow.workflow}`
   const lines = [`${board.name} · ${board.workflow.name} backlog`]
   if (!page.stories.length) {
-    lines.push(board.backlog_count ? `No stories at offset ${page.offset}. Start again: ${command}` : 'No stories in this backlog.')
+    lines.push(board.unplaced_count ? `No stories at offset ${page.offset}. Start again: ${command}` : 'No stories in this backlog.')
   } else {
-    lines.push(`Showing ${page.offset + 1}–${page.offset + page.stories.length} of ${board.backlog_count}.`)
+    lines.push(`Showing ${page.offset + 1}–${page.offset + page.stories.length} of ${board.unplaced_count}.`)
     for (const story of page.stories) {
       const p = story.proposal
       const proposal = p ? ` · ${p.reference} item ${p.item}${p.waiting_for_proceed ? ' (waiting for proceed)' : ''}` : ''

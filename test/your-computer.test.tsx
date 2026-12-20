@@ -252,11 +252,10 @@ const brief = (): Answer => ({
 })
 
 test('factory_guide: the settings kept here and each repository\'s folder ride with the answer; a missing one is asked for (a new repository)', async ($, on) => {
-  // An older file's "run here by default" and stations "kept in the cloud" are read past: every station is worked here.
   const w = world(on, { answers: { factory_guide: brief } }, {
     version: 1,
     repositories: { 'acme/shop': { path: '/work/shop', mode: 'existing', factory: 'f1' } },
-    factories: { f1: { name: 'Shop', run_here_by_default: true, runs_at_once: 2, cloud_stations: [{ station: 'Review' }] } },
+    factories: { f1: { name: 'Shop', runs_at_once: 2 } },
   })
   const text = contextOf(await $.tool.call({ tool: OWN + 'factory_guide', factory: 'f1' } as never))
   expect(text).toContain('CodeBook plugin — your computer, for the factory "Shop"')
@@ -308,17 +307,15 @@ test('claim_work: the worker is told where each repository\'s code is; a sub-age
   expect(main).toContain('question "Build folder for acme/api?"')
 })
 
-test('list_my_work: the local limit is counted, and a station an older file kept in the cloud is a run like any other', async ($, on) => {
+test('list_my_work: the local limit is counted', async ($, on) => {
   const work = (): Answer => ({ work: [
     { run: 1, reference: '#1', where: 'here', claimed: true, claimed_by_you: true, station: { station: 'col1', name: 'Build' }, workflow: { workflow: 'w1' }, factory: { factory: 'f1', name: 'Shop' } },
     { run: 2, reference: '#2', where: 'here', claimed: false, claimed_by_you: false, station: { station: 'col2', name: 'Review' }, workflow: { workflow: 'w1' }, factory: { factory: 'f1', name: 'Shop' } },
     { run: 3, reference: '#3', where: 'here', claimed: false, claimed_by_you: false, station: { station: 'col1', name: 'Build' }, workflow: { workflow: 'w1' }, factory: { factory: 'f1', name: 'Shop' } },
     { run: 4, reference: '#4', where: 'here', claimed: false, claimed_by_you: false, station: { station: 'col1', name: 'Build' }, workflow: { workflow: 'w1' }, factory: { factory: 'f1', name: 'Shop' } },
   ] })
-  world(on, { answers: { list_my_work: work } }, { version: 1, repositories: {}, factories: { f1: { name: 'Shop', runs_at_once: 2, cloud_stations: [{ station: 'review' }] } } })
+  world(on, { answers: { list_my_work: work } }, { version: 1, repositories: {}, factories: { f1: { name: 'Shop', runs_at_once: 2 } } })
   const text = contextOf(await $.tool.call({ tool: OWN + 'list_my_work' } as never))
-  expect(text).not.toContain('set_station_cloud')
-  expect(text).not.toContain('cloud')
   expect(text).toContain('you hold 1 run here and your limit on this computer is 2: start at most 1 more now; 2 wait for a slot')
 })
 

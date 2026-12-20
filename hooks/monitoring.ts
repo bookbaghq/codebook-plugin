@@ -401,7 +401,6 @@ export function confirmedCompletion(args: Completion, data: {
 export async function completionMeter($: EngineInterface, id: string | undefined, { run, fence, activity, verification: report }: Completion) {
   const m = active.get(await loopKey($, id))
   if (!m || m.run !== run || m.fence !== fence) return null
-  // Older CodeBook servers accept the original untyped agent ledger field only.
   const usd = m.usd === undefined ? undefined : await agentEstimate($, id)
   const measured = m.supportsCost && !m.incompleteCost && m.requests && m.price
   const servers = new Map<string, number>()
@@ -409,8 +408,8 @@ export async function completionMeter($: EngineInterface, id: string | undefined
     const server = /^mcp__(.+?)__/.exec(t.name)?.[1]
     if (server) servers.set(server, (servers.get(server) ?? 0) + t.calls)
   }
-  // Older AgentSmith responses name the executor in activity. Keep the model
-  // session attributed to Claude and negotiate the test host independently.
+  // AgentSmith may name itself in activity. Keep the model session attributed
+  // to Claude and record the test host on its own.
   const verification = report && { ...report }
   if (verification) {
     if (!m.supportsHarness) delete verification.harness

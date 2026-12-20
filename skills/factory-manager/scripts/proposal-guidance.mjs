@@ -56,7 +56,7 @@ export function proposalGuidance(tool, reply) {
     case 'wait_for_resume': return wait
     case 'ask_person': return personGuidance(route)
     case 'confirm': return confirm
-    case undefined: return route?.may_confirm_yourself === true ? confirm : ask
+    case undefined: return ask
     default: return 'Leave this proposal pending and read its current approval route. The server returned an unrecognized next action.'
   }
 }

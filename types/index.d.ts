@@ -64,8 +64,7 @@ export type CodebookEvent = {
 export type CodebookFactory = {
   factory: string
   name: string
-  workspace: string
-  organization: string | null
+  warehouse: string
   mayStart: boolean
   url: string | null
 }
@@ -105,23 +104,21 @@ export type CodebookClaim = {
    * Absent: the answer carried no lease, and only complete_work ends the claim.
    */
   expiresAt?: number
-  /** When this session recorded the claim (ms since the epoch, #327), so a refusal can say how old the hold is. Absent: a claim stored by an older plugin. */
+  /** When this session recorded the claim (ms since the epoch, #327), so a refusal can say how old the hold is. */
   claimedAt?: number
   /**
    * Whether the run may change code (`run_here.may_change_code`, #173). False: a read-only station's run (requirements,
-   * design), which never holds a repository against another loop's push. Absent (an older CodeBook): it may.
+   * design), which never holds a repository against another loop's push. Absent: it may.
    */
   writesCode?: boolean
   /**
    * The repositories this run holds against other loops' pushes (#173): its story's own `run_here.repository`, not the
-   * factory's whole list (`repos`, which is what the run's own worker may reach). Absent (a claim stored by an older
-   * plugin, or a brief without `repository`): `repos`.
+   * factory's whole list (`repos`, which is what the run's own worker may reach). Absent (a brief without
+   * `repository`): `repos`.
    */
   owns?: string[]
   /** Each listed repository's default branch (`default_branch`), which no worker pushes (#173). */
   defaults?: Record<string, string>
-  /** The station agent's allow / ask / deny rules, from the claim_work answer's `rules` (hooks/rules.ts). Absent: it has none. */
-  rules?: { agent?: string; allow: string[]; ask: string[]; deny: string[] }
 }
 
 /** A repository's build folder on this computer, as the plugin keeps it in ~/.codebook/your-computer.json (hooks/local.ts). */
@@ -184,7 +181,6 @@ declare module 'claude-code' {
       busy: string | null
       sendingBack: boolean
       notice: string | null
-      claims: Shaped<CodebookClaim[]>
       /** The plugin version this session's skills and agents were loaded from (read at session start). */
       startVersion: string | null
       /** The running version the session was last told about, so the notice is given once per change. */

@@ -1,7 +1,7 @@
 // Consume CodeBook's decisions without selecting an agent or granting permissions.
 export function hostGuidance(tool, reply) {
   if (!reply || typeof reply !== 'object') return null
-  if (tool === 'factory_guide' || tool === 'manager_brief') {
+  if (tool === 'factory_guide') {
     if (reply.delegation?.version === 1) {
       const pending = Array.isArray(reply.delegation.learning) ? reply.delegation.learning.length : 0
       return 'Request the CodeBook project agent with delegation.request and assignment project. Follow its handoffs.' +

@@ -1,7 +1,7 @@
 # Local app checks, when the criterion needs them
 
 Test on a local copy of the app that you build yourself. Never test against production. Build and start the app from
-your checkout, on free ports, with a throwaway database. Seed it, and create your own test accounts and organisations
+your checkout, on free ports, with a throwaway database. Seed it, and create your own test accounts and test data
 there. Use stand-ins for sign-in and for outside services. Ask a person only for a real outside account that no
 stand-in can replace, and offer to skip that one check. When you are done, stop the app and throw the local database
 away.
@@ -21,7 +21,7 @@ have no account" is never a reason to stop: you make both. In steps:
    local server with your run number in its name (`app_test_run_812`). Never a database the person's app uses, and
    never a connection that names another host. Run the migrations on it.
 5. **Seed it, and create the accounts there.** Use the repository's seed script or fixtures. Else sign up through the
-   app's own sign-up or API, or insert the rows the way its tests do. Make the organisations, users and roles the
+   app's own sign-up or API, or insert the rows the way its tests do. Make the users, teams and roles the
    story needs. Make up their passwords, keep them in your instance's own files, and never write them on the card.
 6. **Stand-ins for what is outside.** Sign-in through an identity provider (SSO, OAuth, SAML): a local stand-in
    provider, or the app's own test sign-in when it has one. Email, payments, webhooks, model providers, git hosts and

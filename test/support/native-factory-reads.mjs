@@ -13,10 +13,10 @@ const tools = [
 
 function readTool({ name: tool, arguments: args }) {
   if (tool === 'list_factories') {
-    return { factories: [{ factory, name, workspace: { name: 'Engineering' } }] };
+    return { factories: [{ factory, name, warehouse: { id: 'wh1', name: 'Engineering' } }] };
   }
   if (tool === 'factory_board' && args.factory === factory && args.workflow === workflow.workflow && args.backlog_offset === 15) {
-    return { name, factory, workflow, backlog_count: 16, backlog: { offset: 15, next_offset: null,
+    return { name, factory, workflow, unplaced_count: 16, unplaced: { offset: 15, next_offset: null,
       stories: [{ reference: '#16', title: 'Verify release evidence', story: 'story16' }] } };
   }
   throw new Error('Unexpected factory request');

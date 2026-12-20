@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { splitRun, waitOf } from '../hooks/factory'
+import { DATA_NOW, STORE_DATA, splitRun, waitOf } from '../hooks/factory'
 import type { Status } from '../hooks/factory'
 import { CONTINUATION_STORE } from '../hooks/continuation'
 import { ONE_PLACE } from '../hooks/register'
@@ -13,7 +13,7 @@ declare function setTimeout(callback: () => void, delay: number): unknown
 const BOARD = {
   factory: 'k3Vb9QmZ',
   name: 'Payments',
-  url: 'https://app.codebook.work/workspace/ws1/factory/k3Vb9QmZ',
+  url: 'https://app.codebook.work/factories/k3Vb9QmZ',
   workflow: { workflow: 'wf12', name: 'Delivery' },
   stations: [
     { station: 'col40', name: 'Plan', ends_work: null, worker: { type: 'agent', name: 'Planner' } },
@@ -25,8 +25,8 @@ const BOARD = {
 
 type At = 'build' | 'claimed' | 'review' | 'done' | 'asks' | 'escalated' | 'blocked' | 'numericMine' | 'numericManager' | 'numericReadOnly' | 'numericRunner' | 'numericNext' | 'numericUnavailable'
 const ASKED = 'Refund to the card, or as store credit?'
-/** A CodeBook from before §12.10: person stations carry no on_approve. */
-const older = { codebook: false }
+/** Whether the person's station answers without on_approve. */
+const merge = { unsaid: false }
 const MERGES = 'Approving moves the story to Done, and CodeBook then merges pull request #212 — the commit you approve, once its checks pass.'
 
 const LEFT = 'pull request #212 (a draft) is still open, and CodeBook will not merge it: no person approved a commit, because every station of this workflow is an agent\'s. Ask the person to review and merge it at the repository host.'
@@ -93,7 +93,7 @@ function status(at: At): Record<string, unknown> {
           run: 812,
           on_you: true,
           pull_requests: [{ pull_request_id: 5, number: 212, head_sha: 'abc', html_url: 'https://github.com/acme/payments/pull/212' }],
-          ...(older.codebook ? {} : { on_approve: { merge: 'now', by: 'codebook', sentence: MERGES } }),
+          ...(merge.unsaid ? {} : { on_approve: { merge: 'now', by: 'codebook', sentence: MERGES } }),
           tools: ['approve_station', 'send_back'],
         },
     stations: [
@@ -109,7 +109,7 @@ function status(at: At): Record<string, unknown> {
           { id: 9004, kind: 'card.moved', occurred_at: '2026-11-01T10:06:00Z', station: 'Build', to_station: 'Review' },
         ],
     last_event: isBuild ? 9001 : 9004,
-    url: 'https://app.codebook.work/workspace/ws1/factory/k3Vb9QmZ?card=6KjN',
+    url: 'https://app.codebook.work/factories/k3Vb9QmZ/board?card=6KjN&board=12',
   }
 }
 
@@ -157,7 +157,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
   const filled: string[] = []
   const logged: string[] = []
   // $.store in memory, as mock.store keeps it, recording what is removed.
-  const kept = new Map<string, unknown>(Object.entries(at.stored ?? {}))
+  const kept = new Map<string, unknown>(Object.entries({ [STORE_DATA]: DATA_NOW, ...at.stored }))
   const deleted: string[] = []
   on('store.get', (_, e) => ({ value: kept.get(e.key) }))
   on('store.set', async (_, e) => {
@@ -226,7 +226,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
         proposal: i === 0 ? { reference: 'WO-6', item: 3, waiting_for_proceed: true } : null }))
       if (args.workflow === 'Empty workflow') stories.length = 0
       const offset = args.backlog_offset
-      return { ...BOARD, backlog_count: stories.length, backlog: { offset, limit: 15, next_offset: offset + 15 < stories.length ? offset + 15 : null,
+      return { ...BOARD, unplaced_count: stories.length, unplaced: { offset, limit: 15, next_offset: offset + 15 < stories.length ? offset + 15 : null,
         stories: stories.slice(offset, offset + 15) } }
     }
     if (tool === 'story_status' && args.story === 's1') return { ...status('build'), story: { story: 's1', reference: '#1', title: 'Story 1' }, in_backlog: true, run: null, station: null, waiting: null }
@@ -242,7 +242,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
             workflow: { workflow: 'wf12', name: 'Delivery' },
             station: { station: 'col40', name: 'Plan' },
             run: { run: 810, state: 'queued' },
-            url: 'https://app.codebook.work/workspace/ws1/factory/k3Vb9QmZ?card=6KjN',
+            url: 'https://app.codebook.work/factories/k3Vb9QmZ/board?card=6KjN&board=12',
           }
         : tool === 'factory_board'
           ? BOARD
@@ -253,7 +253,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
             : tool === 'approve_station'
               ? { decided: 'approved', run: 812, next: 'Review approved; the story moves on.' }
               : tool === 'list_factories'
-                ? { factories: [{ factory: 'k3Vb9QmZ', name: 'Payments', workspace: { name: 'Claims' }, may_start_stories: true }], total: 1 }
+                ? { factories: [{ factory: 'k3Vb9QmZ', name: 'Payments', warehouse: { id: 'wh1', name: 'Claims' }, may_start_stories: true }], total: 1 }
                 : tool === 'story_trail'
                   ? TRAIL
                   : tool === 'confirm_stories'
@@ -364,16 +364,12 @@ test('backlog pages are read-only, followable, scoped to the selected workflow, 
   expect([...prompts, ...filled]).toEqual([])
 })
 
-test('backlog reports older servers and rejects invalid options before contacting CodeBook', async ($, on) => {
+test('backlog rejects invalid options before contacting CodeBook', async ($, on) => {
   const { calls } = engine(on, { now: 'build' })
   for (const args of ['', '--offset 3', 'Payments --offset -1', 'Payments --offset 2.3', 'Payments --offset 9007199254740992',
     'Payments --offset', 'Payments --offset 0 --offset 4', 'Payments --workflow', 'Payments --workflow --offset 0', 'Payments --wrong 2'])
     expect((await $.command.run(typed('backlog ' + args))).text).toContain('Usage:')
   expect(calls.length).toBe(0)
-  const old = await $.command.run(typed('backlog Payments'))
-  expect(old.text).toContain('server did not return backlog pages')
-  expect(old.text).not.toContain('No stories')
-  expect(calls).toEqual([{ tool: 'factory_board', args: { factory: 'Payments', backlog_offset: 0 } }])
 })
 
 test('the picker can read the backlog without starting a story or calling a model', async ($, on) => {
@@ -429,10 +425,7 @@ test('report reads the deadline and a held operation, and no spending limit or b
 
 test('/factory here, /factory cloud, /factory overnight and --cloud answer in one line and change nothing', async ($, on) => {
   const { calls, filled, kept } = engine(on, { now: 'build' })
-  // An older version kept the choice in the store: the session start removes it.
-  kept.set('mode', 'cloud')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(kept.has('mode')).toBe(false)
   for (const words of ['here', 'cloud', 'Cloud']) {
     const said = await $.command.run(typed(words))
     expect(said.text).toBe(ONE_PLACE)
@@ -484,7 +477,7 @@ test("Approve in the pane shows CodeBook's merge sentence and offers the approva
 })
 
 test('without CodeBook\'s merge sentence, Approve still warns it may merge', async ($, on) => {
-  older.codebook = true
+  merge.unsaid = true
   try {
     const { filled } = engine(on, { now: 'review' })
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -496,7 +489,7 @@ test('without CodeBook\'s merge sentence, Approve still warns it may merge', asy
     expect(filled.at(-1)).toContain('may merge the pull request')
     await ui.unmount()
   } finally {
-    older.codebook = false
+    merge.unsaid = false
   }
 })
 
@@ -711,17 +704,33 @@ test('a station that starts waiting on this person wakes the session to ask, onc
 
 const FOLLOWED = { story: 'st_57', factory: 'f_1', factoryName: 'Payments', workflow: null, reference: '#57', title: 'Let customers refund a payment', url: null }
 
-test('a new session follows nothing another session follows: no polling, no wake prompt, and the old shared keys are gone', async ($, on) => {
+test('a new session follows nothing another session follows: no polling and no wake prompt', async ($, on) => {
   const other = { at: 1_000_000, active: FOLLOWED, watched: [{ ...FOLLOWED, story: 'st_58', reference: '#58', waitKey: null, question: null }] }
-  const { calls, prompts, clock, deleted } = engine(on, { now: 'review', stored: { 'session-1:session-other': other, 'active-1': FOLLOWED, 'watched-1': [other.watched[0]] } })
+  const { calls, prompts, clock, deleted } = engine(on, { now: 'review', stored: { 'session-1:session-other': other } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.advance(20000)
   expect(calls.filter(one => one.tool === 'story_status').length).toBe(0)
   expect(prompts).toEqual([])
-  expect(deleted).toEqual(expect.arrayContaining(['active-1', 'watched-1']))
   // The other session's own list is left alone, and /factory stop here does not touch it.
   await $.command.run(typed('stop'))
   expect(deleted).not.toContain('session-1:session-other')
+})
+
+test('what was saved about the CodeBook before warehouses and factories is forgotten, once', async ($, on) => {
+  const { calls, prompts, clock, kept } = engine(on, { now: 'review', session: 'session-a', stored: { [STORE_DATA]: undefined,
+    'session-1:session-a': { at: 1_000_000, active: FOLLOWED, watched: [] },
+    [CONTINUATION_STORE + 'session-a']: { at: 999000, value: { generation: 0, stories: { st_57: { factory: 'f_1', reference: '#57', state: 'moving', event: 1, order: null } }, orders: {}, feeds: {}, pending: {}, nextFactory: 0, nextOrder: 0, checkedAt: 0 } },
+    'claims-1:session-a': { at: 1_000_000, claims: [{ run: 811, repos: ['acme/payments'] }] },
+    'codebook-native-v1:811:1:900000': { run: 811, fence: 1, measured_at: 900000, requests: 1, tokens: { input: 1, output: 1, cache_read: 0, cache_write: 0 }, created: 900000, retry: 0, attempts: 0 } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(70000)
+  expect(calls.filter(one => ['story_status', 'list_my_work', 'report_native_usage'].includes(one.tool))).toEqual([])
+  expect(prompts).toEqual([])
+  expect(kept.get(STORE_DATA)).toBe(DATA_NOW)
+  // The next session start leaves what is saved since then.
+  kept.set('session-1:session-b', { at: 1_000_000, active: FOLLOWED, watched: [] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(kept.has('session-1:session-b')).toBe(true)
 })
 
 test('a resumed session carries on with its own story and wakes itself', async ($, on) => {

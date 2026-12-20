@@ -16,8 +16,8 @@ const TAILOR = 'https://github.com/Tailor/MasterController.git'
 const out = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
 /**
- * A session holding run 1157 on bookbaghq/codebook-app, as the main conversation (no agentId) with no lease time, as an
- * older CodeBook answer left it. `codebook.work` is what list_my_work answers (null: CodeBook cannot be reached).
+ * A session holding run 1157 on bookbaghq/codebook-app, as the main conversation (no agentId) with no lease time (what a
+ * crash before complete_work can leave). `codebook.work` is what list_my_work answers (null: CodeBook cannot be reached).
  */
 function session(on: On, files: Record<string, string> = {}) {
   const ran: string[] = []

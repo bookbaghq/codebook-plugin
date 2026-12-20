@@ -7,7 +7,7 @@ import { call } from './connector'
 
 export const CONTINUATION_STORE = 'continuation-1:'
 const empty = (generation = 0): CodebookContinuation => ({ generation, stories: {}, orders: {}, feeds: {}, pending: {}, nextFactory: 0, nextOrder: 0, checkedAt: 0 })
-const state = atom({ plugin: 'codebook', key: 'continuation' } as const, empty(), { shape: 'continuation-1' })
+const state = atom({ plugin: 'codebook', key: 'continuation' } as const, empty(), { shape: 'continuation-2' })
 const MAX_STORIES = 200
 const MAX_ORDERS = 40
 const QUIET_MS = 30000
@@ -58,17 +58,7 @@ export async function restoreContinuation($: EngineInterface, generation: number
     previousCheckpoint = { key, value: JSON.stringify(checkpoint(restored)) }
     await update($, state, current => {
       if (current.generation !== generation) return current
-      // Earlier checkpoints keyed both terminal and blocked notices by story and shared a retry deadline.
-      let migrated = false
-      const pending = Object.fromEntries(Object.entries(restored.pending).map(([key, line]) => {
-        if (key.startsWith('story:') && (line.endsWith(' finished.') || line.endsWith(' was dropped.'))) {
-          migrated = true
-          return ['completion:' + key.slice('story:'.length), line]
-        }
-        return [key, line]
-      }))
-      return { ...restored, pending, generation, checkedAt: 0,
-        ...(migrated ? { completionRetryAt: restored.retryAt, completionFailures: restored.deliveryFailures } : {}),
+      return { ...restored, generation, checkedAt: 0,
         ...(restored.manager && { manager: { ...restored.manager, scannedAt: 0, offset: 0, seen: [] } }) }
     })
   }
@@ -87,16 +77,12 @@ export const manageUsage = '/factory manage <factory> [--workflow <name or ID>]'
 // story_status, and a station is worked by whichever connected session claims it.
 function observeReady(next: CodebookContinuation, watch: CodebookWorkflowWatch, brief: ManagerBrief, now: number): void {
   const seen = new Set(watch.seen)
-  // Older checkpoints kept a single sentence containing the references that had failed to deliver.
   const prefix = `Independent backlog work is ready in ${watch.name} (${watch.factory}, ${watch.workflow}): `
   const suffix = '. Read the current manager brief and its readiness pages.'
-  const legacy = next.pending.workflow
-  const previous = legacy?.startsWith(prefix) && legacy.endsWith(suffix)
-    ? legacy.slice(prefix.length, -suffix.length).split(', ') : []
   for (const row of brief.backlog?.stories ?? []) {
     if (!row.ready || !row.start_with || row.workflow !== watch.name) continue
     const label = row.reference || row.story
-    if ((!watch.ready.includes(row.story) && !seen.has(row.story)) || previous.includes(label)) {
+    if (!watch.ready.includes(row.story) && !seen.has(row.story)) {
       next.pending[`workflow:${row.story}`] = prefix + label + suffix
     }
     seen.add(row.story)
@@ -105,7 +91,6 @@ function observeReady(next: CodebookContinuation, watch: CodebookWorkflowWatch, 
   watch.offset = typeof offset === 'number' && offset > watch.offset ? offset : 0
   watch.seen = watch.offset ? [...seen] : []
   if (!watch.offset) {
-    delete next.pending.workflow
     for (const key of Object.keys(next.pending)) {
       if (key.startsWith('workflow:') && !seen.has(key.slice('workflow:'.length))) delete next.pending[key]
     }
@@ -127,7 +112,7 @@ function cannotWatch(brief: ManagerBrief | null, factory: string, workflow: stri
   }
   if (!brief.you) return `${said} does not say what you may do in ${name} (it has no "you" part), so Run here was not granted.`
   if (!brief.you.may_run_here) {
-    return `CodeBook does not let you run ${name}'s work here, and gave no reason: you may read this factory but not start its stories. Ask an owner of its workspace for write access.`
+    return `CodeBook does not let you run ${name}'s work here, and gave no reason: you may read this factory but not start its stories. Ask an owner or admin of its warehouse for write access.`
   }
   if (!Array.isArray(brief.backlog?.stories)) return `${said} has no backlog list for ${brief.workflow.name || brief.workflow.workflow}, so there is no readiness to watch.`
   return null
@@ -257,7 +242,7 @@ type Order = { order?: string; work_order?: { reference?: string; status?: strin
 
 
 // Read the most recent event, not the event history. A changed cursor asks for current readiness.
-// Reconcile periodically as well: operator actions on older servers need not emit an event.
+// Reconcile periodically as well: not every change to a story emits an event.
 async function pollWorkflow($: EngineInterface, before: CodebookContinuation, now: number): Promise<ReadFailure | void> {
   const watch = before.manager
   if (!watch) return
@@ -280,7 +265,7 @@ async function pollWorkflow($: EngineInterface, before: CodebookContinuation, no
     if (restart) { manager.offset = 0; manager.seen = [] }
     if (!got.data.you?.may_run_here) {
       for (const key of Object.keys(next.pending)) {
-        if (key === 'workflow' || key.startsWith('workflow:')) delete next.pending[key]
+        if (key.startsWith('workflow:')) delete next.pending[key]
       }
       manager.ready = []
       manager.seen = []
@@ -466,7 +451,7 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
       'Use the codebook:factory-manager skill: inspect this session\'s queued runs first, open proposals and the separate Backlog, then continue eligible authorized work. ' +
       'Use the signed-in Claude plan for local stations and record actual usage. Honor provider limits, approvals, capacity and deadlines. Never ask for a CodeBook token budget or switch to a paid fallback. Suggest policy still asks before new unapproved stories. Leave other sessions\' work alone. ' +
       (before.manager ? 'Use Run here only. Check current readiness and ownership before acting. ' : '') +
-      'Preserve chat and legacy approvals. Inspect independent ready work and do not repeat unchanged blocked tests. This notice grants no approval to claim, confirm, merge or change settings.'
+      'Preserve approvals given in chat. Inspect independent ready work and do not repeat unchanged blocked tests. This notice grants no approval to claim, confirm, merge or change settings.'
     try {
       await $.prompt.submit({ text })
     } catch {

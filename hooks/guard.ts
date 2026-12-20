@@ -81,7 +81,7 @@ export function defaultsOf(brief: unknown): Record<string, string> {
  * absent on the main conversation), and the story's key and branch from `run_here.card_reference`, which a refusal
  * names (#173). Since #173 also whether it may change code (`may_change_code`), the
  * repository it holds against other loops (its story's own `repository`; none for a read-only run) and the default
- * branches. An older CodeBook's answer without those fields makes the claim it always made.
+ * branches.
  */
 export function claimOf(run: number, brief: unknown, agentId: string | undefined, lease?: unknown): CodebookClaim {
   const here = (brief as { run_here?: { card_reference?: { key?: unknown; branch?: unknown }; may_change_code?: unknown; repository?: unknown } } | null)?.run_here

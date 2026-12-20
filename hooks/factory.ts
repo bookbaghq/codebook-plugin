@@ -18,23 +18,21 @@ import { call } from './connector'
 import { adoptContinuation, continuationCurrent, continuationGeneration, observeContinuation, stopContinuation, watchContinuation } from './continuation'
 
 // Change a tag when that value's fields change: it declines what an earlier version stored.
-export const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-1' })
-export const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-5' })
-export const events = atom({ plugin: 'codebook', key: 'events' } as const, [], { shape: 'events-1' })
-export const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-1' })
-export const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-1' })
+export const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-2' })
+export const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-6' })
+export const events = atom({ plugin: 'codebook', key: 'events' } as const, [], { shape: 'events-2' })
+export const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-2' })
+export const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-2' })
 export const link = atom({ plugin: 'codebook', key: 'link' } as const, { state: 'idle' } as CodebookLink, {
   shape: 'link-1',
 })
 export const busy = atom({ plugin: 'codebook', key: 'busy' } as const, null as string | null)
 export const sendingBack = atom({ plugin: 'codebook', key: 'sendingBack' } as const, false)
-export const trail = atom({ plugin: 'codebook', key: 'trail' } as const, null as CodebookTrail | null, { shape: 'trail-1' })
+export const trail = atom({ plugin: 'codebook', key: 'trail' } as const, null as CodebookTrail | null, { shape: 'trail-2' })
 export const notice = atom({ plugin: 'codebook', key: 'notice' } as const, null as string | null)
 /** The other stories a confirm_stories created (or the one followed before): polled only for what waits on you. */
-export const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-1' })
+export const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-2' })
 
-/** Where an older version kept the person's choice of where stations run; removed at session start (there is one place now). */
-export const STORE_MODE_BEFORE = 'mode'
 /**
  * What THIS session follows, under its own key. `$.store` is one file for the plugin, across every session and folder, so
  * a story kept there under one shared key was followed by every session that started afterwards: each polled it, each woke
@@ -43,8 +41,12 @@ export const STORE_MODE_BEFORE = 'mode'
  * starts a story or the person runs /factory there. A resumed session has the same id and carries on.
  */
 export const STORE_SESSION = 'session-1:'
-/** The keys every session used to share, before 0.14.0. */
-const STORE_SHARED_BEFORE = ['active-1', 'watched-1']
+/**
+ * Which CodeBook database the store is about. CodeBook started again with an empty one on 19 Dec 2026 (warehouses and
+ * factories), so a story, run or factory saved before that names nothing, or something else, there.
+ */
+export const STORE_DATA = 'data'
+export const DATA_NOW = 'factories'
 /** A session not seen for this long has gone: its key is removed by the next session to start. */
 export const KEEP_SESSION_MS = 30 * 24 * 3600 * 1000
 
@@ -63,6 +65,13 @@ async function changeOwnership<T>($: EngineInterface, generation: number, change
   return pending
 }
 
+/** First at session start: what was saved about the CodeBook before this one is forgotten, once on this computer. */
+export async function forgetOldData($: EngineInterface): Promise<void> {
+  if ((await $.store.get(STORE_DATA)) === DATA_NOW) return
+  for (const key of await $.store.keys()) await $.store.delete(key)
+  await $.store.set(STORE_DATA, DATA_NOW)
+}
+
 /** Saves what this session follows, under its own key; nothing followed removes the key. */
 async function keep($: EngineInterface): Promise<void> {
   const key = `${STORE_SESSION}${await $.session.id()}`
@@ -72,9 +81,8 @@ async function keep($: EngineInterface): Promise<void> {
   else await $.store.set(key, { at: await $.clock.now(), active: a, watched: list } satisfies KeptSession)
 }
 
-/** At session start: what THIS session followed, if it is being resumed. Also clears the old shared keys and gone sessions. */
+/** At session start: what THIS session followed, if it is being resumed. Also clears gone sessions. */
 export async function restoreSession($: EngineInterface, generation: number): Promise<void> {
-  for (const key of STORE_SHARED_BEFORE) await $.store.delete(key)
   const now = await $.clock.now()
   const own = `${STORE_SESSION}${await $.session.id()}`
   for (const key of await $.store.keys()) {
@@ -180,8 +188,7 @@ type FactoryList = {
   factories: {
     factory: string
     name: string
-    workspace?: { name?: string }
-    organization?: { name?: string } | null
+    warehouse?: { name?: string } | null
     may_start_stories?: boolean
     url?: string
   }[]
@@ -210,8 +217,7 @@ export async function loadFactories($: EngineInterface): Promise<string | null> 
   const rows: CodebookFactory[] = listed.data.factories.map(f => ({
     factory: f.factory,
     name: f.name,
-    workspace: f.workspace?.name ?? '',
-    organization: f.organization?.name ?? null,
+    warehouse: f.warehouse?.name ?? '',
     mayStart: f.may_start_stories !== false,
     url: f.url ?? null,
   }))
@@ -339,8 +345,7 @@ export function waitOf(s: Status): { key: string; prompt: string; question: stri
   return { key: `${w.on}|${w.run}`, prompt: waitingPrompt(s.story.reference, station, w.on), question: null }
 }
 
-// Older story_status replies identify a question but only advertise whether the viewer can
-// answer it. needs_you supplies its actual owner, including for pre-delegation questions.
+// story_status says whether the viewer can answer a question, not whose question it is: needs_you names its owner.
 async function confirmedStatus($: EngineInterface, s: Status): Promise<Status | null> {
   const w = s.waiting
   const question = typeof s.question === 'object' ? s.question : null

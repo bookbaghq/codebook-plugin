@@ -69,7 +69,7 @@ function requests(text: string, session: string) {
   return { steps: [...steps.values()], answers }
 }
 
-export function resumedReading(text: string, session: string, legacy: boolean): Reading | undefined {
+export function resumedReading(text: string, session: string): Reading | undefined {
   const rows = requests(text, session)
   if (!rows) return
   const claims = rows.steps.filter(s => s.calls.some(c => c.name.endsWith('__claim_work')))
@@ -88,7 +88,7 @@ export function resumedReading(text: string, session: string, legacy: boolean): 
   let expiry = expiresOf(start?.lease)
   if (!valid(run) || !valid(fence) || !expiry || start.lease.expired || start.where !== 'here' ||
       start.agent_monitoring !== true || start.reporting_version !== 2 ||
-      !(start.native_usage_version === 1 || (legacy && start.native_usage_version === undefined))) return
+      start.native_usage_version !== 1) return
   let count = 0
   const tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
   for (const step of rows.steps.slice(rows.steps.indexOf(first))) {
@@ -110,25 +110,6 @@ export function resumedReading(text: string, session: string, legacy: boolean): 
   }
 }
 
-const legacyPending = new Map<string, Reading>()
-
-// The print host can announce its resume before MCP is bound. Keep only counters,
-// and check support when the same session can see its connected tools.
-export async function recoverLegacy($: EngineInterface) {
-  if (!legacyPending.size) return
-  try {
-    const session = await $.session.id()
-    const reading = legacyPending.get(session)
-    if (!reading) return
-    const server = await $.mcp.connect('plugin:codebook:codebook')
-    if (!server.isConnected || server.server !== 'plugin:codebook:codebook') return
-    const tools = await $.tool.list()
-    if (!tools.some(t => t.mcp && t.name === own + 'report_native_usage' && /Claude Code.*cumulative usage/i.test(t.description))) return
-    await saveUsage($, reading)
-    legacyPending.delete(session)
-  } catch { /* The tool list may still be loading. */ }
-}
-
 export async function recoverPrintWorker($: EngineInterface, e: {
   source: string; agent_type?: string; agent_id?: string; session_id: string; transcript_path: string
 }) {
@@ -143,15 +124,8 @@ export async function recoverPrintWorker($: EngineInterface, e: {
     const file = await $.fs.stat(path, { resolve: true })
     if (file.kind !== 'file' || file.isLink || file.realPath !== path || file.size > 4 * 1024 * 1024) return
     const text = await $.fs.read(path)
-    // Older monitored terminals require a positive capability signal from today's
-    // private connector before asking it to reconcile the original attempt.
-    const current = resumedReading(text, session, false)
-    const reading = current ?? resumedReading(text, session, true)
+    const reading = resumedReading(text, session)
     if (!reading || reading.measured_at < await $.clock.now() - 31 * 86400000) return
-    if (!current) {
-      legacyPending.set(session, reading)
-      return
-    }
     await saveUsage($, reading)
   } catch { /* Missing, clipped, ambiguous or unsupported host records stay unknown. */ }
 }

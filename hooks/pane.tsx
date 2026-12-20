@@ -22,20 +22,20 @@ import {
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
-const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-1' })
-const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-5' })
-const events = atom({ plugin: 'codebook', key: 'events' } as const, [], { shape: 'events-1' })
-const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-1' })
-const backlogPage = atom({ plugin: 'codebook', key: 'backlogPage' } as const, null, { shape: 'backlog-1' })
-const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-1' })
+const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-2' })
+const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-6' })
+const events = atom({ plugin: 'codebook', key: 'events' } as const, [], { shape: 'events-2' })
+const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-2' })
+const backlogPage = atom({ plugin: 'codebook', key: 'backlogPage' } as const, null, { shape: 'backlog-2' })
+const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-2' })
 const link = atom({ plugin: 'codebook', key: 'link' } as const, { state: 'idle' } as CodebookLink, {
   shape: 'link-1',
 })
 const busy = atom({ plugin: 'codebook', key: 'busy' } as const, null as string | null)
 const sendingBack = atom({ plugin: 'codebook', key: 'sendingBack' } as const, false)
 const notice = atom({ plugin: 'codebook', key: 'notice' } as const, null as string | null)
-const trail = atom({ plugin: 'codebook', key: 'trail' } as const, null as CodebookTrail | null, { shape: 'trail-1' })
-const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-1' })
+const trail = atom({ plugin: 'codebook', key: 'trail' } as const, null as CodebookTrail | null, { shape: 'trail-2' })
+const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-2' })
 
 export const PANE = 'codebook-factory'
 
@@ -526,7 +526,7 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
               <Box flexDirection="column" flexGrow={1}>
                 <Text weight="bold">{f.name}</Text>
                 <Text size="footnote" dimColor>
-                  {f.workspace ? `Workspace ${f.workspace}` : 'Factory'}
+                  {f.warehouse ? `Warehouse ${f.warehouse}` : 'Factory'}
                   {f.mayStart ? '' : ' · watch only'}
                 </Text>
               </Box>
