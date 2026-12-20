@@ -30,7 +30,7 @@ export type FactorySettings = { factory: string; name: string | null; runsAtOnce
 
 const empty = (): Computer => ({ version: 1, repositories: {}, factories: {} })
 
-/** A repository's key: its `owner/name` (a GitLab group path too), lower case, from a name or any address of it. */
+/** A repository's key: its `owner/name`, lower case, from a name or any address of it. */
 export function repoKey(repository: string): string {
   const text = repository.trim()
   const github = repoOf(text)
