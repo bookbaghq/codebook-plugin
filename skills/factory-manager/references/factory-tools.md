@@ -71,14 +71,14 @@ A milestone is a group of stories in a work order. It is done when you judge all
 
 - **Mark Done.** Inspect the completed order and its milestones. When authorized, send `update_work_order` with only `{"factory":"Example factory","order":"WO-7","status":"done"}`. Read `work_order.status` back. Resolve any remaining proposed items through their ordinary workflow. Verify deployment in Coolify separately.
 
-## 10. Tasks and swimlanes
+## 10. Tasks
 
 Use the advertised tools in the selected factory and workflow. If a tool is missing or a read fails, report the gap.
 Only a successful empty task list confirms there are no tasks.
 
-- **Inspect.** `factory_board` and `story_status` show `tasks` with `done`, `total` and `in_progress`. The board also shows
-  each story’s saved `lane`. Use `story_tasks { story }` for authors, assignees and status. Add `task` (ID or exact
-  title) for the description and recent notes. Read `card_template { factory, workflow }` for the fields marked
+- **Inspect.** `factory_board` and `story_status` show `tasks` with `done`, `total` and `in_progress`.
+  Use `story_tasks { story }` for authors, assignees and status. Add `task` (ID or exact title) for the description
+  and recent notes. Read `card_template { factory, workflow }` for the fields marked
   `on_stories` or `on_tasks`.
 - **Edit.** Within current permissions use `update_tasks` to add a task or update its title, status or assignee.
   For example, send `{"update":[{"task":17,"status":"inprogress"}]}` alongside the story ID.
@@ -88,9 +88,3 @@ Only a successful empty task list confirms there are no tasks.
   and exact title in `remove` on `update_tasks`, for example `{"remove":[{"task":17,"confirm_title":"Check export"}]}`
   alongside the story ID. Use the owner question path with `ask_person` and the exact `proposed_action`.
   A yes executes the action. Never replay it. On refusal stop. If the title changed, review the task again.
-- **Group.** Preview `board_swimlanes` with `group_by` before saving. For example, add `{"group_by":"priority"}`
-  to the factory and workflow arguments. Only with current write authority, use `set_board_swimlanes` with
-  `{"mode":"priority"}` in the same scope to save the shared view. Other modes are `none`, `assignee`, `parent`,
-  `work_order` and `custom` (ordered `lanes`). Honor any approval the server requires. Read back `board_swimlanes`
-  without `group_by` and verify against `story_status` that stations and run status stayed unchanged.
-  Grouping never moves a story or starts a run.

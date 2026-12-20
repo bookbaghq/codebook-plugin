@@ -48,7 +48,7 @@ For host-specific actions read only the relevant reference.
 - For local repository access use [checkout discovery](references/local-checkout.md). For sandbox fixtures use [local testing](references/local-testing.md).
 - For permission questions use [decision handling](references/operating-policy.md). For changed governance, uncertain writes and approval recovery use [review and recovery](references/review-and-recovery.md).
 - For connection skills, usage and owner controls use [factory tools](references/factory-tools.md).
-- For task progress read `factory_board` or `story_status`. For `story_tasks`, `update_tasks`, `card_template` and board grouping, follow [tasks and swimlanes](references/factory-tools.md#10-tasks-and-swimlanes).
+- For task progress read `factory_board` or `story_status`. For `story_tasks`, `update_tasks` and `card_template`, follow [tasks](references/factory-tools.md#10-tasks).
 - For AgentSmith checks, keep native session usage with the worker that holds the claim. When `verification_contract.harness` is true, set `verification.harness` to `agentsmith`. Omit that field on other claims.
 - Keep each station’s local helpers under the worker that holds its claim. Have that worker wait for its helpers and record the exact PR as a pull_request artifact on the publishing run. For a separate station, dispatch a new worker with its own claim. Use the host’s measured usage and estimated costs. Leave an unavailable measurement unknown.
 - For a TokenFox story or PR chart, use the enabled `completed_work` tool with `work`, `q`, `days` and optional `item`. See [Token reports](references/factory-tools.md#7-measuring-the-work-with-tokenfox) for filters and automatic usage delivery.
