@@ -88,7 +88,7 @@ export function standIn() {
       notes.push({ run: args.run, text: args.text })
       return { run: args.run, comment: { id: notes.length } }
     },
-    // The factory notes (the tool keeps its old name). A worker gets their standing decisions in its brief and never
+    // The factory notes. A worker gets their standing decisions in its brief and never
     // calls this: any call here fails the tests' count.
     factory_notes: () => ({ notes: [{ id: 1, title: 'Factory note', body: 'FACTORY-NOTE-NOT-FOR-WORKERS' }] }),
   }
@@ -99,8 +99,8 @@ export function standIn() {
 
   return {
     calls, served, notes, reports,
-    source(id, workspace, title, body, reason = 'Repository guidance for this story.') {
-      sources.set(id, { id, workspace, title, reason, granted: true, stale: false, versions: [{ version_id: id * 100 + 1, version: 'v1', body }] })
+    source(id, factory, title, body, reason = 'Repository guidance for this story.') {
+      sources.set(id, { id, factory, title, reason, granted: true, stale: false, versions: [{ version_id: id * 100 + 1, version: 'v1', body }] })
     },
     publish(id, body) {
       const source = sources.get(id), number = source.versions.length + 1
@@ -110,11 +110,11 @@ export function standIn() {
     markStale(id) { sources.get(id).stale = true },
     loseNextAnswer() { lose = 1 },
     failNotes() { notesFail = true },
-    /** The frozen brief of a claimed run: the current versions of its own workspace's sources, and nothing else. */
-    claim(run, { story, workspace, fence = 1, inBrief = Infinity, retrieval = true, knowledge = true }) {
-      const items = [...sources.values()].filter(source => source.workspace === workspace && source.granted)
+    /** The frozen brief of a claimed run: the current versions of its own factory's sources, and nothing else. */
+    claim(run, { story, factory, fence = 1, inBrief = Infinity, retrieval = true, knowledge = true }) {
+      const items = [...sources.values()].filter(source => source.factory === factory && source.granted)
         .map(source => ({ handle: `k${++handles}`, source: source.id, version_id: current(source).version_id }))
-      runs.set(run, { run, story, workspace, fence, snapshot: run * 10, items })
+      runs.set(run, { run, story, factory, fence, snapshot: run * 10, items })
       const listed = items.slice(0, inBrief).map(item => ({ ...describe(item), delivery: 'reference' }))
       return {
         story, run, fence,

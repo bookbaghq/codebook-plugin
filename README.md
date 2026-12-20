@@ -19,8 +19,8 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 ### TokenFox Agent Monitoring
 
-Set up TokenFox under **Connections › Apps** in CodeBook. Use the workspace connection and leave sharing on.
-A supported server marks the station claim with `agent_monitoring: true`. The plugin sends measurements
+Set up TokenFox under **Connections › Apps** in CodeBook. Use the factory's connection and leave sharing on.
+CodeBook marks the station claim with `agent_monitoring: true`. The plugin sends measurements
 back to CodeBook under that claim. CodeBook reconciles cumulative readings for the same monitored attempt before sending usage to TokenFox.
 No personal TokenFox key or global telemetry config is needed. Work outside the factory stays outside this feed.
 
@@ -45,7 +45,7 @@ the hook omits the token total for the claim. Measured zeros remain zero.
 `activity.cost_usd` and `activity.cost_source` together. A provider charge is labeled `provider`, a cost
 the host measured at a stated rate is `metered`, and a list-price calculation from the host is `estimated`.
 Explicit request prices take precedence. A cumulative reading replaces the earlier one for that claim.
-CodeBook credits only the increase. Older servers receive the original activity format.
+CodeBook credits only the increase.
 
 #### Helper usage and subscription estimates
 
@@ -73,7 +73,7 @@ report cumulative usage through `report_native_usage` up to the last confirmed r
 an interruption or lease expiry. Only measurements travel on an expired lease.
 The plugin never finishes a station for a stopped worker. A retry reuses the same measurement time and
 counts. CodeBook credits only the increase for that attempt. A replacement gets a separate claim.
-Older servers keep the existing completion path. No counter needs to be submitted by hand.
+No counter needs to be submitted by hand.
 
 After a merge, [check the story and its PR in TokenFox](docs/verify-tokenfox-story-and-pr.md) to compare agent usage and spot missing readings.
 
@@ -91,10 +91,9 @@ A tool with the same name on another connector cannot authorize reporting. Keep 
 the same worker loop. The claim request counts only when that call was the step’s only tool.
 
 Resuming a completed `codebook:factory-worker` print session with its original `--resume` ID can also
-recover missing readings from before the upgrade. The plugin checks only that worker’s own regular
+recover missing readings. The plugin checks only that worker’s own regular
 transcript file (up to 4 MiB) on resume. It requires a single monitored plugin claim, matching successful
-completion, and final counters for each unique response. It checks for a compatible private connector
-before replaying an older claim. It never searches other files or uploads the transcript. A copied,
+completion, and final counters for each unique response. It never searches other files or uploads the transcript. A copied,
 incomplete or ambiguous session stays unknown.
 
 On claims with `reporting_version: 2`, Claude Code and the supervised Codex manager scan monitored prompts locally and send only the
@@ -105,7 +104,7 @@ Send `verification` on `complete_work` for checks run against a known commit. In
 and the station’s delivery status before taking further action. CodeBook owns retries.
 On claims with `verification_contract.harness: true`, use `verification.harness` for the executor
 of the checks, such as `agentsmith`. Keep `activity.agent` with the Claude Code or Codex session
-that held the lease. Omit the separate harness field on older claims.
+that held the lease. Omit the separate harness field on other claims.
 
 ### Upload a recorded skill comparison
 
@@ -155,8 +154,8 @@ you to sign in: run `/mcp`, pick **plugin:codebook:codebook**, choose **Authenti
 account in the browser. In the desktop app the same sign-in starts from the connectors menu.
 
 If you cannot reach `/mcp` (the desktop app has no terminal for it), or CodeBook keeps asking for a permission you
-already allowed (changing a factory's agents and stations needs `codebook:manage`, and an older sign-in does not have
-it), sign in again from a terminal. The second command opens the Bookbag sign-in in your browser:
+already allowed (changing a factory's agents and stations needs `codebook:manage`, and a sign-in from before it was asked
+for does not have it), sign in again from a terminal. The second command opens the Bookbag sign-in in your browser:
 
 ```bash
 claude mcp logout plugin:codebook:codebook
@@ -178,8 +177,8 @@ do what you can do on app.codebook.work.
 | `/factory run Payments "Let customers refund a payment"` | Starts a story in the Payments factory, makes you its runner and follows it in the pane. |
 | `/factory manage Payments --workflow wf12` | Keep this local session watching the selected workflow after its current stories finish. Use `/factory status` to see the last poll, pending notices and retry status. When the watch cannot start, the answer names the one thing that is missing: the factory, its workflow, Run here (in CodeBook's own words) or an answer the plugin could not read. |
 | `/factory status` | Where the story is, station by station, and where each repository's code is on this computer (checked as you ask). |
-| `/factory list` | The factories you can see. |
-| `/factory backlog Payments` | List up to 15 stories waiting to enter a station. Each row includes a follow command and any pending work-order item. Choose **View backlog** in the Factory pane and use **Next page** to browse there. Use the printed next-page command or add `--workflow "Release QA"` to select another workflow. Older servers can show these stories in the web Backlog drawer. |
+| `/factory list` | The factories you can see, each with its warehouse. |
+| `/factory backlog Payments` | List up to 15 stories waiting to enter a station. Each row includes a follow command and any pending work-order item. Choose **View backlog** in the Factory pane and use **Next page** to browse there. Use the printed next-page command or add `--workflow "Release QA"` to select another workflow. |
 | `/factory follow #57 Payments` | Follows a story on the board or in its backlog. Use the story ID from the backlog list to follow across workflows. |
 | `/factory here` / `/factory cloud` / `/factory overnight` | Answer in one line that every station is worked by your session now, and change nothing. There is nothing to choose. |
 | `/factory stop` | Stops following; the story keeps moving on app.codebook.work. |
@@ -195,8 +194,7 @@ from the background session when you close the window. If its process exited, ch
 the offline ID with `claude --bg --resume <id>`. Resuming a running ID can create a copy.
 
 The workflow watch reads factory changes every 30 seconds while the host is running and reconciles readiness at least
-every five minutes. It reads further readiness pages when the server supplies them. Older servers expose only their
-first manager-readiness page. Unchanged and parked work requires no model turn. A rejected submission remains pending
+every five minutes. It reads every readiness page. Unchanged and parked work requires no model turn. A rejected submission remains pending
 for a later attempt. The status line reports the host submission, which is separate from a model quota or station outcome.
 `/factory stop` clears the watch for this session.
 
@@ -311,9 +309,9 @@ seconds; if it does not answer, a push is refused until it does. Pushing from an
 
 **The session that starts a story owns it.** Only that session follows it, wakes itself when it needs you, and runs its
 agents as its own sub-agents. A new session stays silent and never becomes the manager, in any folder, unless you start
-a story there or run `/factory follow <story>` in it. A resumed session carries on with what it followed. (Before 0.14.0
-every session followed the same stories. After updating, a session that was following one needs `/factory follow <story>`
-once.)
+a story there or run `/factory follow <story>` in it. A resumed session carries on with what it followed. (The first
+session after the update to 0.51.0 forgets what earlier versions saved: those stories belong to the CodeBook before
+warehouses and factories.)
 
 **A column with helpers.** A column has one main agent. Add more agents to it and the main agent becomes the column's
 associate manager, the others its helpers. The associate manager reads its helpers and their skills from its brief and
@@ -346,9 +344,8 @@ the other is merged: merge order is on the factory, not written in a story.
 Run here works on your own copy of each of the factory's repositories, wherever you keep it; the session can be opened
 anywhere. The plugin keeps, on this computer only, each repository's **build folder**: the folder of your existing
 checkout, or a folder to clone it into (for example `~/code`, the checkout then being `~/code/<name>`). It lives in
-`~/.codebook/your-computer.json` with your other settings for CodeBook on this computer, and is never sent to CodeBook
-(Factory settings › Your computer on app.codebook.work was removed on 7 December 2026). The Codex supervisor reads the
-same file.
+`~/.codebook/your-computer.json` with your other settings for CodeBook on this computer, and is never sent to CodeBook.
+The Codex supervisor reads the same file.
 
 Claude asks for a build folder in the chat, with the options to pick from (this folder when its `origin` is the
 repository, a folder to clone into, Not now, or one you type): when you first start a factory in a checkout, when a
@@ -402,34 +399,27 @@ work carries on meanwhile. These rules are CodeBook's own sentences, copied word
 **The factory's settings.** Every setting changes only after your yes, by one path: the manager calls the tool (`change_factory_setting`
 and the others `factory_guide.settings` lists), CodeBook answers `OWNER_APPROVAL_REQUIRED` with the exact call, the
 manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not
-retried. The kill switch, emergency revoke and who merges finished work stay yours, on the website.
-
-**The manager's rules.** Factory settings › Controls is the factory's Pause. What the manager may do alone is its own
-agent rules, set on the manager agent's page (or proposed by the manager with `set_agent_rules` and run on your yes):
-
-| Rule on the manager agent | What it lets the manager do |
-| --- | --- |
-| `allow confirm_stories(decided_by=manager)` | Go alone with the stories it wrote (below). |
+retried. The kill switch and emergency revoke stay yours, under Factory settings.
 
 A milestone is done when the manager judges all its stories done, an agent's approval request is always asked in chat, and a pull request the workers did not open merges like any other
 when a story links it: these are no longer settings. A person who must look at the work is a person's station in the
 workflow; no acceptance criterion is a person's sign-off.
 
-**New stories, and the next story.** How far the manager goes alone is its own rule (`factory_guide.goes_alone`):
+**New stories, and the next story.** How far the manager goes alone is the factory's **New stories** rule, under
+Factory settings › Rules (`factory_guide.goes_alone`):
 
-| Level | New stories | When a story finishes |
+| New stories rule | New stories | When a story finishes |
 | --- | --- | --- |
-| Ask before every new story (where every manager starts) | It shows you each one with its criteria and asks "proceed?". | It says which story is ready next and asks "proceed?". |
-| Any story it wrote (the rule `allow confirm_stories(decided_by=manager)`) | It confirms the stories it wrote, in any work order, and says so in one line. A story a person wrote is asked first. | It starts the next ready story itself, up to the factory's limits, until nothing is ready. |
+| Ask before every new story (where every factory starts) | It shows you each one with its criteria and asks "proceed?". | It says which story is ready next and asks "proceed?". |
+| Goes alone (`goes_alone` on) | It confirms the stories it wrote, in any work order, and says so in one line. A story a person wrote is asked first. | It starts the next ready story itself, up to the factory's limits, until nothing is ready. |
 
 It looks for the next ready story in the runs waiting here, the lines of open proposals and the board's Backlog. After
 each finished story it looks at the Backlog too, starts the stories that are ready as the factory's setting allows, and
-tells you which ones are parked and on what. With
-an older CodeBook that reports no setting, it asks "proceed?" before every new story, as before.
+tells you which ones are parked and on what.
 
 **Tests run on a local copy.** A worker that needs the running app tests on a local copy it builds itself, never
 against production. It builds and starts the app from its own worktree, on free ports, with a throwaway database,
-seeds it, and creates its own test accounts and organisations there, with stand-ins for sign-in and for outside
+seeds it, and creates its own test accounts and test data there, with stand-ins for sign-in and for outside
 services. Never your own running app, ports, database or checkout. A story that can be finished with a stand-in, a
 recorded response or a contract test is finished that way, and the card says what was not checked. Only a real
 outside account that no stand-in can replace is asked for, with the offer to skip that one check.
@@ -438,8 +428,8 @@ outside account that no stand-in can replace is asked for, with the offer to ski
 The developer builds to them, tests its own work against each one and reports to the manager what it tested and what
 it did not. The manager then routes the story as your workflow goes: a QA station (which tests the same criteria
 again), a person's station, Done or another station. A workflow with no QA station is not held to a second test.
-Nothing on this computer runs or reports "proofs" any more, and there are no recipes. EvalBook's pass/fail runner,
-reached through the factory's EvalBook connection (Connections), is a tool the manager may use when it judges it
+Nothing on this computer runs or reports "proofs" any more, and there are no recipes. TokenFox's pass/fail runner,
+reached through the factory's TokenFox connection (Connections), is a tool the manager may use when it judges it
 useful, never a gate.
 
 ### What the manager does with a new issue
@@ -452,7 +442,7 @@ useful, never a gate.
    Claude, which asks you in the chat with the likely answers; what the request, the code and the board already
    answer it does not ask, and writes into the story as an assumption. Then it writes the stories.
 3. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
-   your yes it looks at the agents your organization already has, then the marketplace, then writes a new one; it
+   your yes it looks at the agents your factory already has, then the marketplace, then writes a new one; it
    says which it picked, installs it and adds its station first in the flow. The
    first change asks Bookbag for one more permission ("Change your factories' agents and stations").
 4. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
@@ -466,14 +456,14 @@ only after "proceed?", and CodeBook refuses unless the card's exact title is giv
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
 edit), operations (pause and resume,
 alerts), a story's outcome (report a production problem) and the dashboard. The order of a work order's items is the
-manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager proposes a change to its own rules (`set_agent_rules`) for your yes in chat. The owner controls the kill switch on the website.
+manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager proposes a change to an agent's rules (`set_agent_rules`) for your yes in chat. The owner controls the kill switch on the website.
 
 **Models.** Your session picks the model each worker runs on, from the models your client has (this session's own
 for a station that writes code, a smaller one where it is enough), and says which in one line. CodeBook picks none and
 keeps no model per station; it records the model each run reports.
 
 **Factory notes.** The owner's standing decisions about how the factory works are kept as factory notes in CodeBook
-(the `factory_notes` tools). The manager reads them first, saves a new decision when you state one, and every
+(`factory_notes`, `save_factory_note`). The manager reads them first, saves a new decision when you state one, and every
 station's brief carries the standing ones.
 
 ## Connected apps and tools
@@ -557,7 +547,8 @@ story, approving, sending back and changing a factory still go through your prom
 | `agents/factory-worker.md` | The sub-agent that works one station run here as that station's agent, testing on a local copy of the app it builds itself. |
 | `test/typecheck.mjs` | Runs TypeScript 5.6.3 over `hooks/`, `types/` and `test/` with `tsconfig.json` against the `claude-code` declarations of the Claude Code installed here, and fails on any error. |
 | `tsconfig.json` | The type-check options the `claude-code` declarations give a hooks module. |
-| `test/rule-texts.mjs` | Tests host guidance, delivery, consent and permission boundaries with plain Node. It also runs `test/knowledge-contract.mjs`. |
+| `test/rule-texts.mjs` | Tests host guidance, delivery, consent and permission boundaries with plain Node. It also runs `test/knowledge-contract.mjs` and `test/connector-tools.mjs`. |
+| `test/connector-tools.mjs`, `test/fixtures/connector-tools.json` | Every CodeBook tool the hooks, scripts, skills and agents name exists on the connector, with the arguments they give. The recorded list is refreshed from a local CodeBook's `tools/list` with `test/support/record-connector-tools.mjs`. |
 | `test/knowledge-contract.mjs`, `test/support/knowledge-stand-in.mjs` | The knowledge contract for both clients against a stand-in CodeBook: the same instructions everywhere, bounded reads, a changed source, withdrawn access, gap reports and absent tools. No model call. |
 | `types/index.d.ts` | The pane's state contract. |
 | `test/` | Tests for `claude plugin test`. |

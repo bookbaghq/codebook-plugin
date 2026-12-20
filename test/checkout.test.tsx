@@ -5,6 +5,7 @@ import type { On } from 'claude-code'
 
 import { contextText, forgetCheckouts, remoteOf } from '../hooks/checkout'
 import { readCommand } from '../hooks/guard'
+import { DATA_NOW, STORE_DATA } from '../hooks/factory'
 import { forgetShell } from '../hooks/resolve'
 import { isComputerFile } from './fixtures/computer-disk'
 
@@ -49,7 +50,7 @@ function world(on: On, start: Partial<World> = {}): World {
   forgetCheckouts()
   forgetShell()
   const w = { cwd: '/work/shop', session: 'session-a', answers: (args: Answer) => (String(args.repository).toLowerCase() === 'acme/shop' ? factoryAnswer() : noFactory(String(args.repository))), connected: true, asked: [], gitRuns: [], ran: [], below: 'allow', said: 'Yes', ...start } as World
-  mock.store(on)
+  mock.store(on, { [STORE_DATA]: DATA_NOW })
   w.clock = mock.clock(on, { now: 1_000_000 })
   on('session.cwd', () => ({ value: w.cwd }))
   on('session.id', () => ({ value: w.session }))
@@ -157,17 +158,10 @@ test('the initial prompt holds back manager instructions and the lookup sends on
   expect(w.asked.length).toBe(1)
 })
 
-test('only Yes adds the standing-decisions line in a factory checkout and none elsewhere', async ($, on) => {
-  const w = world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, standing_decisions: 3 }] }) })
+test('only Yes adds the standing-decisions line in a factory checkout, and none elsewhere', async ($, on) => {
+  const w = world(on)
   await $.session.start({ cwd: '/work/shop' } as never)
   expect(await blockOf($)).not.toContain('Standing decisions:')
-  const text = (await ask($, w, 'Yes')).context?.[0]
-  expect(text?.split('\n').filter((line: string) => line.startsWith('Standing decisions:'))).toEqual(['Standing decisions: The factory has 3 standing decisions; factory_guide carries them in factory_guide.memory. Read it before anything else.'])
-  expect(await noteOf($)).toEqual([])
-})
-
-test('Yes adds the standing-decisions line without a count when CodeBook sent none, and none elsewhere', async ($, on) => {
-  const w = world(on)
   expect((await ask($, w, 'Yes')).context?.[0]).toContain('Standing decisions: factory_guide carries them in factory_guide.memory.')
   w.cwd = '/tmp/notes'
   expect(await blockOf($)).toBeNull()
@@ -271,26 +265,6 @@ test('manager merge keeps the ask', async ($, on) => {
   await $.tool.call({ tool: OWN + 'claim_work', run: 811, agentId: 'worker' } as never)
   const verdict = await check($, 'gh pr merge 12 --squash')
   expect(verdict.decision).toBe('ask')
-  expect(verdict.reason).toContain('Allow it to do this yourself, this once')
-})
-
-test('Q10b: a manager session may merge when the factory says CodeBook merges', async ($, on) => {
-  world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, merge: { at_done: true, person_station: null } }] }) })
-  await blockOf($)
-  expect((await check($, 'gh pr merge 12 --squash')).decision).toBe('allow')
-  // Only the merge is let through: a push and a pull request are still put to the person.
-  expect((await check($, 'git push origin main')).decision).toBe('ask')
-  expect((await check($, 'gh pr create --draft --title x')).decision).toBe('ask')
-  // A repository no factory of this person works on is not affected.
-  expect((await check($, 'cd /work/other && gh pr merge 4')).decision).toBe('allow')
-})
-
-test('Q10b: a merge is refused where the factory keeps a person\'s station', async ($, on) => {
-  world(on, { answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', outside: false, merge: { at_done: true, person_station: 'Review' } }] }) })
-  await blockOf($)
-  const verdict = await check($, 'gh pr merge 12 --squash')
-  expect(verdict.decision).toBe('ask')
-  expect(verdict.reason).toContain('a person at the station "Review" merges')
   expect(verdict.reason).toContain('Allow it to do this yourself, this once')
 })
 
@@ -400,7 +374,7 @@ test('what the model itself asked CodeBook is kept, so the plugin does not ask a
 
 test('the note says what only Claude Code does, and falls back to the tool when CodeBook sent no text', async () => {
   const checkout = { top: '/work/shop', host: 'github.com', name: 'Acme/Shop', key: 'github.com/acme/shop' }
-  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, outside: false, factories: ['Shop', 'Billing'], instructions: null }, 'yes')
+  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, factories: ['Shop', 'Billing'], instructions: null }, 'yes')
   expect(bare).toContain('the CodeBook factory "Shop", "Billing" works on')
   expect(bare).toContain('Call the CodeBook connector\'s checkout_factory tool (repository "Acme/Shop", host "github.com")')
   expect(bare).toContain('A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.')
@@ -408,7 +382,7 @@ test('the note says what only Claude Code does, and falls back to the tool when 
 
 // ── "Use the factory for this?" at the start of every new coding job (SD-402) ──
 
-test('the first question stands alone even with an older server that sends unconditional manager instructions', async ($, on) => {
+test('the first question stands alone, without the manager instructions CodeBook sent', async ($, on) => {
   world(on)
   await $.session.start({ cwd: '/work/shop' } as never)
   const text = await blockOf($)

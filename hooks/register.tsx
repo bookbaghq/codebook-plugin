@@ -11,7 +11,6 @@ import { call, ownSavedAnswer, savedAnswer, sessionSaid, words } from './connect
 import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
 import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
-import { rulesOf, ruleVerdict, ruleReason, type AgentRules } from './rules'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, folderOf, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
@@ -31,7 +30,7 @@ import {
   setLink,
   splitRun,
   startRequest,
-  STORE_MODE_BEFORE,
+  forgetOldData,
   restoreSession,
   KEEP_SESSION_MS,
   takePollSoon,
@@ -42,21 +41,20 @@ import { backlogText, backlogUsage } from './backlog'
 import { orderReport, type WorkOrderReport } from './work-order-report'
 import { drawPane, PANE } from './pane'
 import { type Completion, type MeterClaim, loopKey, startMeter, renewMeter, notePrompt, modelStep, takeClaimStep, noteRequestError, noteTool, completionMeter, completionRecorded, confirmedCompletion, beginStep, finishStep, checkpointMeter, sweepMeters, agentEstimate, spawningOwner, bindHelper, helperStep, detachHelper } from './monitoring'
-import { recoverPrintWorker, recoverLegacy } from './resume-usage'
+import { recoverPrintWorker } from './resume-usage'
 import { flushUsage, settleUsage, unverifiedConnector, usageStatus } from './native-usage'
 import { refusalText, staleToolNote } from './stale'
 
 // The pane's values, declared again here: the engine reads state only through atoms written in the same file.
 // Keep each tag as factory.ts has it.
-const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-1' })
-const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-5' })
-const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-1' })
-const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-1' })
+const active = atom({ plugin: 'codebook', key: 'active' } as const, null, { shape: 'active-2' })
+const story = atom({ plugin: 'codebook', key: 'story' } as const, null, { shape: 'story-6' })
+const factories = atom({ plugin: 'codebook', key: 'factories' } as const, null, { shape: 'factories-2' })
+const picked = atom({ plugin: 'codebook', key: 'picked' } as const, null, { shape: 'factories-2' })
 const link = atom({ plugin: 'codebook', key: 'link' } as const, { state: 'idle' } as CodebookLink, {
   shape: 'link-1',
 })
-const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-1' })
-const claims = atom({ plugin: 'codebook', key: 'claims' } as const, [] as CodebookClaim[], { shape: 'claims-1' })
+const watched = atom({ plugin: 'codebook', key: 'watched' } as const, [] as CodebookWatch[], { shape: 'watched-2' })
 // The version the session started on, and the last one it was told about (#147). Atoms outlive a hot reload of the
 // hooks, which is what a mid-session `claude plugin update` does; the skills and agents stay as loaded at the start.
 const startVersion = atom({ plugin: 'codebook', key: 'startVersion' } as const, null as string | null)
@@ -355,13 +353,7 @@ async function claimsKey($: EngineInterface): Promise<string> {
 
 async function readClaims($: EngineInterface): Promise<CodebookClaim[]> {
   const kept = (await $.store.get(await claimsKey($))) as Partial<KeptClaims> | undefined
-  if (Array.isArray(kept?.claims)) return kept.claims.filter(one => typeof one?.run === 'number' && Array.isArray(one.repos))
-  // Claims an earlier version kept in the process's atom: the first session to look adopts them, once.
-  const before = await read($, claims)
-  if (before.length === 0) return []
-  await update($, claims, () => [])
-  await writeClaims($, before)
-  return before
+  return Array.isArray(kept?.claims) ? kept.claims.filter(one => typeof one?.run === 'number' && Array.isArray(one.repos)) : []
 }
 
 async function writeClaims($: EngineInterface, list: CodebookClaim[]): Promise<void> {
@@ -376,8 +368,8 @@ async function updateClaims($: EngineInterface, change: (list: CodebookClaim[]) 
 
 /**
  * Asks CodeBook which of this session's held runs it still reports claimed by this person (#327), and drops the rest:
- * a run finished long ago, one gone back to waiting, one CodeBook does not know. A claim recorded without a lease time
- * (an older CodeBook, or a crash before complete_work) otherwise held for as long as the session went on. When CodeBook
+ * a run finished long ago, one gone back to waiting, one CodeBook does not know. A claim left by a
+ * crash before complete_work otherwise held for as long as the session went on. When CodeBook
  * cannot be asked, or its answer cannot be read, nothing changes (null). Never throws.
  */
 async function confirmHeld($: EngineInterface): Promise<{ held: CodebookClaim[]; dropped: CodebookClaim[] } | null> {
@@ -569,21 +561,7 @@ export const register: Register = on => {
   // The pane's own READS of the connector (listing factories, following the story the person chose): auto mode's
   // classifier judges the model's requests and has no verdict for a timer's read, so these are allowed here. Nothing
   // else is: writes are requests the person sends, and the model's calls keep the person's permission settings.
-  //
-  // Any other tool: a station agent's allow / ask / deny rules (hooks/rules.ts), on the tools of the agent loop holding its
-  // claim. A deny is refused and an ask goes to the person, whatever else would allow it. CodeBook's own tools are left
-  // to CodeBook, which enforces the same rules on them. An allow is not an approval: the call goes on to the person's
-  // own settings.
   on('tool.check', async ($, e, next) => {
-    if (!String(e.tool).startsWith(OWN_TOOLS)) {
-      const { held } = await heldNow($)
-      const loop = (e as { agentId?: string }).agentId || undefined
-      const sets = held.filter(one => (one.agentId || undefined) === loop && one.rules).map(one => one.rules as AgentRules)
-      const verdict = sets.length ? ruleVerdict(sets, String(e.tool), e.input) : undefined
-      if (verdict?.decision === 'deny') return { decision: 'deny', reason: ruleReason(verdict) }
-      if (verdict?.decision === 'ask') return { decision: 'ask', reason: ruleReason(verdict) }
-      return next(e)
-    }
     return next.origin.plugin === $.plugin.name && OWN_READS.has(e.tool)
       ? { decision: 'allow', reason: 'The CodeBook Factory pane following the story you chose (read only).' }
       : next(e)
@@ -601,7 +579,6 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     if (!e.agentId && starting) {
       starting = false
-      await recoverLegacy($)
       await settleUsage($)
     }
     try { await beginStep($, await loopKey($, e.agentId)) } catch { /* optional meter */ }
@@ -714,8 +691,7 @@ export const register: Register = on => {
           await startMeter($, e.agentId, data.run, Number(reply.lease?.fence), reply, expiresOf(data.lease), claimStep)
         }
       } catch { /* the claim stands */ }
-      const rules = rulesOf((data as { rules?: unknown }).rules)
-      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($), ...(rules ? { rules } : {}) }
+      const claim: CodebookClaim = { ...claimOf(data.run, data.brief, e.agentId, data.lease), claimedAt: await nowOf($) }
       await updateClaims($, list => [...list.filter(one => one.run !== claim.run), claim])
     }
     // A renewed lease (#143): a heartbeat_work, run_note, run_artifact or run_tasks answer that carries a later expires_at keeps
@@ -763,7 +739,7 @@ export const register: Register = on => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError) return ran
-    // Never act on a folder bundled with the routing question, even by an older client.
+    // Never act on a folder bundled with the routing question.
     const routing = e.questions.some(q => q.question === QUESTION)
     const note = routing ? await hearAnswer($, e, ran.result).catch(() => null) : await hearFolder($, e, ran.result).catch(() => null)
     return note === null ? ran : { ...ran, context: [...(ran.context ?? []), note] }
@@ -861,6 +837,7 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     const generation = await continuationGeneration($)
+    try { await forgetOldData($) } catch { /* the next session */ }
     await $.command.register({
       name: 'factory',
       description: 'CodeBook factories: open the Factory pane, start a story (run), or show its status',
@@ -872,7 +849,7 @@ export const register: Register = on => {
     try { await sweepMeters($) } catch { /* the next session sweeps */ }
     starting = true
     if (e.isInteractive) $.clock.after(1000, () => { void flushUsage($) })
-    $.clock.every(60000, async () => { await recoverLegacy($); await flushUsage($) })
+    $.clock.every(60000, () => { void flushUsage($) })
     try { await sweepComputer($) } catch { /* the next session sweeps */ }
     // The claims of sessions gone for KEEP_SESSION_MS (#146).
     try { await sweepClaims($) } catch { /* the next session sweeps */ }
@@ -883,8 +860,6 @@ export const register: Register = on => {
     await update($, startVersion, () => started)
     await update($, noticedVersion, () => null)
     void askAtStart($, e.cwd).catch(() => null)
-    // The choice an older version kept of where stations run: there is one place now.
-    try { await $.store.delete(STORE_MODE_BEFORE) } catch { /* the next session */ }
     await restoreSession($, generation)
     await restoreContinuation($, generation)
     const followed = await read($, active)
@@ -925,7 +900,7 @@ export const register: Register = on => {
       const list = (await read($, factories)) ?? []
       if (list.length === 0) return { text: 'You have no factories yet. Make one on app.codebook.work.' }
       const lines = list.map(
-        f => `${f.name}${f.workspace ? ` (${f.workspace})` : ''}${f.mayStart ? '' : ' · watch only'}${f.url ? ` ${f.url}` : ''}`,
+        f => `${f.name}${f.warehouse ? ` (${f.warehouse})` : ''}${f.mayStart ? '' : ' · watch only'}${f.url ? ` ${f.url}` : ''}`,
       )
       return { text: lines.join('\n') }
     }

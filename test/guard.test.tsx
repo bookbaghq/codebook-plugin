@@ -1119,10 +1119,10 @@ test('read-only runs do not own a repository', async ($, on) => {
   // It is still the run's lease: its own loop is its worker, and may reach the brief's repositories.
   expect(leaseOf([readOnly], 'design-1')).toEqual({ kind: 'worker', runs: [1476], allowed: FACTORY.map(one => one.name) })
   expect(leaseOf([readOnly], 'someone')).toEqual({ kind: 'bystander', runs: [1476], held: [] })
-  // An older CodeBook says nothing of may_change_code: the run may change code, and holds its repository as today.
-  const older = claimOf(1700, BRIEFS[1700], 'worker-9')
-  expect(older.writesCode).toBeUndefined()
-  expect(ownedOf(older)).toEqual(['bookbaghq/codebook-app'])
+  // A brief that says nothing of may_change_code: the run may change code, and holds its repository.
+  const unsaid = claimOf(1700, BRIEFS[1700], 'worker-9')
+  expect(unsaid.writesCode).toBeUndefined()
+  expect(ownedOf(unsaid)).toEqual(['bookbaghq/codebook-app'])
 
   const ran = parallel(on)
   await $.tool.call(claim(1476, 'design-1'))

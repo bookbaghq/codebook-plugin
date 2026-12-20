@@ -569,7 +569,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
             uri = urlsplit(status.get("url") or "")
             board = parse_qs(uri.query).get("board", [""])[0]
             if (uri.scheme == "https" and uri.netloc == "app.codebook.work"
-                    and re.fullmatch(r"/workspace/[A-Za-z0-9_-]+/factory/"+re.escape(config["factory"]), uri.path)
+                    and uri.path == "/factories/" + config["factory"] + "/board"
                     and parse_qs(uri.query).get("card") == [story] and board.isascii() and board.isdecimal()):
                 candidate["url"] = "https://app.codebook.work" + uri.path + "?card=" + story + "&board=" + board
         if candidate.get("station") == "Development":
@@ -1399,12 +1399,9 @@ class Manager:
         return previous != cursor
 
     def note_brief(self, brief):
-        """What a manager brief says about owner questions. The supervisor registers nothing with CodeBook: since
+        """What factory_guide says about owner questions. The supervisor registers nothing with CodeBook: since
         12 Dec 2026 a station is worked by whichever connected session claims it, so there is no connection to select."""
-        settings = brief.get("settings") or {}
-        self.supports_approval_questions = bool(
-            "answer_question" in (brief.get("tools") or {}).get("people", []) or
-            settings.get("request_permission") or "set_workspace_flow" in (settings.get("change_with") or {}))
+        self.supports_approval_questions = "answer_question" in (brief.get("tools") or {}).get("people", [])
         if self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
             self.observe_settings_questions()
 

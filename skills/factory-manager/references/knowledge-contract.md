@@ -18,7 +18,7 @@ One contract for Claude Code and Codex, for the manager and for a station worker
 4. Otherwise follow the returned `next_offset` for the same handle only, within a budget of 16,384 bytes for that fact. When a page fails or the budget ends first, say which fact remains unresolved.
 5. Cite the exact version only after reading the relevant text: the handle, `version`, `version_id`, `source_hash` and the byte range you read.
 
-Never open an unrelated handle, another run's handle, another workspace's source or the factory notes to look for the fact.
+Never open an unrelated handle, another run's handle, another factory's source or the factory notes to look for the fact.
 
 ## When the source changes or access is withdrawn
 

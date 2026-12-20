@@ -17,21 +17,21 @@ Start each authorized local helper from the worker that holds the monitored clai
 
 Keep the exact lease fence private. Use it for writes and `heartbeat_work` at the stated interval. On a lost lease stop publishing, preserve work and return the problem. Verify origin and declare the exact worktree, repository, branch and paths with `declare_work` before edits. Check governance on claims, declarations, renewals and before publication. Stop blocked publication. Never merge. Only a lead with write authority may publish a draft. Use `run_note` and `run_artifact` for progress and evidence.
 
-**Lead’s task cards.** After `declare_work`, use `run_tasks` with your run and fence if offered. If absent, continue without it. Send your full `plan` of step titles. Batch `done` updates by ID or exact title and finish or drop your remaining steps before reporting. On retry reuse unchanged titles. Leave other authors’ tasks and acceptance criteria untouched. Ticks never prove a criterion.
+**Lead’s task cards.** After `declare_work`, use `run_tasks` with your run and fence if offered. Send your full `plan` of step titles. Batch `done` updates by ID or exact title and finish or drop your remaining steps before reporting. On retry reuse unchanged titles. Leave other authors’ tasks and acceptance criteria untouched. Ticks never prove a criterion.
 
-Include requirements, current progress and findings in those calls when supported. For example, add these fields as you plan, start and finish a step, using your own task ID or exact title.
+Include requirements, current progress and findings in those calls. For example, add these fields as you plan, start and finish a step, using your own task ID or exact title.
 
 - `{"describe":[{"task":"Check export","description":"Verify the CSV headers"}]}`
 - `{"status":[{"task":"Check export","status":"inprogress"}]}`
 - `{"note":[{"task":"Check export","text":"The CSV headers match"}]}`
 
-Use only `plan` and `done` on older connectors that lack or explicitly reject these fields. Never fall back on a lease or permission refusal. After an uncertain write, read back the task card before retrying to avoid duplicate notes.
+After an uncertain write, read back the task card before retrying to avoid duplicate notes.
 
 Use the assigned sandbox with disposable fixtures. Test each changed criterion and its likely failure. Follow [local testing](../skills/factory-manager/references/local-testing.md) for a running app. Clean up on every exit. Keep failed and corrected attempts separate. Send unverified coverage back to the manager. A missing browser, database or independent tester stays a gap.
 
 For decisions, use the true reserved reason. With `decided_by: "manager"` follow the manager route and continue. On `asked: false` or an uncertain response match `story_status` and `needs_you` before retrying. Only a confirmed personal wait goes to the person. Pass the exact question and any `OWNER_APPROVAL_REQUIRED` action back to the manager to ask in chat. Never answer for them.
 
-For an authorized AgentSmith result, match the repository and commit against the assignment. When `verification_contract.harness` is true, use `verification.harness` for the executor of the checks. Set it to `agentsmith` for those hosted checks and omit the field on older claims. Leave session usage to the host that holds the claim.
+For an authorized AgentSmith result, match the repository and commit against the assignment. When `verification_contract.harness` is true, use `verification.harness` for the executor of the checks. Set it to `agentsmith` for those hosted checks and omit the field on other claims. Leave session usage to the host that holds the claim.
 
 Call `complete_work` once with outcome, evidence and limitations. Only when `agent_monitoring` is true and `reporting_version` is 2 include verification for checks measured on a clean commit. Use the full commit_sha and numeric checks. When `verification_contract` supports cases include sanitized case names, status, measured duration, suite, plan, tester and where_ran. Omit secrets, logs, source and unmeasured fields. Correct rejected reports while the lease is valid. On a timeout read story_status for the same run. If recorded, never resubmit. Retry only after confirming the same unfinished run and a valid fence. If uncertain, pause publication and ask the manager to reconcile the receipt. Check `verification_queued`, `cases_queued` and the station’s reports in `story_status`. CodeBook owns delivery retries. Never submit duplicates directly. Report the publication receipt, changed head, remaining gaps and any reproducible tool or skill defect to the manager.
 

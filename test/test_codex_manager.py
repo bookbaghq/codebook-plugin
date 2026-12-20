@@ -970,18 +970,18 @@ def developer_testing_prompt():
 
 
 def local_capacity():
-    """Runs at once come from the plugin's file on this computer, not from CodeBook. An older file's stations "kept in
-    the cloud" move nothing: every station is worked by a connected session since 12 Dec 2026."""
+    """Runs at once come from the plugin's file on this computer, not from CodeBook. A run waiting here is offered with
+    its card's address, when that is the card on this factory's board and nothing else."""
     api = runpy.run_path(str(SCRIPT))
     with tempfile.TemporaryDirectory(prefix="codebook-computer-") as scratch:
         file = Path(scratch)/"your-computer.json"
         with patch.dict(os.environ, {"CODEBOOK_COMPUTER_FILE": str(file)}):
             assert api["local_runs_at_once"]("factoryA") == 3
             file.write_text(json.dumps({"version": 1, "repositories": {}, "factories": {
-                "factoryA": {"name": "Shop", "runs_at_once": 2, "cloud_stations": [{"station": "review"}]}}}))
+                "factoryA": {"name": "Shop", "runs_at_once": 2}}}))
             assert api["local_runs_at_once"]("factoryA") == 2 and api["local_runs_at_once"]("other", "shop") == 2
             assert api["local_runs_at_once"]("other") == 3
-            called = []
+            called, status = [], {}
 
             class Host:
                 def tool(self, name, **args):
@@ -995,7 +995,7 @@ def local_capacity():
                         return {"work": [dict(row, where="here", factory={"factory": "factoryA"}, workflow={"workflow": "wf9"},
                                               runtime="Codex") for row in held]}
                     if name == "story_status":
-                        return {}
+                        return status
                     raise AssertionError(name)
 
             config = {"factory": "factoryA", "workflow": "wf9", "stories": [], "manage_ready": True}
@@ -1006,9 +1006,17 @@ def local_capacity():
                     {"story": "s7", "run": 7, "claimed": False, "claimed_by_you": False, "station": {"station": "col2", "name": "Review"}}]
             called.clear()
             api["eligible"](Host(), config, set())
-            # The waiting run is a candidate like any other (its story is read), and nothing is moved anywhere.
-            assert "story_status" in called and "set_station_cloud" not in called, called
-            assert "kept_in_cloud" not in api and "codex_source" not in api
+            assert "story_status" in called, called
+            card = "https://app.codebook.work/factories/factoryA/board?card=s7&board=4"
+            status.update(factory={"factory": "factoryA"}, workflow={"workflow": "wf9"}, story={"story": "s7"}, run={"run": 7},
+                          run_location={"where": "here", "person": {"is_you": True}},
+                          waiting={"on": "runner", "run": 7, "on_you": True, "claimed": False},
+                          station={"name": "Review", "worker": {"type": "agent", "name": "Kim"}})
+            for url, kept in ((card, card), (card.replace("factoryA", "factoryB"), None), (card.replace("https://app.codebook.work", "https://example.com"), None),
+                              ("https://app.codebook.work/factories/factoryA?card=s7&board=4", None)):
+                status["url"] = url
+                items, _ = api["eligible"](Host(), config, set())
+                assert [(item["run"], item["station"], item["agent"], item.get("url")) for item in items] == [(7, "Review", "Kim", kept)], (url, items)
 
 
 if __name__ == "__main__":
@@ -1046,5 +1054,5 @@ if __name__ == "__main__":
         owner_declined_not_retried()
         print("ok 13 - codex manager does not retry an action the owner declined")
         local_capacity()
-        print("ok 14 - runs at once come from the plugin's file on this computer; no station is moved to a cloud")
+        print("ok 14 - runs at once come from the plugin's file on this computer; a waiting run carries its card's address")
         print("1..14")

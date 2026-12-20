@@ -284,7 +284,7 @@ test('resuming a print worker needs the original session and both successful pri
   const reply = result('c', { run: 4, where: 'here', recorded: true, status: 'completed' })
   const rows = [start, result('a', monitored), middle, extra, end, reply]
   const read = (values: unknown[], session = 'worker') =>
-    resumedReading(values.map(v => JSON.stringify(v)).join('\n'), session, false)
+    resumedReading(values.map(v => JSON.stringify(v)).join('\n'), session)
   expect(read(rows)?.requests).toBe(3)
   expect(read(rows)?.tokens.output).toBe(9)
   expect(read(rows, 'other')).toBe(undefined)

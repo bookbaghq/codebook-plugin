@@ -24,7 +24,7 @@ Read the advertised tools and `factory_guide` for the selected factory and workf
 5. Inspect the completion receipt, then `story_status` for reports, remaining decisions and the actual head. Tell the person what passed, failed or remains untested. Distinguish queued from delivered, merged from deployed. Refresh the guide after a correction and after each completion. Give `delegation.learning` to the `improve` agent, starting with repeat failures. Review each affected agent’s current text, `agent_versions` and existing proposals. Test the proposed change and submit its evidence with `edit_agent` action `propose` and the current `base_digest`. Acceptance, release and rollback require separate authorized decisions. Keep the original failure and compare the next run.
 6. Hand remaining work and blockers back to the project agent. Continue authorized independent work. Stop when nothing eligible remains. Report each outstanding item and who owns it.
 
-If the guide lacks delegation, refresh tool discovery once. On an older server use its manager instructions and explicit agent skill lookups only where supported. Report missing capabilities, including an unavailable sandbox or worker. Do not improvise a missing agent, independent review, tool, receipt or approval.
+If the guide lacks delegation, refresh tool discovery once. Report missing capabilities, including an unavailable sandbox or worker. Do not improvise a missing agent, independent review, tool, receipt or approval.
 
 ## Host controls
 
@@ -49,7 +49,7 @@ For host-specific actions read only the relevant reference.
 - For permission questions use [decision handling](references/operating-policy.md). For changed governance, uncertain writes and approval recovery use [review and recovery](references/review-and-recovery.md).
 - For connection skills, usage and owner controls use [factory tools](references/factory-tools.md).
 - For task progress read `factory_board` or `story_status`. For `story_tasks`, `update_tasks`, `card_template` and board grouping, follow [tasks and swimlanes](references/factory-tools.md#10-tasks-and-swimlanes).
-- For AgentSmith checks, keep native session usage with the worker that holds the claim. When `verification_contract.harness` is true, set `verification.harness` to `agentsmith`. Omit that field on older claims.
+- For AgentSmith checks, keep native session usage with the worker that holds the claim. When `verification_contract.harness` is true, set `verification.harness` to `agentsmith`. Omit that field on other claims.
 - Keep each station’s local helpers under the worker that holds its claim. Have that worker wait for its helpers and record the exact PR as a pull_request artifact on the publishing run. For a separate station, dispatch a new worker with its own claim. Use the host’s measured usage and estimated costs. Leave an unavailable measurement unknown.
 - For a TokenFox story or PR chart, use the enabled `completed_work` tool with `work`, `q`, `days` and optional `item`. See [Token reports](references/factory-tools.md#7-measuring-the-work-with-tokenfox) for filters and automatic usage delivery.
 - Project knowledge is CodeBook's. Start from the frozen brief. MadeBook supplies only configured policy and approvals. TokenFox (formerly EvalBook) measures results. Use only the knowledge tools this session advertises. The factory notes are not project guidance, and a worker never reads them: their standing decisions reach its brief. See the [knowledge contract](references/knowledge-contract.md).

@@ -1,5 +1,4 @@
-// Your computer: what the person keeps for CodeBook on this computer, and on this computer only (since 7 Dec 2026,
-// when CodeBook removed Factory settings › Your computer, its tables and `set_local_checkout`). It is one small JSON
+// Your computer: what the person keeps for CodeBook on this computer, and on this computer only. It is one small JSON
 // file, `~/.codebook/your-computer.json` (CODEBOOK_COMPUTER_FILE names another), which the Codex supervisor
 // (scripts/codex-manager.py) reads too. Nothing in it is ever sent to CodeBook.
 //
@@ -8,10 +7,6 @@
 //     checkout is `path/<name>`. `factory`: the factory it was set for. `outside`: "I always work outside the factory
 //     in this repository". `other_checkouts`: other checkouts of it the person said to leave alone.
 //   factories[id]: { name, runs_at_once, at }
-//
-// Since 12 Dec 2026 every story is worked here (CodeBook runs no agent itself), so the file keeps no "run here by
-// default" switch and no stations kept elsewhere; an older file's `run_here_by_default` and `cloud_stations` are read
-// past and dropped at its next write.
 //
 // The plugin asks for a missing or moved build folder in the chat (the model's AskUserQuestion, after Yes to "Use the factory
 // for this?"), hears the answer, and puts the folder into the manager's and the station workers' context.

@@ -52,9 +52,7 @@ class LocalHost(BaseHTTPRequestHandler):
             if tool == 'claim_work':
                 until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)
                 data = dict(run=4, where='here', agent_monitoring=True, reporting_version=2,
-                            lease=dict(fence=7, expires_at=until.isoformat()), brief={})
-                if self.server.native:
-                    data.update(native_usage_version=1)
+                            native_usage_version=1, lease=dict(fence=7, expires_at=until.isoformat()), brief={})
             result = dict(content=[dict(type='text', text=json.dumps(data))], structuredContent=data, isError=False)
         else:
             result = {}
@@ -94,7 +92,7 @@ class LocalHost(BaseHTTPRequestHandler):
         self.wfile.write(data.encode())
 
 
-def exercise(native, interrupt=None):
+def exercise(interrupt=None):
     with tempfile.TemporaryDirectory() as name, ThreadingHTTPServer(('127.0.0.1', 0), LocalHost) as server:
         home = Path(name).resolve()
         url = f'http://127.0.0.1:{server.server_port}'
@@ -102,7 +100,7 @@ def exercise(native, interrupt=None):
         for part in ['hooks', 'agents', 'types', '.claude-plugin', 'skills/factory-manager/scripts']:
             shutil.copytree(PLUGIN / part, plugin / part)
         (plugin / '.mcp.json').write_text(json.dumps(dict(mcpServers=dict(codebook=dict(type='http', url=url+'/mcp')))))
-        server.native, server.calls, server.requests = native, [], 0
+        server.calls, server.requests = [], 0
         server.interrupt = interrupt
         server.blocked, server.exit = threading.Event(), threading.Event()
         runner = threading.Thread(target=server.serve_forever, daemon=True)
@@ -135,11 +133,10 @@ def exercise(native, interrupt=None):
                         server.exit.set()
                 if flag == '--session-id' and not interrupt:
                     initial = [k for k, _ in server.calls]
-                    assert initial == ['claim_work', 'complete_work'] + (['report_native_usage'] if native else []), initial
-                    if native:
-                        assert server.calls[-1][1]['usage']['total_tokens'] == 46
+                    assert initial == ['claim_work', 'complete_work', 'report_native_usage'], initial
+                    assert server.calls[-1][1]['usage']['total_tokens'] == 46
             reports = [a for k, a in server.calls if k == 'report_native_usage']
-            print('native', native, 'interrupt', interrupt, [r['usage']['total_tokens'] for r in reports])
+            print('interrupt', interrupt, [r['usage']['total_tokens'] for r in reports])
             assert len(reports) == 1
             report, = reports
             count = 1 if interrupt else 2
@@ -155,7 +152,6 @@ def exercise(native, interrupt=None):
 
 
 if __name__ == '__main__':
-    exercise(True)
-    exercise(False)
-    exercise(True, signal.SIGKILL)
-    exercise(True, signal.SIGINT)
+    exercise()
+    exercise(signal.SIGKILL)
+    exercise(signal.SIGINT)

@@ -5,6 +5,17 @@ not yet in a released version.
 
 ## Unreleased
 
+## 0.51.0 (2026-12-19)
+
+For the CodeBook with warehouses and factories. It needs that CodeBook and does not work with the one before it.
+
+- What was an organization is a **warehouse**, the workspace level is gone, and everything sits in a **factory**. `/factory list` and the Factory pane show each factory's warehouse, and `/factory backlog` reads the stories not yet placed at a station.
+- CodeBook started with an empty database, so factories, stories and runs have new IDs. On the first session start after the update, the plugin forgets the stories, runs and unsent usage it had saved. Your build folders and runs at once on this computer stay (`~/.codebook/your-computer.json`).
+- The Codex supervisor recognizes the new card addresses. Stop it with its old factory and workflow IDs and start it with the new ones. Pair private git repositories again.
+- The manager's guidance names the factory's tools and settings as CodeBook has them now: `factory_guide`, `factory_notes`, `save_factory_note`, `set_factory_notes`, `delete_factory_note` and the `goes_alone` setting for new stories.
+- Removed what CodeBook no longer sends: an agent's allow / ask / deny rules on Claude Code's own tools, the count of standing decisions, "outside the factory" as a CodeBook setting, and the branches for older servers. `git push`, `gh pr create` and `gh pr merge` outside a station's run are always put to you first in a factory's checkout, unless you answered No.
+- A recorded list of the connector's tools checks every tool name and argument the plugin uses.
+
 ## 0.50.1 (2026-12-16)
 
 - Scheduled Codex reporting recognizes a shortened claim from the direct CodeBook server when its run, lease and native monitoring fields are intact. The Desktop connector still requires its server identity. The estimate includes confirmed requests from local helpers under the same claim.

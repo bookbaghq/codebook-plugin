@@ -22,6 +22,8 @@ To upgrade a supervisor started with `--local-token-budget`, use its existing sc
 
 CodeBook runs no agent itself (since 12 December 2026): every agent station is worked by a connected session, so there is no connection to register or select. Use `--manage-ready` on the Codex supervisor to take web-started station assignments that wait for you; the server checks the claim when the worker claims the station. A Claude Code session running `/factory manage` watches a workflow the same way. Both clients support station work.
 
+CodeBook now has warehouses and factories, with new factory and workflow IDs. When you update to plugin 0.51.0, stop each supervisor and question watcher with its old IDs, then start it with the IDs `/factory list` or `list_factories` shows. A paired git connection belongs to its old factory: pair each repository again. Earlier state stays on disk under the old IDs and is not used.
+
 A first start with no assignments observes CodeBook events with zero model calls. To follow a single existing story in this mode, select its ID with the following command. Any active station lease stays with its current worker.
 
 ```sh

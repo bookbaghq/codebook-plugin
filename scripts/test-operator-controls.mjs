@@ -15,7 +15,7 @@ test('MCP operator controls plugin guidance preserves approval boundaries', asyn
   assert.deepEqual(Object.keys(JSON.parse(close.match(/`(\{".*?\})`/)[1])).sort(), ['factory', 'order', 'status']);
   assert.match(close, /"status":"done"/);
   assert.match(close, /Coolify separately/);
-  assert.match(guide, /tools\/list[\s\S]+older servers[\s\S]+website control/);
+  assert.match(guide, /tools\/list[\s\S]+no tool[\s\S]+uses the website/);
 });
 
 test('Manager guidance follows the live decision owner and reuses exact approval', async () => {

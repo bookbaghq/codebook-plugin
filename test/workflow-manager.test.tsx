@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { CONTINUATION_STORE } from '../hooks/continuation'
+import { DATA_NOW, STORE_DATA } from '../hooks/factory'
 import { register } from '../hooks/register'
 import type { EngineInterface } from 'claude-code'
 import type { Status } from '../hooks/factory'
@@ -304,7 +305,7 @@ test('the workflow watch registers nothing with CodeBook, even for a brief that 
 
 function completionSession(on: import('claude-code').On, session: string, state: Partial<CodebookContinuation>) {
   const key = CONTINUATION_STORE + session
-  const store = new Map<string, unknown>([[key, { at: 999000, value: {
+  const store = new Map<string, unknown>([[STORE_DATA, DATA_NOW], [key, { at: 999000, value: {
     generation: 0, stories: {}, orders: {}, feeds: {}, nextFactory: 0, nextOrder: 0, checkedAt: 0, ...state,
   } }]])
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -324,8 +325,8 @@ test('a finished story is reported while an unrelated refresh is pending', async
   const session = 'slow-independent-refresh'
   // Resume a failed host submission. Its retry becomes eligible while the watched card is still loading.
   const { clock, store, pending } = completionSession(on, session, {
-    pending: { 'runner:dependent': '#90 has local run 30 waiting for its owner.', 'story:done': '#89 finished.' },
-    retryAt: 1_002_000,
+    pending: { 'runner:dependent': '#90 has local run 30 waiting for its owner.', 'completion:done': '#89 finished.' },
+    completionRetryAt: 1_002_000,
     stories: { dependent: { factory: 'pay', reference: '#90', state: 'moving', event: 1, order: null, waitingRun: 30 } },
     manager: { factory: 'pay', workflow: 'wf1', name: 'Ship', cursor: 0, scannedAt: 0, offset: 0, ready: [], seen: [] },
   })
