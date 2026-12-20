@@ -126,7 +126,7 @@ export function knowledgeStep(state) {
 
 /**
  * The next step for one thing the run learned. state: { tools, run, fence, learned: { title, body, description?,
- * repository?, replaces? }, replies: [{ tool, args?, reply }] }. A receipt is a suggestion: someone keeps or drops it.
+ * replaces? }, replies: [{ tool, args?, reply }] }. A receipt is a suggestion: someone keeps or drops it.
  */
 export function suggestStep(state) {
   const have = advertised(state?.tools), learned = state?.learned ?? {}, claims = () => completed(state.replies)
@@ -147,7 +147,7 @@ export function suggestStep(state) {
   if (!sent.length || (last?.lost && sent.length === 1)) {
     return {
       step: 'call', say: 'Suggesting it to the factory\'s memory.',
-      call: call(have.suggest, { run: state.run, fence: state.fence, title: learned.title, description: learned.description, body: learned.body, repository: learned.repository, replaces: learned.replaces }),
+      call: call(have.suggest, { run: state.run, fence: state.fence, title: learned.title, description: learned.description, body: learned.body, replaces: learned.replaces }),
     }
   }
   return fallback(last?.lost ? 'The suggestion could not be confirmed.' : `The suggestion was refused${last?.error?.code ? ` (${last.error.code})` : ''}.`)

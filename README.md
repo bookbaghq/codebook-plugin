@@ -280,7 +280,7 @@ it asks you, and the pane says so under Approve. A person approves a merge only 
 CodeBook keeps no factory-wide approval switch (approval rules live in MadeBook, and with MadeBook linked a merge waits
 for its `madebook/compliance` check). When you may not run a factory's work, CodeBook says why and nothing starts.
 
-**Only the factory's repositories change.** While a CodeBook run is held, the plugin refuses its worker (the agent
+**Only the factory's repository changes.** While a CodeBook run is held, the plugin refuses its worker (the agent
 that claimed it) any `git push` or `gh pr create` that reaches a repository the run's brief does not list, and refuses
 everyone else in the session a push or pull request to the repositories held runs work on: only a run's worker has its
 lease (and CodeBook refuses to link a pull request from anywhere else). The rest of the session is not held back: a
@@ -341,7 +341,7 @@ the other is merged: merge order is on the factory, not written in a story.
 
 ### Code on your computer
 
-Run here works on your own copy of each of the factory's repositories, wherever you keep it; the session can be opened
+Run here works on your own copy of the factory's repository, wherever you keep it; the session can be opened
 anywhere. The plugin keeps, on this computer only, each repository's **build folder**: the folder of your existing
 checkout, or a folder to clone it into (for example `~/code`, the checkout then being `~/code/<name>`). It lives in
 `~/.codebook/your-computer.json` with your other settings for CodeBook on this computer, and is never sent to CodeBook.

@@ -106,17 +106,17 @@ def isolated_key(host, scope, route):
 
 
 def match_binding(route, saved, brief):
-    # The signed-in person's pairings, one per repository of the factory (factory_guide.you.git_pairings). Where a
+    # The signed-in person's pairing for the factory's repository (factory_guide.you.git_pairings). Where a
     # person keeps a clone on this computer is no longer CodeBook's; the pairing of a clone with its device key is.
     pairings = (brief.get("you") or {}).get("git_pairings") or []
     rows = [r for r in pairings if isinstance(r, dict) and (r.get("git_transport") or {}).get("clone") == route["checkout"]]
     require(len(rows) == 1 and (rows[0].get("repository") or "").lower() == route["repository"],
-            "Pair this exact clone and repository with the connector's pair_run_here_git tool.")
+            "Pair this exact clone with the connector's pair_run_here_git tool.")
     require(rows[0].get("eligible") is True, "CodeBook has withdrawn private Git eligibility for this repository.")
     live = rows[0]["git_transport"]
     require(saved and all(saved.get(k) == v for k, v in public_fields(route, live.get("public_key")).items())
             and live.get("fingerprint") == saved["fingerprint"],
-            "The recorded device pairing differs from CodeBook's. Remove it with unpair_run_here_git { factory, repository } "
+            "The recorded device pairing differs from CodeBook's. Remove it with unpair_run_here_git { factory } "
             "and pair again with pair_run_here_git.")
 
 

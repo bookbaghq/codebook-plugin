@@ -499,9 +499,8 @@ def refused_worker_creation():
 def development_routing():
     api = runpy.run_path(str(SCRIPT))
     manager_type = api["Manager"]
-    declared = [{"name": repo, "url": "https://github.com/"+repo, "writable": True} for repo in ("acme/app", "acme/plugin")]
-    states = {"private": (10, "Development", "acme/app"), "public": (11, "Development", "acme/plugin"),
-              "review": (12, "QA", "acme/app")}
+    factory_repository = "acme/app"
+    states = {"private": (10, "Development"), "public": (11, "Development"), "review": (12, "QA")}
     claimed = set()
     calls = []
     probes = []
@@ -517,18 +516,19 @@ def development_routing():
                 return {"last_event": cursor}
             if name == "factory_guide":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
-                        "repositories": declared, "you": {"may_run_here": True}}
+                        "repositories": [{"name": factory_repository, "url": "https://github.com/"+factory_repository, "writable": True}],
+                        "you": {"may_run_here": True}}
             if name == "factory_operations":
                 return {"snapshot": {"control": {"paused": False}, "tiles": {"working": len(claimed), "max_concurrent_runs": 2}}}
             if name == "list_my_work":
                 return {"work": [{"story": story, "where": "here", "run": run, "claimed": story in claimed,
                                   "claimed_by_you": story in claimed,
                                   "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"}}
-                                 for story, (run, _, _) in states.items()]}
+                                 for story, (run, _) in states.items()]}
             assert name == "story_status"
             story = args["story"]
-            run, station, repo = states[story]
-            return {"story": {"story": story, "repository": repo}, "run": {"run": run},
+            run, station = states[story]
+            return {"story": {"story": story}, "run": {"run": run},
                     "factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9"},
                     "station": {"name": station, "worker": {"type": "agent", "name": "Alex" if station == "Development" else "Jade"}},
                     "run_location": {"where": "here", "person": {"is_you": True}},
@@ -558,7 +558,7 @@ def development_routing():
             subprocess.run([git, "init", "-q", str(project)], check=True)
             subprocess.run([git, "-C", str(project), "remote", "add", "origin", f"https://github.com/{repo}.git"], check=True)
             routes[repo] = {"repository": repo, "checkout": str(project), "permissions": project.name+"-permissions",
-                            "config_profile": "development-fixture", "revision": 1, "stories": []}
+                            "config_profile": "development-fixture", "revision": 1}
         # Replace only the HTTPS endpoint with a disposable local Git repository.
         upstream = root/"fixture-upstream"
         subprocess.run([git, "init", "-q", "-b", "main", str(upstream)], check=True)
@@ -630,14 +630,21 @@ def development_routing():
                     assert not spawn.called
                 else:
                     raise AssertionError("An unavailable overlay parser must hold before dispatch.")
-        config = {**SCOPE, "running": True, "cwd": scratch, "stories": list(states), "manage_ready": False, "development_routes": routes}
+        config = {**SCOPE, "running": True, "cwd": scratch, "stories": ["public", "review"], "manage_ready": False, "development_routes": routes}
+        private_folder = root/"private"
+        private_folder.mkdir()
+        private_config = {**config, "stories": ["private"]}
+        write(private_folder/"control.json", private_config)
+        private = manager_type(private_folder, private_config, Observer())
         write(root/"control.json", config)
         manager = manager_type(root, config, Observer())
         with patch.dict(manager_type.tick.__globals__, {"Host": RoutedHost}):
+            private.tick()
+            factory_repository = "acme/plugin"
             manager.tick()
             assert manager.state["active"]["key"] == "public:11"
             assert probes == [("acme/app", 5), ("acme/plugin", 0)]
-            assert "authentication" in manager.state["development_holds"]["private:10"]["reason"]
+            assert "authentication" in private.state["development_holds"]["private:10"]["reason"]
             claimed.add("public")
             manager.tick()
             assert manager.state["active"]["key"] == "review:12" and len(probes) == 2

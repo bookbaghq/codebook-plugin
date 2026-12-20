@@ -10,7 +10,7 @@ const refused = { error: { code: 'NOT_FOUND', message: 'Not found.' } }
 export const SCHEMAS = {
   run_knowledge_index: ['after', 'changes_after', 'delivery', 'factory', 'history_after', 'limit', 'refresh', 'run', 'story', 'workflow'],
   retrieve_run_knowledge: ['factory', 'fence', 'handle', 'limit', 'offset', 'run', 'story', 'workflow'],
-  suggest_memory: ['body', 'description', 'fence', 'replaces', 'repository', 'run', 'title'],
+  suggest_memory: ['body', 'description', 'fence', 'replaces', 'run', 'title'],
   run_note: ['fence', 'member', 'run', 'text'],
   factory_memory: ['factory', 'kind', 'limit', 'memory', 'offset', 'query', 'state'],
 }

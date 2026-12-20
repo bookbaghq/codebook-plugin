@@ -183,7 +183,7 @@ function suggest(server, who, brief, learned) {
   assert.fail('the selector did not end')
 }
 
-const LEARNED = { title: 'The Windows installer check has its own command', description: 'When you change the installer', body: 'Run node scripts/check-windows.mjs; no guide names it.', repository: 'bookbaghq/codebook-plugin' }
+const LEARNED = { title: 'The Windows installer check has its own command', description: 'When you change the installer', body: 'Run node scripts/check-windows.mjs; no guide names it.' }
 
 function retrievalGaps() {
   const selector = file('skills/factory-manager/scripts/knowledge-contract.mjs')
