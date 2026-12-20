@@ -4,10 +4,8 @@
 export const KNOWLEDGE_CONTRACT_SINCE = '0.34.0'
 export const PAGE_BYTES = 8192          // retrieve_run_knowledge's own maximum for one page
 export const READ_BUDGET_BYTES = 16384  // two full pages for one fact; past it the fact stays unresolved
-export const CATEGORIES = ['missing', 'incorrect', 'stale', 'conflicting']
 const OPERATIONS = {
-  index: 'run_knowledge_index', retrieve: 'retrieve_run_knowledge', report: 'report_knowledge_gap',
-  gaps: 'list_knowledge_gaps', note: 'run_note',
+  index: 'run_knowledge_index', retrieve: 'retrieve_run_knowledge', suggest: 'suggest_memory', note: 'run_note',
 }
 
 // Claude Code says mcp__plugin_codebook_codebook__run_note, Codex codebook.run_note or the bare name.
@@ -35,16 +33,16 @@ function call(tool, args) {
 const ok = (reply) => reply !== null && typeof reply === 'object' && !reply.error && !reply.lost
 const of = (state, operation) => (state.replies ?? []).filter(one => base(one?.tool) === OPERATIONS[operation])
 
-/** Only what completed: successful page reads, gap receipts and run notes. */
+/** Only what completed: successful page reads, suggested memories and run notes. */
 export function completed(replies) {
-  const done = { reads: [], submissions: [], notes: 0 }
+  const done = { reads: [], suggestions: [], notes: 0 }
   for (const { tool: named, reply } of replies ?? []) {
     const tool = base(named)
     if (!ok(reply)) continue
     if (tool === OPERATIONS.retrieve && reply.status === 'available') {
       done.reads.push({ handle: reply.handle, version: reply.version, version_id: reply.version_id, source_hash: reply.source_hash ?? null, offset: reply.offset, bytes: reply.bytes })
-    } else if (tool === OPERATIONS.report && reply.report) {
-      done.submissions.push({ report: reply.report, entry: reply.entry, linked: reply.linked === true })
+    } else if (tool === OPERATIONS.suggest && reply.suggested === true) {
+      done.suggestions.push({ id: reply.id, title: reply.title })
     } else if (tool === OPERATIONS.note) done.notes++
   }
   return done
@@ -127,56 +125,32 @@ export function knowledgeStep(state) {
 }
 
 /**
- * The next step for one gap. state: { tools, story, run, fence?, gap: { repository, commit, subject, category,
- * observation, citations, proposed_correction?, report?, variant? }, replies: [{ tool, args?, reply }] }. A receipt is a
- * proposed correction.
+ * The next step for one thing the run learned. state: { tools, run, fence, learned: { title, body, description?,
+ * repository?, replaces? }, replies: [{ tool, args?, reply }] }. A receipt is a suggestion: someone keeps or drops it.
  */
-export function gapStep(state) {
-  const have = advertised(state?.tools), gap = state?.gap ?? {}, claims = () => completed(state.replies)
-  const missing = ['repository', 'commit', 'subject', 'category', 'observation', 'citations'].filter(field => !gap[field]?.length)
-  if (!state?.story) missing.unshift('story')
-  if (!state?.run) missing.unshift('run')
-  if (gap.commit && !/^[a-f0-9]{40}$/i.test(gap.commit)) missing.push('commit (the full 40-character SHA)')
-  if (gap.category && !CATEGORIES.includes(gap.category)) missing.push(`category (${CATEGORIES.join(', ')})`)
-  if (missing.length) return { step: 'incomplete', missing, say: `Not sent. The report still needs: ${missing.join(', ')}.`, claims: claims() }
+export function suggestStep(state) {
+  const have = advertised(state?.tools), learned = state?.learned ?? {}, claims = () => completed(state.replies)
+  const missing = [...['run', 'fence'].filter(field => !state?.[field]), ...['title', 'body'].filter(field => !learned[field]?.trim())]
+  if (missing.length) return { step: 'incomplete', missing, say: `Not sent. The suggestion still needs: ${missing.join(', ')}.`, claims: claims() }
 
   const fallback = (why) => {
     const notes = of(state, 'note')
-    if (notes.some(one => ok(one.reply))) return { step: 'done', outcome: 'noted', say: `${why} I recorded ${gap.subject} in the run note.`, claims: claims() }
-    if (!have.note || notes.length) return { step: 'done', outcome: 'unreported', say: `${why} No run note could be recorded: ${gap.subject} stays unreported.`, claims: claims() }
-    const text = `Knowledge gap (${gap.category}): ${gap.subject}. ${gap.observation} Repository ${gap.repository} at ${gap.commit}.`
-    return { step: 'call', call: call(have.note, { run: state.run, fence: state.fence, text }), say: `${why} Recording it in a run note.` }
+    if (notes.some(one => ok(one.reply))) return { step: 'done', outcome: 'noted', say: `${why} I recorded it in the run note.`, claims: claims() }
+    if (!have.note || notes.length) return { step: 'done', outcome: 'unsaved', say: `${why} No run note could be recorded: "${learned.title}" is not saved.`, claims: claims() }
+    return { step: 'call', call: call(have.note, { run: state.run, fence: state.fence, text: `Learned: ${learned.title}. ${learned.body}` }), say: `${why} Recording it in a run note.` }
   }
-  if (!have.report) return { ...fallback('Gap reporting is unavailable here.'), unavailable: OPERATIONS.report }
+  if (!have.suggest) return { ...fallback('Suggesting a memory is unavailable here.'), unavailable: OPERATIONS.suggest }
 
-  const sent = of(state, 'report'), last = sent.at(-1)?.reply, lastArgs = sent.at(-1)?.args ?? {}
-  // A lost answer may have been recorded. Read this story's reports first, then send the same report once more:
-  // the same occurrence returns its original reference.
-  const looked = of(state, 'gaps').at(-1)?.reply
-  const known = ok(looked) && (looked.reports ?? []).find(one => one.category === gap.category && String(one.subject).toLowerCase() === gap.subject.toLowerCase())
-  const send = {
-    step: 'call', say: 'Sending the gap report.',
-    call: call(have.report, {
-      story: state.story, run: state.run, repository: gap.repository, commit: gap.commit, subject: gap.subject, category: gap.category,
-      observation: gap.observation, citations: gap.citations, proposed_correction: gap.proposed_correction,
-      report: gap.report ?? (known ? known.report : undefined), variant: gap.variant,
-    }),
+  const sent = of(state, 'suggest'), last = sent.at(-1)?.reply
+  if (ok(last) && last.suggested === true) return { step: 'done', outcome: 'suggested', id: last.id, say: 'Suggested to the factory\'s memory.', claims: claims() }
+  // A lost answer may have been saved. The same title updates the suggestion that waits, so it is sent once more.
+  if (!sent.length || (last?.lost && sent.length === 1)) {
+    return {
+      step: 'call', say: 'Suggesting it to the factory\'s memory.',
+      call: call(have.suggest, { run: state.run, fence: state.fence, title: learned.title, description: learned.description, body: learned.body, repository: learned.repository, replaces: learned.replaces }),
+    }
   }
-  if (!sent.length) return send
-  if (ok(last) && last.report) {
-    const linked = last.linked === true
-    return { step: 'done', outcome: linked ? 'linked' : 'reported', report: last.report, say: linked ? 'Run linked to existing report.' : 'Gap reported.', claims: claims() }
-  }
-  if (ok(last) && last.choose_match) {
-    if ((gap.report || gap.variant) && !lastArgs.report && !lastArgs.variant) return send
-    return { step: 'choose', candidates: (last.candidates ?? []).map(one => ({ report: one.report, variant: one.variant ?? null })), say: 'Pick a matching candidate\'s report, or send a distinct variant.', claims: claims() }
-  }
-  if (last?.lost) {
-    if (sent.filter(one => one.reply?.lost).length > 1) return fallback('The gap report could not be confirmed.')
-    if (have.gaps && !looked) return { step: 'call', call: call(have.gaps, { story: state.story }), say: 'The answer was lost. Reading this story\'s reports before sending again.' }
-    return send
-  }
-  return fallback(`The gap report was refused${last?.error?.code ? ` (${last.error.code})` : ''}.`)
+  return fallback(last?.lost ? 'The suggestion could not be confirmed.' : `The suggestion was refused${last?.error?.code ? ` (${last.error.code})` : ''}.`)
 }
 
 const SKILL = 'codebook-knowledge-contract'
@@ -187,6 +161,6 @@ const NOTICE = 'Printed from the CodeBook plugin package (skills/factory-manager
 export function projectedSkill(target, contract) {
   const path = LAYOUTS[target]
   if (!path) throw new Error(`Choose a target: ${Object.keys(LAYOUTS).join(', ')}.`)
-  const description = 'Where CodeBook project knowledge lives and how to read it within bounds: the frozen brief, one bounded reference read, a gap report, and what to say when a tool is absent.'
+  const description = 'Where CodeBook project knowledge lives and how to read it within bounds: the frozen brief, one bounded reference read, what the factory remembers, and what to say when a tool is absent.'
   return { path, content: `---\nname: ${SKILL}\ndescription: ${JSON.stringify(description)}\n---\n\n<!-- ${NOTICE} -->\n\n${contract.replace(/\r\n/g, '\n').trim()}\n` }
 }

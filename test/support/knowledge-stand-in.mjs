@@ -1,19 +1,18 @@
 // A stand-in for CodeBook's knowledge tools, for test/knowledge-contract.mjs. It runs in this process, opens no
-// socket and calls no model. Reply shapes follow bookbaghq/codebook-app (runKnowledge.js, knowledgeGaps.js) as merged
-// on 28 Nov 2026; only the fields the contract reads are modelled.
+// socket and calls no model. Reply shapes follow bookbaghq/codebook-app (runKnowledge.js, factoryMemory.js) on
+// 20 Dec 2026; only the fields the contract reads are modelled.
 import { createHash } from 'node:crypto'
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const refused = { error: { code: 'NOT_FOUND', message: 'Not found.' } }
 
-// The input fields each tool listed on app.codebook.work on 28 Nov 2026. A call with any other field fails the test.
+// The input fields each tool lists since 20 Dec 2026. A call with any other field fails the test.
 export const SCHEMAS = {
   run_knowledge_index: ['after', 'changes_after', 'delivery', 'factory', 'history_after', 'limit', 'refresh', 'run', 'story', 'workflow'],
   retrieve_run_knowledge: ['factory', 'fence', 'handle', 'limit', 'offset', 'run', 'story', 'workflow'],
-  report_knowledge_gap: ['category', 'citations', 'commit', 'factory', 'fix_story', 'needs_fix', 'observation', 'proposed_correction', 'report', 'repository', 'run', 'source_revision', 'story', 'subject', 'variant', 'workflow'],
-  list_knowledge_gaps: ['factory', 'repository', 'story', 'subject', 'workflow'],
+  suggest_memory: ['body', 'description', 'fence', 'replaces', 'repository', 'run', 'title'],
   run_note: ['fence', 'member', 'run', 'text'],
-  factory_notes: ['factory', 'limit', 'note', 'offset', 'query'],
+  factory_memory: ['factory', 'kind', 'limit', 'memory', 'offset', 'query', 'state'],
 }
 
 /** A client as it advertises its tools: Claude Code prefixes the plugin's connector, Codex names the server apart. */
@@ -27,7 +26,7 @@ export function client(kind, { without = [] } = {}) {
 }
 
 export function standIn() {
-  const sources = new Map(), runs = new Map(), reports = [], calls = [], served = [], notes = []
+  const sources = new Map(), runs = new Map(), suggestions = [], calls = [], served = [], notes = []
   let handles = 0, lose = 0, notesFail = false
   const current = (source) => source.versions.at(-1)
 
@@ -61,26 +60,15 @@ export function standIn() {
         next_offset: offset + chunk.length < bytes.length ? offset + chunk.length : null, recorded: true,
       }
     },
-    report_knowledge_gap(args) {
+    suggest_memory(args) {
       const run = runs.get(args.run)
-      if (!run || run.story !== args.story) return refused
-      const same = reports.filter(one => one.repository === args.repository && one.category === args.category && one.subject.toLowerCase() === args.subject.toLowerCase())
-      const retry = same.find(one => one.occurrences.some(seen => seen.run === args.run))
-      let report = retry ?? same.find(one => one.report === args.report) ?? (args.variant ? null : same.find(one => !one.variant))
-      if (!report && !args.variant && same.length) {
-        return { created: false, choose_match: true, candidates: same.map(one => ({ report: one.report, subject: one.subject, variant: one.variant, category: one.category })) }
-      }
-      const linked = !!report
-      if (!report) reports.push(report = { report: sha(JSON.stringify([args.repository, args.category, args.subject.toLowerCase(), args.variant ?? ''])), repository: args.repository, category: args.category, subject: args.subject, variant: args.variant ?? null, occurrences: [] })
-      const created = !retry
-      if (created) report.occurrences.push({ entry: reports.reduce((sum, one) => sum + one.occurrences.length, 0) + 1, story: args.story, run: args.run, commit: args.commit, observation: args.observation, citations: args.citations })
-      const entry = report.occurrences.find(seen => seen.run === args.run).entry
-      if (lose > 0) { lose--; return { lost: true } }   // recorded, and the answer never arrives
-      return { report: report.report, entry, created, linked: linked || !created, subject: report.subject, category: report.category, status: 'open', proposal: true, affected_runs: report.occurrences.length }
-    },
-    list_knowledge_gaps(args) {
-      const mine = reports.filter(one => one.occurrences.some(seen => seen.story === args.story))
-      return { reports: mine.map(one => ({ report: one.report, subject: one.subject, category: one.category, variant: one.variant, status: 'open', proposal: true, affected_runs: one.occurrences.length })) }
+      if (!run || args.fence !== run.fence) return { error: { code: 'CONFLICT', message: 'The lease is not held.' } }
+      if (/permission to/i.test(args.body)) return { error: { code: 'READS_AS_RULE', message: 'That reads like a rule or a permission.' } }
+      let one = suggestions.find(each => each.title.toLowerCase() === args.title.toLowerCase())
+      if (!one) suggestions.push(one = { id: suggestions.length + 1 })
+      Object.assign(one, { title: args.title, body: args.body })
+      if (lose > 0) { lose--; return { lost: true } }   // saved, and the answer never arrives
+      return { suggested: true, id: one.id, title: one.title, replaces: args.replaces ?? null, secrets_removed: 0 }
     },
     run_note(args) {
       const run = runs.get(args.run)
@@ -88,9 +76,8 @@ export function standIn() {
       notes.push({ run: args.run, text: args.text })
       return { run: args.run, comment: { id: notes.length } }
     },
-    // The factory notes. A worker gets their standing decisions in its brief and never
-    // calls this: any call here fails the tests' count.
-    factory_notes: () => ({ notes: [{ id: 1, title: 'Factory note', body: 'FACTORY-NOTE-NOT-FOR-WORKERS' }] }),
+    // The factory's memory. The selector never opens one by itself: any call here fails the tests' count.
+    factory_memory: () => ({ memories: [{ id: 1, title: 'A memory', description: '' }] }),
   }
   function describe(item) {
     const source = sources.get(item.source), version = source.versions.find(one => one.version_id === item.version_id)
@@ -98,7 +85,7 @@ export function standIn() {
   }
 
   return {
-    calls, served, notes, reports,
+    calls, served, notes, suggestions,
     source(id, factory, title, body, reason = 'Repository guidance for this story.') {
       sources.set(id, { id, factory, title, reason, granted: true, stale: false, versions: [{ version_id: id * 100 + 1, version: 'v1', body }] })
     },
