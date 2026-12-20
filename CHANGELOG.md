@@ -3,7 +3,7 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
-## Unreleased
+## 0.53.0 (2026-12-20)
 
 For the CodeBook where a factory has exactly one repository. It needs that CodeBook.
 
