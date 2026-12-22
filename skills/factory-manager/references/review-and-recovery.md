@@ -64,6 +64,17 @@ run, artifact and pull request.
 3. Compare required work with the assigned stations. Reuse a matching independent review of the exact commit. Where an agent review is allowed and none is assigned, dispatch a temporary independent code reviewer under the manager's existing authority and parallel limit. In Claude Code use `codebook:governance-reviewer`. In Codex start a separate read-only reviewer with the [same instructions](../../../agents/governance-reviewer.md) when delegation is permitted. Give it the authorized checkout, base and head IDs, diff, criteria, applicable rules and test evidence. Keep independent review open until the report comes back. Resolve findings and repeat the review if the head changes. Record its findings and commit on the story. No saved columns, settings or grants change. If an independent agent is unavailable, keep that requirement open. Send required human, security or owner approvals to eligible people. A review report cannot stand in for a provider's required evidence.
 4. Inspect `governance` on claims, declarations and lease renewals. On a changed revision, re-read the requirements, notify the worker and adapt the remaining work. Check the actual changed paths again before publication. Resolve blocks first. Recheck after each push or retarget and before reporting readiness. A stale decision or unavailable required source cannot clear a merge.
 
+## MadeBook feature flag
+
+MadeBook's **Changes have a feature flag** looks for the flag in the files a pull request changes. When it finds none, the review in the PR's `governance` lists `guardrail:feature_flag` under `failed`, `people` or `missing`. A change that does have a flag never stays stuck there:
+
+1. Ask the builder, or read the diff, for the flag's name and the file that asks it. The file may be one the change does not touch.
+2. Add this line to the pull request's description, with that name and that file: `Feature flag: new-checkout in src/checkout.js`. MadeBook opens the file at the newest commit and looks for the name, so it must be true. A wrong line fails and the check on the pull request says why.
+3. MadeBook checks again by itself, with no push. Read `governance` again.
+4. Tell the person the exact line you added. When you may not edit the pull request, give them the line to add.
+
+Without a flag, send the story back to its builder to put the change behind one, or leave a required human approval to a person. Never name a flag that does not guard the change.
+
 ## MadeBook story risk
 
 For a MadeBook app in CodeBook, use its approved service first. Read `governance` with the published PR number. If a current matching review requests the story rating and the skill exposes `supply_story_risk`, call it once with the completed builder run and PR number. CodeBook verifies the publication and retrieves the frozen original rating. Read governance again before any retry. When `risk_exceeds_story` is true, arrange independent review of that commit following the procedure above. Keep each human approval open. Never revise the saved rating to make the check pass. Leave a missing publication, disabled operation or conflict for the authorized manager. Never use a separate credential to bypass a disabled connection.

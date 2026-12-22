@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.55.0 (2026-12-22)
+
+- When a change is behind a feature flag, the factory worker adds one line to the pull request's description, `Feature flag: new-checkout in src/checkout.js` with its own flag and file, and says which line it added. MadeBook's **Changes have a feature flag** opens that file and looks for the flag.
+- The manager knows what to do when that check does not pass: add the line, read the decision again and tell the person. It never names a flag that does not guard the change.
+
 ## 0.54.0 (2026-12-21)
 
 For the CodeBook whose claims answer `request_log: true`. With an older CodeBook the new fields are not sent and everything else works as before.
