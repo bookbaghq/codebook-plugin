@@ -380,6 +380,20 @@ test('the note says what only Claude Code does, and falls back to the tool when 
   expect(bare).toContain('A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.')
 })
 
+test('feature flags on: the rule and its three lines are in the note before an answer, after Yes and after No, and nowhere when off', async ($, on) => {
+  const w = world(on)
+  const checkout = { top: '/work/shop', host: 'github.com', name: 'acme/shop', key: 'github.com/acme/shop' }
+  const flags = 'Feature flags: Every pull request here goes behind a feature flag. One of: `Feature flag: new-checkout in src/checkout.js` · `Feature flag: none, because it only changes tests`'
+  const known = { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, factories: ['Shop'], instructions: null, flags }
+  for (const answer of [null, 'yes', 'no'] as const) {
+    expect(contextText(checkout, known, answer)).toContain(flags)
+    expect(contextText(checkout, { ...known, flags: undefined }, answer)).not.toContain('Feature flags:')
+  }
+  w.answers = () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', feature_flags: { state: 'on', rule: 'Every pull request here goes behind a feature flag.', line: ['Feature flag: new-checkout in src/checkout.js', 'Feature flag: none, because it only changes tests'], url: 'https://app.flagbook.work/factories/f1' } }] })
+  await $.session.start({ cwd: '/work/shop' } as never)
+  expect(await blockOf($)).toContain(flags)
+})
+
 // ── "Use the factory for this?" at the start of every new coding job (SD-402) ──
 
 test('the first question stands alone, without the manager instructions CodeBook sent', async ($, on) => {

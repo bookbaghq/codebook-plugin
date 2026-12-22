@@ -58,7 +58,7 @@ You may change any setting the owner can, after their yes: call the tool; when i
 setting is set to, `choices` and `accepted_values` what each takes, and `change_with` which tool changes it:
 
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
-  `change_with.change_factory_setting` lists, such as `send_to_evalbook` (`on`, `off`), `merge_mode` (`person`,
+  `change_with.change_factory_setting` lists, such as `feature_flags` and `send_to_evalbook` (`on`, `off`), `merge_mode` (`person`,
   `codebook`) or `max_runs_per_card`. A station's limit or the agents that share it
   (`set_parallel { factory, station, … }`), its agent and its helpers have their own tools there. The call answers
   `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it. An answer with

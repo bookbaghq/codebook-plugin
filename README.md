@@ -487,6 +487,8 @@ Each product owns one thing, by the owner's decision of 25 Nov 2026:
 - MadeBook supplies only the policy and approval constraints configured for this factory. If its PR verdict requests story risk, the manager can answer directly from the frozen story and matching publication [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk). TokenFox is optional. Configure the MadeBook manager connection separately from worker clients, or have an authorized admin enter the verified answer on the PR.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
+**Every change behind a feature flag.** Switch **Feature flags** on at the Factory floor, or ask the manager to. If the repository does not have [FlagBook's SDK](https://flagbook.work/sdk) yet, a story adds it first. From then on agents wrap each change, choose the flag's name and say it in the pull request, and a station cannot pass without it. FlagBook makes the flag from the pull request, on in testing and off in production, and you release it there. There is no key to paste. The plugin tells every session in that checkout, so work outside the factory follows the same rule.
+
 **When a change is behind a feature flag**, the agent adds this line to the pull request's description and tells you it did. MadeBook opens the file and checks that the flag is in its code, so a change that has a flag never waits on MadeBook finding it.
 
 ```text

@@ -3,6 +3,14 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.56.0 (2026-12-22)
+
+For the CodeBook with the **Feature flags** switch on the Factory floor. With an older CodeBook nothing changes.
+
+- **A factory can put every change behind a feature flag.** The factory worker follows the brief's `feature_flags`: it uses FlagBook's SDK that is in the repository, wraps the change, tests it with the flag on and off, and says the flag in the pull request. FlagBook makes the flag from that line. Nobody makes one by hand or pastes a key.
+- **The rule reaches every session in the checkout**, also after No to "Use the factory for this?", because it holds for every pull request of the repository.
+- **The manager knows the switch**: `factory_guide.feature_flags`, `change_factory_setting` with `feature_flags`, the story that adds the SDK, and what to do when a pass is refused with `FEATURE_FLAG`.
+
 ## 0.55.0 (2026-12-22)
 
 - When a change is behind a feature flag, the factory worker adds one line to the pull request's description, `Feature flag: new-checkout in src/checkout.js` with its own flag and file, and says which line it added. MadeBook's **Changes have a feature flag** opens that file and looks for the flag.
