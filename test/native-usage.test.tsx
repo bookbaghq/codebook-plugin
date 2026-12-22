@@ -12,7 +12,8 @@ const monitored = { run: 4, where: 'here', agent_monitoring: true, reporting_ver
 const tokens = { input: 4, output: 3, cache_read: 10, cache_write: 6 }
 const agent = 'claude_code'
 
-type Report = { activity: { agent?: string; cost_usd?: number; cost_source?: string }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
+type Entry = { at: number; thread: string }
+type Report = { activity: { agent?: string; cost_usd?: number; cost_source?: string; request_log?: Entry[]; connections?: unknown }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
 function engine(send: (report: Report) => unknown) {
   const store = new Map<string, unknown>()
   let time = now
@@ -306,7 +307,8 @@ test('compact completion closes only on the same successful disposition', () => 
   expect(confirmedCompletion(request, { ...receipt, story: 'other' })).toBe(false)
 })
 
-test('native helper and nested helper have one priced claim, including the dispatch and final requests', async (host, on) => {
+for (const request_log of [undefined, true]) test('native helper and nested helper have one priced claim, including the dispatch and final requests' +
+    (request_log ? ', with a request log' : ''), async (host, on) => {
   mock.store(on)
   mock.clock(on, { now })
   on('session.id', () => ({ value: 'private-family' }))
@@ -317,9 +319,13 @@ test('native helper and nested helper have one priced claim, including the dispa
     return { value: { content: [], isError: false, structuredContent: { recorded: true, run: 4 } } }
   })
   on('agent.list', () => ({ value: [] }))
+  on('tool.list', () => ({ value: ['Read', 'mcp__docs__a', 'mcp__docs__b', 'mcp__not a name__c', 'mcp__mail__send'].map(name =>
+    ({ name, description: 'PRIVATE', mcp: name !== 'Read' })) }))
   on('agent.spawn', (_, e) => ({ agentId: e.parentAgentId ? 'nested' : 'helper', model: 'claude-sonnet-5-5' }))
+  const completions: Report['activity'][] = []
   on('tool.call', (_, e) => {
-    const data = e.tool === tool + 'claim_work' ? { ...monitored, activity_cost_source: true }
+    if (e.tool === tool + 'complete_work') completions.push((e as unknown as Report).activity)
+    const data = e.tool === tool + 'claim_work' ? { ...monitored, activity_cost_source: true, ...(request_log && { request_log }) }
       : { run: 4, recorded: true, where: 'here' }
     return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
   })
@@ -343,11 +349,17 @@ test('native helper and nested helper have one priced claim, including the dispa
   await step(0, 'unrelated')
   await step(1)
   const last = reports.at(-1)
+  const lead = { model: 'claude-opus-5-5', ...tokens, cost_usd: .000108 }
+  const helper = { model: 'claude-sonnet-5-5', ...tokens, cost_usd: .000054 }
+  const log = ['main', 'helper', 'nested', 'main'].map((thread, i) => ({ at: now + i, thread, ...(thread === 'main' ? lead : helper) }))
+  expect(completions[0]?.request_log).toEqual(request_log && log.slice(0, 3))
+  expect(completions[0]?.connections).toEqual(request_log && [{ name: 'docs', success: true, tools: 2 }, { name: 'mail', success: true, tools: 1 }])
+  expect(JSON.stringify([completions, reports]).includes('PRIVATE')).toBe(false)
   expect(last).toEqual({
     run: 4, fence: 7, measured_at: now + 3,
     usage: { input_tokens: 80, cached_tokens: 40, output_tokens: 12, total_tokens: 92 },
     activity: { agent, model: 'claude-opus-5-5', requests: { count: 4 },
-      tokens: { input: 16, output: 12, cache_read: 40, cache_write: 24 }, cost_usd: .000324, cost_source: 'estimated' },
+      tokens: { input: 16, output: 12, cache_read: 40, cache_write: 24 }, cost_usd: .000324, cost_source: 'estimated', ...(request_log && { request_log: log }) },
   })
   await step(1, 'nested')
   expect(reports.at(-1)).toEqual(last)
@@ -386,9 +398,88 @@ test('parallel helpers survive reload, detach on a separate claim and never gain
   endMeter(sibling, 21)
 })
 
+test('the request log carries every unacknowledged request through an outage and a restart, once each', async () => {
+  const attempts: Report[] = []
+  let online = false
+  const { $, advance } = engine(report => {
+    attempts.push(report)
+    return online ? { recorded: true, run: report.run } : undefined
+  })
+  const logged = { ...monitored, activity_cost_source: true, request_log: true }
+  const u = { ...usage, model: 'claude-opus-5-6' }
+  const lead = await loopKey($, 'lead')
+  const helper = await loopKey($, 'helper')
+  await startMeter($, 'lead', 4, 7, logged, now + 3600000)
+  await bindHelper($, (await spawningOwner($, 'lead'))!, 'helper')
+  // Both loops finish in the same millisecond. Neither request may hide behind the other.
+  noteRequest(lead, u, 'a', 'tool_use', undefined, now)
+  await Promise.all([checkpointMeter($, lead), helperStep($, helper, 'b', 0, u, [], undefined, now)])
+  await flushUsage($)
+  endMeter(lead, 4) // the process restarts, the store stays
+  advance(60000)
+  noteRequest(await loopKey($, 'lead'), u, 'a', 'tool_use', undefined, now + 60000)
+  await checkpointMeter($, lead)
+  const entry = { model: 'claude-opus-5-6', ...tokens, cost_usd: .000108 }
+  online = true
+  await flushUsage($)
+  expect(attempts.map(a => a.activity.request_log?.length)).toEqual([2, 3])
+  expect(attempts[1]!.activity.request_log).toEqual([{ at: now, thread: 'main', ...entry },
+    { at: expect.any(Number), thread: 'helper', ...entry }, { at: now + 60000, thread: 'main', ...entry }])
+  // Acknowledged entries left the log. The completion and the last reading carry only what is new.
+  advance(1000)
+  await helperStep($, helper, 'b', 1, u, [], undefined, now + 60000)
+  const completion = await completionMeter($, 'lead', { run: 4, fence: 7 })
+  expect(completion?.activity.request_log?.map(e => e.thread)).toEqual(['helper'])
+  expect(completion?.activity.requests?.count).toBe(4)
+  noteRequest(lead, u, 'a', 'tool_use', undefined, now + 61000)
+  await checkpointMeter($, lead)
+  await flushUsage($)
+  const last = attempts.at(-1)!
+  expect(last.activity.request_log?.map(e => e.thread)).toEqual(['helper', 'main'])
+  const all = attempts.slice(1).flatMap(a => a.activity.request_log!.map(e => e.at))
+  expect(new Set(all).size).toBe(5)
+  expect([...all].sort((a, b) => a - b)).toEqual(all)
+  expect(JSON.stringify(attempts).includes('private')).toBe(false)
+  endMeter(lead, 4)
+})
+
+test('a request without usage or more than 500 waiting entries ends the log for good', async () => {
+  const attempts: Report[] = []
+  const { $, advance } = engine(report => { attempts.push(report); return { recorded: true, run: report.run } })
+  const claim = { ...monitored, request_log: true }
+  const log = async (id: string) => (await completionMeter($, id, { run: 4, fence: 7 }))?.activity.request_log?.length
+  const start = async (id: string) => { await startMeter($, id, 4, 7, claim, now + 3600000); return loopKey($, id) }
+  const missing = await start('missing')
+  noteRequest(missing, usage, 'a', 'tool_use', undefined, now)
+  expect(await log('missing')).toBe(1)
+  noteRequest(missing, null, 'a', 'end_turn', undefined, now)
+  noteRequest(missing, usage, 'a', 'tool_use', undefined, now)
+  expect(await log('missing')).toBe(undefined)
+  endMeter(missing, 4)
+  const long = await start('long')
+  for (let i = 0; i < 500; i++) noteRequest(long, usage, 'a', 'tool_use', undefined, now)
+  await checkpointMeter($, long)
+  await flushUsage($)
+  expect(attempts.at(-1)?.activity.request_log?.length).toBe(500)
+  for (let i = 0; i < 501; i++) noteRequest(long, usage, 'a', 'tool_use', undefined, now)
+  await checkpointMeter($, long)
+  endMeter(long, 4)
+  advance(1000)
+  noteRequest(await loopKey($, 'long'), usage, 'a', 'tool_use', undefined, now + 1000)
+  await checkpointMeter($, long)
+  await flushUsage($)
+  expect(attempts.at(-1)?.activity.request_log).toBe(undefined)
+  expect(attempts.at(-1)?.usage.total_tokens).toBe(1002 * 23)
+  endMeter(long, 4)
+})
+
 test('subscription prices distinguish cache lifetimes and context tiers, and never guess a model', () => {
   const opus = { ...usage, model: 'claude-opus-5-5' }
   expect(estimateRequest(opus)).toBe(.000108)
+  expect(estimateRequest({ ...opus, model: 'claude-opus-5-6' })).toBe(.000108)
+  expect(estimateRequest({ ...opus, model: 'claude-opus-5-6', ephemeral_1h_input_tokens: 6 })).toBe(.000126)
+  expect(estimateRequest({ ...opus, model: 'claude-sonnet-5-6' })).toBe(.000054)
+  expect(estimateRequest({ ...opus, model: 'claude-sonnet-5-6', ephemeral_1h_input_tokens: 6 })).toBe(.000063)
   expect(estimateRequest({ ...opus, ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 2 })).toBe(.000114)
   expect(estimateRequest({ ...opus, ephemeral_1h_input_tokens: 7 })).toBe(undefined)
   expect(estimateRequest({ ...opus, model: 'claude-opus-5-5-unrecognized' })).toBe(undefined)

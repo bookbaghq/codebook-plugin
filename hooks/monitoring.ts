@@ -3,7 +3,7 @@
 import type { EngineInterface, TurnUsage } from 'claude-code'
 
 import { estimateRequest } from './usage-prices'
-import { type Counts, type Price, price, amount, saveUsage, discardUsage, settleUsage } from './native-usage'
+import { type Counts, type Price, type Request, price, amount, plainName, requestLog, receivedUntil, saveUsage, discardUsage, settleUsage } from './native-usage'
 type Tool = { name: string; calls: number; failures: number; denied: number }
 type Meter = {
   run: number; fence: number; expiresAt?: number; tokens?: Counts; requests: number; errors: number; tools: Tool[]
@@ -13,12 +13,15 @@ type Meter = {
   scans?: string[][]; refusals?: number
   helpers?: Map<string, { turn?: string; index?: number }>
   skills: Map<string, number>
+  // The requests CodeBook has not acknowledged. Once undefined, it stays off for this claim.
+  // `logged` is the time every later request comes after.
+  supportsLog?: boolean; log?: Request[]; logged?: number
 }
 const active = new Map<string, Meter>()
 // Tool dispatch and the step's final reading can arrive in either order.
 // Hold only a single-purpose claim request until its own receipt arrives.
 // A different step, refusal, loop or run must never inherit this measurement.
-type ClaimStep = { run: number; turnId: string; usage: TurnUsage | null; estimate?: number }
+type ClaimStep = { run: number; turnId: string; usage: TurnUsage | null; estimate?: number; at?: number }
 const pending = new Map<string, ClaimStep>()
 const steps = new Map<string, { closing?: number; owner?: Meter }>()
 export async function beginStep($: EngineInterface, key: string) {
@@ -44,7 +47,7 @@ export async function completionRecorded($: EngineInterface, key: string, run: n
 }
 
 export function modelStep(key: string, usage: TurnUsage | null, turnId: string, stopReason: unknown,
-    tools: readonly { name: string; input: unknown }[], estimate?: number) {
+    tools: readonly { name: string; input: unknown }[], estimate?: number, at?: number) {
   pending.delete(key)
   const meter = active.get(key)
   if (meter) {
@@ -58,7 +61,7 @@ export function modelStep(key: string, usage: TurnUsage | null, turnId: string, 
         args?.run === meter.run && args.fence === meter.fence
     })) return // A resumed conversation needs a station boundary of its own.
     if (meter.native && !usage && !stopReason) return // interrupted in flight, no response
-    noteRequest(key, usage, turnId, stopReason, estimate)
+    noteRequest(key, usage, turnId, stopReason, estimate, at)
     return
   }
   const call = tools.length === 1 ? tools[0] : undefined
@@ -66,7 +69,7 @@ export function modelStep(key: string, usage: TurnUsage | null, turnId: string, 
   const run = (call.input as { run?: number } | null)?.run
   if (!run || !Number.isSafeInteger(run) || run < 1) return
   if (pending.size >= 64) pending.delete(pending.keys().next().value!)
-  pending.set(key, { run, turnId, usage, estimate })
+  pending.set(key, { run, turnId, usage, estimate, at })
 }
 
 export function takeClaimStep(key: string, run: unknown) {
@@ -110,7 +113,7 @@ async function restoreMeter($: EngineInterface, key: string) {
     const data = await $.store.get(PREFIX + key) as Pick<Meter, 'run' | 'fence' | 'expiresAt' | 'tokens' |
       'native' | 'measured' | 'confirmed' |
       'turns' | 'requests' | 'errors' | 'supportsHarness' | 'lastTurn' | 'model' | 'supportsCost' |
-      'price' | 'incompleteCost'> & { v2: boolean; helpers?: [string, { turn?: string; index?: number }][] } | undefined
+      'price' | 'incompleteCost' | 'supportsLog' | 'log' | 'logged'> & { v2: boolean; helpers?: [string, { turn?: string; index?: number }][] } | undefined
     if (!data || active.has(key)) return
     const { run, fence, expiresAt, turns, requests, errors, supportsHarness, v2, model, lastTurn } = data
     if (!count(run) || !run || !count(fence) || !fence || !expiresAt || !count(expiresAt) ||
@@ -127,9 +130,18 @@ async function restoreMeter($: EngineInterface, key: string) {
       helpers: new Map(data.helpers), native: data.native === true, measured: data.measured, confirmed: data.confirmed, supportsHarness: supportsHarness === true,
       supportsCost: data.supportsCost === true, price: saved,
       incompleteCost: data.incompleteCost === true || errors > 0 || (requests > 0 && !saved),
+      supportsLog: data.supportsLog === true, log: requestLog(data.log), logged: data.logged,
       ...(v2 === true ? { scans: [] } : {}), model: typeof model === 'string' ? model : undefined,
       lastTurn: typeof lastTurn === 'string' ? lastTurn : undefined, tools: [], prompts: 0, skills: new Map() })
   } catch { /* Host storage is optional. */ }
+}
+
+// Entries leave once CodeBook acknowledged them. The log follows the token total: a
+// request without usage, or more waiting than one report carries, ends it for this claim.
+async function trimLog($: EngineInterface, m: Meter) {
+  if (!m.log) return
+  const received = await receivedUntil($, m.run, m.fence)
+  m.log = m.tokens && requestLog(m.log?.filter(e => e.at > received))
 }
 
 // Sibling agent loops share one cumulative receipt. Serialize writes so an
@@ -156,8 +168,13 @@ async function writeMeter($: EngineInterface, key: string, inFlight: boolean) {
     if (m.native && inFlight) return // Never erase the last confirmed request on an interrupt.
     if (m.native && requests && requests !== m.confirmed) {
       if (tokens) {
-        const measured = Math.max(await $.clock.now(), (m.measured ?? 0) + 1)
-        await saveUsage($, { run, fence, requests, measured_at: measured, model, tokens,
+        await trimLog($, m)
+        const time = await $.clock.now()
+        // No await until the log is copied: its receipt covers every request logged up to `measured`.
+        const measured = Math.max(time, (m.measured ?? 0) + 1, m.logged ?? 0)
+        const log = m.log && [...m.log]
+        if (log) m.logged = measured
+        await saveUsage($, { run, fence, requests, measured_at: measured, model, tokens, ...(log && { request_log: log }),
           ...(m.supportsCost && !incompleteCost && cost && { price: cost }) })
         m.measured = measured
       } else if (m.measured) await discardUsage($, run, fence, m.measured)
@@ -165,6 +182,7 @@ async function writeMeter($: EngineInterface, key: string, inFlight: boolean) {
     }
     await $.store.set(PREFIX + key, { run, fence, expiresAt, turns, requests, errors, supportsHarness,
       ...(m.native && { native: true, measured: m.measured, confirmed: m.confirmed, ...(helpers && { helpers }) }),
+      ...(m.supportsLog && { supportsLog: true, logged: m.logged, ...(m.log && { log: m.log }) }),
       ...(m.supportsCost && { supportsCost: true, ...(inFlight || incompleteCost ? { incompleteCost: true } : { price: cost }) }),
       v2: !!m.scans, ...(model && { model }), ...(lastTurn && { lastTurn }), ...(!inFlight && tokens && { tokens: { ...tokens } }) })
   } catch {
@@ -229,7 +247,7 @@ export async function detachHelper($: EngineInterface, child: string) {
 }
 
 export async function helperStep($: EngineInterface, child: string, turn: string, index: number,
-    usage: TurnUsage | null, tools: readonly { name: string }[], estimate?: number) {
+    usage: TurnUsage | null, tools: readonly { name: string }[], estimate?: number, at?: number) {
   if (active.has(child)) return
   const key = await ownerOf($, child)
   if (!key || key === child) return
@@ -247,7 +265,7 @@ export async function helperStep($: EngineInterface, child: string, turn: string
   // Never move the parent loop's resumption boundary to a helper's turn
   // or price one helper at its parent's rate.
   const { model, lastTurn, turns } = m
-  noteRequest(key, usage, turn, undefined, estimate)
+  noteRequest(key, usage, turn, undefined, estimate, at, JSON.parse(child)[1])
   m.model = model
   m.lastTurn = lastTurn
   m.turns = turns + Number(prior.turn !== turn)
@@ -262,7 +280,7 @@ export async function agentEstimate($: EngineInterface, id?: string): Promise<nu
   } catch { return undefined }
 }
 
-export type MeterClaim = { native_usage_version?: number; where?: string; agent_monitoring?: boolean; reporting_version?: number; activity_cost_source?: boolean; verification_contract?: { harness?: boolean }; lease?: { fence?: number } }
+export type MeterClaim = { native_usage_version?: number; request_log?: boolean; where?: string; agent_monitoring?: boolean; reporting_version?: number; activity_cost_source?: boolean; verification_contract?: { harness?: boolean }; lease?: { fence?: number } }
 
 export async function startMeter($: EngineInterface, id: string | undefined, run: number, fence: number, claim: MeterClaim, expiresAt?: number, step?: ClaimStep) {
   const key = await loopKey($, id)
@@ -281,16 +299,17 @@ export async function startMeter($: EngineInterface, id: string | undefined, run
   const supportsCost = reportingV2 && claim.activity_cost_source === true
   const usd = supportsCost || prior?.expiresAt ? undefined : await agentEstimate($, id)
   step ??= takeClaimStep(key, run)
+  const native = reportingV2 && claim.native_usage_version === 1 && claim.where === 'here' && !!expiresAt
+  const supportsLog = native && claim.request_log === true
   active.set(key, {
-    run, fence, expiresAt,
-    native: reportingV2 && claim.native_usage_version === 1 && claim.where === 'here' && !!expiresAt,
+    run, fence, expiresAt, native, supportsLog, log: supportsLog ? [] : undefined,
     ...(reportingV2 ? { scans: [] } : {}),
     supportsHarness: reportingV2 && claim.verification_contract?.harness === true,
     supportsCost, incompleteCost: !!prior?.expiresAt,
     usd,
     tokens: prior?.expiresAt ? undefined : empty(), requests: 0, errors: 0, tools: [], turns: 0, prompts: 0, skills: new Map(),
   })
-  if (reportingV2 && step?.run === run) noteRequest(key, step.usage, step.turnId, 'tool_use', step.estimate)
+  if (reportingV2 && step?.run === run) noteRequest(key, step.usage, step.turnId, 'tool_use', step.estimate, step.at)
   await checkpointMeter($, key)
 }
 
@@ -334,11 +353,12 @@ export function notePrompt(key: string, text?: unknown) {
   m.scans.push(kinds)
 }
 
-export function noteRequest(key: string, usage: TurnUsage | null, turnId: string, stopReason?: unknown, estimate?: number) {
+export function noteRequest(key: string, usage: TurnUsage | null, turnId: string, stopReason?: unknown, estimate?: number,
+    at?: number, thread = 'main') {
   const m = active.get(key)
   if (!m) return
+  const step = stepPrice(usage, estimate)
   if (m.supportsCost && !m.incompleteCost) {
-    const step = stepPrice(usage, estimate)
     const total = step && (!m.price || step.source === m.price.source)
       ? price((m.price?.usd ?? 0) + step.usd, step.source) : undefined
     if (total) m.price = total
@@ -367,11 +387,16 @@ export function noteRequest(key: string, usage: TurnUsage | null, turnId: string
     }
     m.tokens[key] += n
   }
+  if (!at) m.log = undefined
+  if (!at || !m.log) return
+  // Two loops can finish in the same millisecond. Every entry gets a time of its own.
+  m.logged = Math.max(at, (m.logged ?? 0) + 1)
+  m.log.push({ at: m.logged, thread, model: usage.model, ...counts, cost_usd: step?.usd })
 }
 
 export function noteTool(key: string, name: string, failed: boolean, denied: boolean, skill?: unknown) {
   const m = active.get(key)
-  if (!m || !/^[a-zA-Z0-9_:.@/-]{1,100}$/.test(name)) return
+  if (!m || !plainName(name)) return
   if (name === 'Skill' && !denied && typeof skill === 'string' && /^[a-zA-Z0-9:_.-]{1,100}$/.test(skill)
       && (m.skills.has(skill) || m.skills.size < 32)) m.skills.set(skill, (m.skills.get(skill) ?? 0) + 1)
   let t = m.tools.find(t => t.name === name)
@@ -398,6 +423,20 @@ export function confirmedCompletion(args: Completion, data: {
     !!data.story && data.detail?.tool === 'station_detail' && ref?.story === data.story && ref.id === args.run && ref.kind === 'completion'
 }
 
+const serverOf = (tool: string) => /^mcp__(.+?)__/.exec(tool)?.[1]
+
+// How many tools each connected MCP server offers this session. Names and counts only.
+async function mcpServers($: EngineInterface) {
+  const servers = new Map<string, number>()
+  try {
+    for (const { name } of await $.tool.list()) {
+      const server = serverOf(name)
+      if (plainName(server)) servers.set(server, (servers.get(server) ?? 0) + 1)
+    }
+  } catch { /* the claim completes without them */ }
+  return [...servers].slice(0, 64).map(([name, tools]) => ({ name, success: true, tools }))
+}
+
 export async function completionMeter($: EngineInterface, id: string | undefined, { run, fence, activity, verification: report }: Completion) {
   const m = active.get(await loopKey($, id))
   if (!m || m.run !== run || m.fence !== fence) return null
@@ -405,9 +444,11 @@ export async function completionMeter($: EngineInterface, id: string | undefined
   const measured = m.supportsCost && !m.incompleteCost && m.requests && m.price
   const servers = new Map<string, number>()
   for (const t of m.tools) {
-    const server = /^mcp__(.+?)__/.exec(t.name)?.[1]
+    const server = serverOf(t.name)
     if (server) servers.set(server, (servers.get(server) ?? 0) + t.calls)
   }
+  const connections = m.supportsLog ? await mcpServers($) : []
+  await trimLog($, m)
   // AgentSmith may name itself in activity. Keep the model session attributed
   // to Claude and record the test host on its own.
   const verification = report && { ...report }
@@ -431,6 +472,8 @@ export async function completionMeter($: EngineInterface, id: string | undefined
       ...(measured ? { cost_usd: measured.usd, cost_source: measured.source } : {}),
       tools: m.tools.map(t => ({ ...t })),
       mcp_servers: [...servers].map(([name, calls]) => ({ name, calls })),
+      ...(connections.length ? { connections } : {}),
+      ...(m.log?.length ? { request_log: [...m.log] } : {}),
     },
   }
 }

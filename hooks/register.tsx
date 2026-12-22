@@ -588,11 +588,12 @@ export const register: Register = on => {
     try {
       const result = yield* next(e)
       try {
+        const at = await $.clock.now()
         const key = await loopKey($, e.agentId)
         const after = before === undefined ? undefined : await agentEstimate($, e.agentId)
         const estimate = before !== undefined && after !== undefined && after >= before ? after - before : undefined
-        if (e.agentId) await helperStep($, key, e.turnId, e.index, result.usage, result.toolUses, estimate)
-        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses, estimate)
+        if (e.agentId) await helperStep($, key, e.turnId, e.index, result.usage, result.toolUses, estimate, at)
+        modelStep(key, result.usage, e.turnId, (result as { stopReason?: string }).stopReason, result.toolUses, estimate, at)
         await finishStep($, key)
       } catch { /* optional meter */ }
       return result

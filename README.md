@@ -47,6 +47,14 @@ the host measured at a stated rate is `metered`, and a list-price calculation fr
 Explicit request prices take precedence. A cumulative reading replaces the earlier one for that claim.
 CodeBook credits only the increase.
 
+**Request log and MCP servers.** With **0.54.0**, Claude Code also sends a log of the claim's model requests when the claim
+answers `request_log: true`. Each entry has the time the request finished, its thread (`main` for the claimed worker, or the
+id of its helper), model, token counts and price when known. TokenFox draws the prompt-cache timeline from it. The log
+adds nothing to the totals. Entries stay in the plugin until CodeBook confirms them, also across a restart. The log is
+complete or absent: a request without usage, or more than 500 entries waiting, stops it for that claim. The completing
+report also names each MCP server connected to Claude Code and how many tools it offers. Neither holds a prompt, an argument,
+an output, a path or a host name. Codex sends no request log.
+
 #### Helper usage and subscription estimates
 
 With **0.50.1**, start each authorized local helper from the worker holding a monitored v2 claim
@@ -60,7 +68,7 @@ On subscriptions, the host can report tokens without a price. With `activity_cos
 the plugin estimates each supported request at standard API rates. The station model names the lead.
 Each helper uses its own rate. TokenFox shows these amounts as estimates and excludes them from billed spend.
 The estimates use [OpenAI pricing](https://developers.openai.com/api/docs/pricing) and
-[Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) checked December 16, 2026.
+[Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing), checked December 16 and December 21, 2026.
 See the exact [Codex models](scripts/native_usage.py) and [Claude models](hooks/usage-prices.ts).
 Claude distinguishes reported one-hour cache writes and assumes five minutes for unspecified writes.
 An isolated Claude agent cost change can price a model outside that list.
