@@ -487,6 +487,14 @@ Each product owns one thing, by the owner's decision of 25 Nov 2026:
 - MadeBook supplies only the policy and approval constraints configured for this factory. If its PR verdict requests story risk, the manager can answer directly from the frozen story and matching publication [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk). TokenFox is optional. Configure the MadeBook manager connection separately from worker clients, or have an authorized admin enter the verified answer on the PR.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
+**When a change is behind a feature flag**, the agent adds this line to the pull request's description and tells you it did. MadeBook opens the file and checks that the flag is in its code, so a change that has a flag never waits on MadeBook finding it.
+
+```text
+Feature flag: new-checkout in src/checkout.js
+```
+
+It is the flag's name as the code writes it, and the file that asks it.
+
 The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. When the run taught it something the next agent should know, it suggests a memory, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and Manager memory is never handed to a worker.
 
 | | Where it stands |
