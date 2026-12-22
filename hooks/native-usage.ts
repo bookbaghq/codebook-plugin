@@ -12,8 +12,11 @@ export function price(usd: unknown, source: unknown): Price | undefined {
   return usd && !rounded ? undefined : { usd: rounded, source }
 }
 
+// One confirmed model request. `thread` is main, or the id of the helper that made it.
+export type Request = Counts & { at: number; thread: string; model?: string; cost_usd?: number }
 export type Reading = {
   run: number; fence: number; measured_at: number; tokens: Counts; requests: number; model?: string; price?: Price
+  request_log?: Request[]
 }
 type Queued = Reading & { created: number; retry: number; attempts: number }
 const prefix = 'codebook-native-v1:'
@@ -24,6 +27,22 @@ const expired = 'codebook-usage-expired'
 const lifetime = 31 * 86400000
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 1e9
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0
+const modelId = (s: unknown): s is string => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,99}$/.test(s)
+export const plainName = (s: unknown): s is string => typeof s === 'string' && /^[a-zA-Z0-9_:.@/-]{1,100}$/.test(s)
+
+// All of a log or none of it. TokenFox adds one row per entry, so a log with a bad
+// entry, or longer than one report can carry, is never sent with a hole in it.
+export function requestLog(log?: Request[]): Request[] | undefined {
+  if (!Array.isArray(log) || log.length > 500) return
+  let last = 0
+  const kept: Request[] = []
+  for (const { at, thread, model, input, output, cache_read, cache_write, cost_usd } of log) {
+    if (!positive(at) || at <= last || !/^[a-zA-Z0-9_:.@-]{1,100}$/.test(thread) || ![input, output, cache_read, cache_write].every(count)) return
+    last = at
+    kept.push({ at, thread, ...(modelId(model) && { model }), input, output, cache_read, cache_write, ...(amount(cost_usd) && { cost_usd }) })
+  }
+  return kept
+}
 
 // Project even a reloaded reading through the allowlist. No raw host records, arguments,
 // credentials, session IDs or tool names enter the retry queue or the request.
@@ -31,10 +50,17 @@ function reading(r?: Reading): Reading | undefined {
   if (!r?.tokens || !positive(r.run) || !positive(r.fence) || !positive(r.measured_at) || !positive(r.requests)) return
   const { input, output, cache_read, cache_write } = r.tokens
   if (![input, output, cache_read, cache_write].every(count) || input + output + cache_read + cache_write > 2147483647) return
-  const model = typeof r.model === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,99}$/.test(r.model) ? r.model : undefined
+  const model = modelId(r.model) ? r.model : undefined
   const cost = price(r.price?.usd, r.price?.source)
+  const log = requestLog(r.request_log)
   return { run: r.run, fence: r.fence, measured_at: r.measured_at, requests: r.requests,
-    tokens: { input, output, cache_read, cache_write }, ...(model && { model }), ...(cost && { price: cost }) }
+    tokens: { input, output, cache_read, cache_write }, ...(model && { model }), ...(cost && { price: cost }),
+    ...(log?.length && { request_log: log }) }
+}
+
+// Every request logged up to this time was in a reading CodeBook acknowledged.
+export async function receivedUntil($: EngineInterface, run: number, fence: number) {
+  try { return Number(await $.store.get(watermark + group(run, fence))) || 0 } catch { return 0 }
 }
 
 export async function saveUsage($: EngineInterface, value: Reading) {
@@ -116,7 +142,8 @@ async function drain($: EngineInterface) {
         run, fence, measured_at,
         usage: { input_tokens: input, cached_tokens: tokens.cache_read, output_tokens: tokens.output, total_tokens: input + tokens.output },
         activity: { agent: 'claude_code', ...(model && { model }), requests: { count: requests }, tokens,
-          ...(r.price && { cost_usd: r.price.usd, cost_source: r.price.source }) },
+          ...(r.price && { cost_usd: r.price.usd, cost_source: r.price.source }),
+          ...(r.request_log && { request_log: r.request_log }) },
       })
       signedOut = !result.ok && result.isSignIn
       // A slow acknowledgement can only release the exact reading it acknowledged.

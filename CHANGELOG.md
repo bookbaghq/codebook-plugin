@@ -3,6 +3,15 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.54.0 (2026-12-21)
+
+For the CodeBook whose claims answer `request_log: true`. With an older CodeBook the new fields are not sent and everything else works as before.
+
+- A monitored station in Claude Code sends **one entry for each model request**: when it finished, the main agent or the helper that made it, the model, its token counts and its price when known. TokenFox draws the prompt-cache timeline from it. No prompt, argument, output, path or host name is in it.
+- The log is complete or absent. Entries wait in the plugin until CodeBook confirms them, also across a restart. A request without usage, or more than 500 waiting entries, stops the log for that claim, and the totals go on.
+- The report that completes a station names the **MCP servers** connected to Claude Code and how many tools each one offers.
+- Cost estimates know **Claude Opus 5.6 and Claude Sonnet 5.6**.
+
 ## 0.53.1 (2026-12-20)
 
 - The guidance no longer mentions GitLab: a factory's repository is on GitHub, through Bookbag. `factory_guide { governance: true }` no longer takes `pull_request`, which only served GitLab approvals.
