@@ -5,13 +5,14 @@ not yet in a released version.
 
 ## 0.57.0 (2026-12-22)
 
-For AgentSmith. In Claude Code and Codex nothing changes.
+For AgentSmith. In Claude Code and Codex only one sentence of the guide changes.
 
 - **The whole plugin runs in AgentSmith**: the manager skill with its files, the factory worker and the governance reviewer as helper agents, CodeBook's tools, and hooks. AgentSmith reads this repository itself and takes each new version, so an agent there never works from an old copy.
 - `.agentsmith-plugin/` says what is different there: which tools an agent starts with, a short note for the agent, and the hooks.
 - **The hooks do there what they do in Claude Code**: a story starts here with its person as the runner, a station that is monitored reports what it used, CodeBook's decisions bring their guidance, a claim that runs out soon is said, a station that is still held is finished before the last word, and a station pushes only to the repositories its brief lists, never by force and never to the default branch.
 - A hook in AgentSmith cannot ask git where a remote goes, so there a push names the repository's address. It cannot look inside a script either.
 - Claude Code's own window stays Claude Code's: the Factory pane, the `/factory` commands and the saved build folders.
+- The guide no longer explains a run that waits for a TokenFox suite: CodeBook runs no tests, and no run waits for one.
 
 ## 0.56.0 (2026-12-22)
 
