@@ -193,7 +193,7 @@ do what you can do on app.codebook.work.
 | `/factory status` | Where the story is, station by station, and where each repository's code is on this computer (checked as you ask). |
 | `/factory list` | The factories you can see, each with its warehouse. |
 | `/factory backlog Payments` | List up to 15 stories waiting to enter a station. Each row includes a follow command and any pending work-order item. Choose **View backlog** in the Factory pane and use **Next page** to browse there. Use the printed next-page command or add `--workflow "Release QA"` to select another workflow. |
-| `/factory follow #57 Payments` | Follows a story on the board or in its backlog. Use the story ID from the backlog list to follow across workflows. |
+| `/factory follow #57 Payments` | Follows a story in a workflow or in its backlog. Use the story ID from the backlog list to follow across workflows. |
 | `/factory here` / `/factory cloud` / `/factory overnight` | Answer in one line that every station is worked by your session now, and change nothing. There is nothing to choose. |
 | `/factory stop` | Stops following; the story keeps moving on app.codebook.work. |
 | `/factory outside` / `/factory inside` | In a factory's checkout: work outside the factory for this session (no story first, no question before a push), or through it again. Add `always` for every session on this computer. |
@@ -430,7 +430,7 @@ Factory settings › Rules (`factory_guide.goes_alone`):
 | Ask before every new story (where every factory starts) | It shows you each one with its criteria and asks "proceed?". | It says which story is ready next and asks "proceed?". |
 | Goes alone (`goes_alone` on) | It confirms the stories it wrote, in any work order, and says so in one line. A story a person wrote is asked first. | It starts the next ready story itself, up to the factory's limits, until nothing is ready. |
 
-It looks for the next ready story in the runs waiting here, the lines of open proposals and the board's Backlog. After
+It looks for the next ready story in the runs waiting here, the lines of open proposals and the workflow's Backlog. After
 each finished story it looks at the Backlog too, starts the stories that are ready as the factory's setting allows, and
 tells you which ones are parked and on what.
 
@@ -456,7 +456,7 @@ useful, never a gate.
    answers on the story. It never asks how the work gets delivered.
 2. **The story writer researches.** Claude sends the factory's story writer (its business analyst) to look into the
    issue as a sub-agent, with that agent's own skill. It only reads. Its questions about what you want come back to
-   Claude, which asks you in the chat with the likely answers; what the request, the code and the board already
+   Claude, which asks you in the chat with the likely answers; what the request, the code and the workflow already
    answer it does not ask, and writes into the story as an assumption. Then it writes the stories.
 3. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
    your yes it looks at the agents your factory already has, then SkillBook, then writes a new one; it
@@ -466,7 +466,7 @@ useful, never a gate.
    Research agent; once there, its findings go on its card and the story writer reads them to write the stories.
 5. **"Proceed?"** where the factory's setting for new stories says to ask, then the stations, as above.
 
-On the board, Claude can also move and edit any card (`move_card`, `update_card`), ask you something on a card
+In a workflow, Claude can also move and edit any card (`move_card`, `update_card`), ask you something on a card
 (`ask_person`: a decision or information the manager needs from you). It deletes a card (`delete_card`)
 only after "proceed?", and CodeBook refuses unless the card's exact title is given.
 

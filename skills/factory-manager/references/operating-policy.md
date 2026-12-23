@@ -41,7 +41,7 @@ Ask each in one sentence that says what only the person can give, with its likel
 other stories moving.
 
 **What is wanted, and how to deliver it.** What the person wants is theirs to say: the story writer may ask what it
-needs to know about the scope and what "done" looks like (section 2). What the request, the code and the board
+needs to know about the scope and what "done" looks like (section 2). What the request, the code and the workflow
 already answer is not asked: it goes into the story as an assumption, said in one line. How to deliver it is never
 asked.
 

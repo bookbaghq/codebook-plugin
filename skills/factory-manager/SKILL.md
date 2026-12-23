@@ -34,7 +34,7 @@ If the guide lacks delegation, refresh tool discovery once. Report missing capab
 
 ## Host controls
 
-Every request a person owns on the current `story_status.waiting`, `story_status.question` or matching `needs_you` item is asked in chat: there is no setting that keeps one on the board. Continue other eligible work while it waits. When the person asks about the board, report its current state.
+Every request a person owns on the current `story_status.waiting`, `story_status.question` or matching `needs_you` item is asked in chat: there is no setting that keeps one on the website only. Continue other eligible work while it waits. When the person asks about a workflow, report its current state.
 
 
 **What goes to the owner.** Ask the owner (ask_person) before a call that changes a saved factory, workflow or station setting, spends, touches production data, deletes, or uses secrets or a real outside account: such a call answers OWNER_APPROVAL_REQUIRED with the exact proposed_action to ask with, and the owner's yes runs it. Also ask for a merge where the factory keeps a person's station. Everything else about delivering the work you decide and do yourself.

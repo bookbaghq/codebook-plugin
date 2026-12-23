@@ -4,7 +4,7 @@ An interactive Codex manager uses the same [connection skills](../skills/factory
 
 When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
-An agent's approval request is always asked in chat (since 7 Dec 2026 there is no setting to keep it on the board). The local manager continues other eligible work while it waits and surfaces the details when asked.
+An agent's approval request is always asked in chat (since 7 Dec 2026 there is no setting to keep it on the website only). The local manager continues other eligible work while it waits and surfaces the details when asked.
 
 
 On macOS or Linux, use Python 3 and the signed-in Codex CLI with a connected CodeBook OAuth server named `codebook`. The installed CLI must support `app-server`, `mcpServer/tool/call` and `thread/turns/list`. Commands run as your local user. The computer must stay awake and connected.

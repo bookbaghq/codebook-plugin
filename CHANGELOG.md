@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.62.1 (2026-12-23)
+
+Works with every CodeBook that 0.62.0 works with.
+
+- **The word is workflow.** The commands, the manager's skill and the README said "board" where CodeBook's screens say workflow. Tool names such as `factory_board` are the same.
+
 ## 0.62.0 (2026-12-23)
 
 For the CodeBook without limits on how many cards run at once. Release it after that CodeBook is live. With an older one, a station's or a factory's number still holds there, and the plugin no longer explains it.
