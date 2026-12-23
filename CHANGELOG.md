@@ -3,6 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.59.0 (2026-12-23)
+
+For the CodeBook that tells a run which skills every agent gets. With an older one nothing changes.
+
+- **The factory worker opens the company's skills.** What SkillBook gives to every agent is in the brief (`skills_for_every_agent`); the worker opens one with `get_instructions` and `skill` when its work touches it, and says so when SkillBook did not answer.
+- **In AgentSmith a station's report keeps which skill and which version was used**, also when a helper agent worked on it.
+
 ## 0.58.0 (2026-12-23)
 
 For the CodeBook that takes its skills from SkillBook. Release it after that CodeBook is live: with an older one, `edit_agent` does not know `for`.

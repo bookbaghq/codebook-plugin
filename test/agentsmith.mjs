@@ -6,7 +6,7 @@ import afterCall from '../.agentsmith-plugin/after-call.mjs'
 import beforeCall from '../.agentsmith-plugin/before-call.mjs'
 import beforeCommand from '../.agentsmith-plugin/before-command.mjs'
 import beforeEnd from '../.agentsmith-plugin/before-end.mjs'
-import { claims, helpers, since, stations } from '../.agentsmith-plugin/runs.mjs'
+import { claims, helpers, since, together, stations } from '../.agentsmith-plugin/runs.mjs'
 
 const at = path => new URL(`../${path}`, import.meta.url)
 const json = path => JSON.parse(readFileSync(at(path), 'utf8'))
@@ -64,6 +64,15 @@ test('a station reports what its loop used since the claim, with the helpers it 
   assert.equal(sent.model, 'claude-opus-5-6')
   answered('complete_work', { run: 12, fence: 3 }, { run: 12, recorded: true }, lead(6))
   assert.equal(claims.length, 0)
+})
+
+test('a skill keeps its id and its version, and two versions of one are two rows', () => {
+  const house = (version, uses) => ({ name: 'house-style', id: 'sk1', version, uses })
+  const before = { skills: [house('v1', 1)] }, now = { skills: [house('v1', 1), house('v2', 2)], tools: [{ name: 'read', calls: 1, failures: 0 }] }
+  assert.deepEqual(since(now, before).skills, [house('v2', 2)])
+  assert.deepEqual(together(since(now, before), { skills: [house('v2', 1), house('v1', 1)], tools: [{ name: 'read', calls: 2, failures: 1 }] }), {
+    agent: 'agentsmith', tools: [{ name: 'read', calls: 3, failures: 1 }], skills: [house('v2', 3), house('v1', 1)],
+  })
 })
 
 test('a helper with a station of its own is counted there and nowhere else', () => {
