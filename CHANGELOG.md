@@ -3,6 +3,14 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.60.0 (2026-12-23)
+
+For the CodeBook in which an agent can hand a story to another workflow. Release it after that CodeBook is live. With an older one nothing changes: its briefs have no `handoffs`, and it does not list `add_workflow` and `hand_off_story`.
+
+- **The factory worker hands a story to another workflow.** When the brief has `handoffs` and the work turned up something one of them names, the worker chooses it in `complete_work { handoff }` with the goal and what it saw. When the story comes back, the worker reads what the other workflow did (`handed_over`).
+- **The manager knows that a factory can have several workflows**: how to add one (`add_workflow`), say when a station hands over (`edit_station { handoffs }`), send one story (`hand_off_story`), and why a story that waits for another workflow is not stuck.
+- **In AgentSmith** an agent starts with these three tools.
+
 ## 0.59.0 (2026-12-23)
 
 For the CodeBook that tells a run which skills every agent gets. With an older one nothing changes.

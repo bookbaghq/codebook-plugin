@@ -50,6 +50,7 @@ For host-specific actions read only the relevant reference.
 - For local repository access use [checkout discovery](references/local-checkout.md). For sandbox fixtures use [local testing](references/local-testing.md).
 - For permission questions use [decision handling](references/operating-policy.md). For changed governance, uncertain writes and approval recovery use [review and recovery](references/review-and-recovery.md).
 - For connection skills, usage and owner controls use [factory tools](references/factory-tools.md).
+- For a factory with several workflows, and for sending a story from one to another, use [workflows and handoffs](references/factory-tools.md#11-workflows-and-handoffs).
 - For task progress read `factory_board` or `story_status`. For `story_tasks`, `update_tasks` and `card_template`, follow [tasks](references/factory-tools.md#10-tasks).
 - For AgentSmith checks, keep native session usage with the worker that holds the claim. When `verification_contract.harness` is true, set `verification.harness` to `agentsmith`. Omit that field on other claims.
 - Keep each station’s local helpers under the worker that holds its claim. Have that worker wait for its helpers and record the exact PR as a pull_request artifact on the publishing run. For a separate station, dispatch a new worker with its own claim. Use the host’s measured usage and estimated costs. Leave an unavailable measurement unknown.

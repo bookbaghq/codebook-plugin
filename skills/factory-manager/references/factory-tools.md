@@ -85,3 +85,33 @@ Only a successful empty task list confirms there are no tasks.
   and exact title in `remove` on `update_tasks`, for example `{"remove":[{"task":17,"confirm_title":"Check export"}]}`
   alongside the story ID. Use the owner question path with `ask_person` and the exact `proposed_action`.
   A yes executes the action. Never replay it. On refusal stop. If the title changed, review the task again.
+
+## 11. Workflows and handoffs
+
+A factory can have several workflows, each with its own stations, for example Delivery, Bug fixes and Security. They share
+the factory's agents, code and tools. A story can be handed from one to another and come back. People see the workflows as
+tabs at the top of the factory's Workflows page. Say "workflow", not "board".
+
+- **Read.** `factory_guide` lists `workflows`, and `handoffs` on every station: when that station's agent may hand a story
+  over, where to, and `then`. Pass `workflow` to `factory_guide` and `factory_board` for another workflow than the first.
+- **Add one.** `add_workflow { factory, name, template }` makes one from a template with its agents, or a blank one without
+  `template`. It is a saved change of the factory, so it needs the owner's yes. Offer it when the same kind of work keeps
+  landing at the wrong station. Never make one for a single story.
+- **Set up when.** `edit_station { factory, workflow, station, handoffs }`, with one entry for each case:
+  `{ "name": "Security issue found", "to_workflow": "Security", "to_station": "Triage", "then": "waits" }`. The name is what
+  the agent reads to decide, so say when, not where. The list replaces what the station has: read it first and send all of
+  it. It needs the owner's yes. `then` is one of:
+  - `waits`: a linked story opens there. This one stays, and goes on by itself when that one is finished.
+  - `carries_on`: a linked story opens there. This one goes on at once.
+  - `moves`: the story itself goes there and does not come back.
+- **The agent decides.** At the end of its work a station's agent chooses one of its station's handoffs, or none. Follow the
+  receipt: work the story in the other workflow like any other, starting with its brief, which has the goal and the evidence.
+  When it is finished the first story starts again at its station with what was done there in the brief.
+- **Send one yourself.** `hand_off_story { story, to_workflow, to_station, then, reason, goal, evidence }` when no agent works
+  the story and no handoff was set up for the case. When the same case comes up again, propose the handoff instead.
+- **Waiting is not stuck.** `story_status.waiting.on` is `workflow` while a story waits for another workflow. Do not restart,
+  move or approve it: work the other story. `needs_you` lists it again when the other workflow dropped the work.
+- **Going round.** After three trips from one story to the same workflow CodeBook refuses the next. Read both sides, decide
+  what is right, and ask the owner only when it is theirs to decide.
+- **Not offered?** Handoffs can be switched off in the factory's rules (`allow_handoffs`). An older CodeBook has no
+  `add_workflow`: say that it is not available there.
