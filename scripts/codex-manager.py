@@ -487,9 +487,6 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
     control = snapshot["control"]
     if control["paused"]:
         return [], "The factory is paused."
-    tiles = snapshot.get("tiles") or {}
-    if tiles.get("max_concurrent_runs") is not None and tiles.get("working", 0) >= tiles["max_concurrent_runs"]:
-        return [], "The factory concurrency limit has been reached."
     # Runs at once on this computer: the person's own number, kept by the CodeBook plugin on this computer
     # (~/.codebook/your-computer.json); CodeBook no longer counts them. A run held here counts against it.
     work = host.tool("list_my_work", factory=scope["factory"])["work"]

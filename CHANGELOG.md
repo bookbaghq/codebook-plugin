@@ -3,6 +3,14 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.62.0 (2026-12-23)
+
+For the CodeBook without limits on how many cards run at once. Release it after that CodeBook is live. With an older one, a station's or a factory's number still holds there, and the plugin no longer explains it.
+
+- **Only your own number is left**: how many runs your session works at once on this computer (`/factory computer <factory> runs <n>`), 3 unless you change it, up to 8. A station's "Cards at once" and the factory's "At most N agents work at the same time" are gone from CodeBook.
+- **`set_parallel` says which agents share a station**, and nothing else.
+- Codex no longer looks for a factory limit before it starts a run.
+
 ## 0.61.0 (2026-12-23)
 
 For the CodeBook in which an agent can hand a story to another workflow. Release it after that CodeBook is live. With an older one nothing changes: its briefs have no `handoffs`, and it does not list `add_workflow` and `hand_off_story`.

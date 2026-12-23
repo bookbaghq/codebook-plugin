@@ -84,7 +84,7 @@
   "send_card": ["story!","station!","reason!","factory","workflow","owner_approval"],
   "set_agent_rules": ["factory!","agent!","rules!","scope!","stamp","reason","owner_approval"],
   "set_feature_map": ["factory!","action!","map","suggestion","reason","run","owner_approval"],
-  "set_parallel": ["factory!","workflow","station","cards_at_once","agents","owner_approval"],
+  "set_parallel": ["factory!","workflow","station!","agents!","owner_approval"],
   "set_run_location": ["story!","run_location","factory","workflow"],
   "set_station_helpers": ["factory!","workflow","station!","helpers!","owner_approval"],
   "setup_guide": [],
