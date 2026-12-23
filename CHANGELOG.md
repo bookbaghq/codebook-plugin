@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.62.2 (2026-12-23)
+
+For the CodeBook without a feature map. Release it after that CodeBook is live. With an older one nothing changes, except that an AgentSmith agent no longer starts with `feature_map`.
+
+- **The feature map is gone** from CodeBook, and with it the tools `feature_map` and `set_feature_map`. In AgentSmith an agent no longer starts with `feature_map`.
+
 ## 0.62.1 (2026-12-23)
 
 Works with every CodeBook that 0.62.0 works with.
