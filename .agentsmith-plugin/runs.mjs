@@ -19,6 +19,9 @@ export const drop = run => {
 
 const less = (now, before = 0) => (Number.isFinite(now) ? Math.max(0, now - before) : undefined)
 
+/** A tool, a server or a skill in the counts. Two versions of one skill are counted apart. */
+const same = (a, b) => a.name === b.name && a.version === b.version
+
 /** `now` without what was already there at `before`: what a loop did since. What is unknown stays out. */
 export function since(now, before = {}) {
   const out = { agent: 'agentsmith', ...(now.model ? { model: now.model } : {}) }
@@ -34,7 +37,7 @@ export function since(now, before = {}) {
   }
   for (const [group, main] of [['tools', 'calls'], ['skills', 'uses'], ['mcp_servers', 'calls']]) {
     const rows = (now[group] ?? []).map(one => {
-      const old = before[group]?.find(other => other.name === one.name) ?? {}
+      const old = before[group]?.find(other => same(other, one)) ?? {}
       return Object.fromEntries(Object.entries(one).map(([key, value]) => [key, typeof value === 'number' ? less(value, old[key]) : value]))
     }).filter(one => one[main] > 0)
     if (rows.length) out[group] = rows
@@ -63,13 +66,13 @@ export function together(a, b) {
   const source = [a.cost_source, b.cost_source].filter(Boolean).sort((x, y) => GUESSED.indexOf(y) - GUESSED.indexOf(x))[0]
   if (out.cost_usd !== undefined && source) out.cost_source = source
   for (const group of ['tools', 'skills', 'mcp_servers']) {
-    const rows = new Map()
-    for (const one of [...(a[group] ?? []), ...(b[group] ?? [])]) {
-      const row = rows.get(one.name) ?? { name: one.name }
-      for (const [key, value] of Object.entries(one)) if (typeof value === 'number') row[key] = (row[key] ?? 0) + value
-      rows.set(one.name, row)
+    const rows = (a[group] ?? []).map(one => ({ ...one }))
+    for (const one of b[group] ?? []) {
+      const row = rows.find(other => same(other, one))
+      if (!row) rows.push({ ...one })
+      else for (const [key, value] of Object.entries(one)) if (typeof value === 'number') row[key] = (row[key] ?? 0) + value
     }
-    if (rows.size) out[group] = [...rows.values()].slice(0, 32)
+    if (rows.length) out[group] = rows.slice(0, 32)
   }
   return out
 }
