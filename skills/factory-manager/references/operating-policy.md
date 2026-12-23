@@ -60,8 +60,8 @@ setting is set to, `choices` and `accepted_values` what each takes, and `change_
 
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
   `change_with.change_factory_setting` lists, such as `feature_flags` and `send_to_evalbook` (`on`, `off`), `merge_mode` (`person`,
-  `codebook`) or `max_runs_per_card`. A station's limit or the agents that share it
-  (`set_parallel { factory, station, … }`), its agent and its helpers have their own tools there. The call answers
+  `codebook`) or `max_runs_per_card`. The agents that share a station
+  (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. The call answers
   `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it. An answer with
   `pending: true` was sent for review as a change request (the factory's changes are reviewed): it applies once
   another person approves it, so say so. `changed: false` means it was already set. Tell the person in one line what

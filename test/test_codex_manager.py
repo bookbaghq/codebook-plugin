@@ -287,13 +287,7 @@ def rehearsal():
             write(root/"turns.json", last)
             cfg.update(cursor=13, work=[["foreign",30,False],["person",31,False],["approval",32,False],
                                        ["alreadyClaimed",33,True],["noRoute",34,False],["externalStory",35,False]],
-                       tiles={"working":1,"max_concurrent_runs":1}, events=[])
-            write(root/"factory.json", cfg)
-            cli("start", "--cwd", str(root))
-            until(lambda: "concurrency limit" in status().get("reason",""))
-            assert len(turns()) == 5
-            stop()
-            cfg.update(cursor=14, tiles={"working":0,"max_concurrent_runs":1})
+                       tiles={"working":1}, events=[])
             write(root/"factory.json", cfg)
             cli("start", "--cwd", str(root))  # persisted workflow opt-in, no story assignment
             until(lambda: len(turns()) == 6)
@@ -519,7 +513,7 @@ def development_routing():
                         "repositories": [{"name": factory_repository, "url": "https://github.com/"+factory_repository, "writable": True}],
                         "you": {"may_run_here": True}}
             if name == "factory_operations":
-                return {"snapshot": {"control": {"paused": False}, "tiles": {"working": len(claimed), "max_concurrent_runs": 2}}}
+                return {"snapshot": {"control": {"paused": False}, "tiles": {"working": len(claimed)}}}
             if name == "list_my_work":
                 return {"work": [{"story": story, "where": "here", "run": run, "claimed": story in claimed,
                                   "claimed_by_you": story in claimed,
