@@ -1,0 +1,139 @@
+// The AgentSmith part (.agentsmith-plugin), as AgentSmith runs it: an event in, an answer out, one memory for a run.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { beforeEach, test } from 'node:test'
+import afterCall from '../.agentsmith-plugin/after-call.mjs'
+import beforeCall from '../.agentsmith-plugin/before-call.mjs'
+import beforeCommand from '../.agentsmith-plugin/before-command.mjs'
+import beforeEnd from '../.agentsmith-plugin/before-end.mjs'
+import { claims, helpers, since, stations } from '../.agentsmith-plugin/runs.mjs'
+
+const at = path => new URL(`../${path}`, import.meta.url)
+const json = path => JSON.parse(readFileSync(at(path), 'utf8'))
+
+const activity = (count, more = {}) => ({
+  agent: 'agentsmith', model: 'claude-opus-5-6', turns: count, requests: { count, errors: 0 },
+  tokens: { input: count * 100, output: count * 10 }, cost_usd: count, cost_source: 'metered',
+  tools: [{ name: 'codebook__claim_work', calls: count }], ...more,
+})
+const lead = (count = 1, more = {}) => ({ id: 'ra_1', helper: null, activity: activity(count), ...more })
+const helper = (count = 1, id = 'ra_1_h1') => ({ id, helper: 'codebook:factory-worker', activity: activity(count) })
+const inMinutes = minutes => new Date(Date.now() + minutes * 60_000).toISOString()
+
+const answered = (tool, input, answer, run) => afterCall({
+  tool_name: `codebook__${tool}`, tool_input: input, tool_response: { content: JSON.stringify(answer), is_error: false, structured: answer }, run,
+})?.hookSpecificOutput.additionalContext ?? null
+const claim = (run, { id = 12, name = 'acme/payments', minutes = 30, ...more } = {}) => answered('claim_work', { run: id }, {
+  run: id, lease: { fence: 3, expires_at: inMinutes(minutes) }, agent_monitoring: true, reporting_version: 2, native_usage_version: 1,
+  brief: { run_here: { execution: {}, may_change_code: true, repository: { name, default_branch: 'main' }, card_reference: { key: 'SD-7' } } }, ...more,
+}, run)
+const command = (text, run) => beforeCommand({ tool_name: 'computer_run', tool_input: { command: text }, run })?.hookSpecificOutput.permissionDecisionReason ?? null
+const complete = (run, input = {}) => beforeCall({ tool_name: 'codebook__complete_work', tool_input: { run: 12, fence: 3, outcome: 'pass', summary: 'Done.', ...input }, run })?.hookSpecificOutput.updatedInput
+
+beforeEach(() => { claims.length = 0; helpers.clear(); stations.clear() })
+
+test('the manifest names files, skills and tools that exist', () => {
+  const manifest = json('.agentsmith-plugin/plugin.json')
+  const known = json('test/fixtures/connector-tools.json')
+  assert.deepEqual(manifest.defaultTools.filter(name => !known[name]), [])
+  assert.equal(new Set(manifest.defaultTools).size, manifest.defaultTools.length)
+  for (const skill of manifest.alwaysSkills) assert.ok(existsSync(at(`skills/${skill}/SKILL.md`)))
+  assert.ok(existsSync(at(manifest.instructions)))
+  for (const groups of Object.values(json('.agentsmith-plugin/hooks.json').hooks)) for (const { hooks } of groups) for (const { module } of hooks) assert.ok(existsSync(at(module)), module)
+  // Every tool the host note tells an agent to use is one it starts with.
+  for (const [, tool] of readFileSync(at('.agentsmith-plugin/host.md'), 'utf8').matchAll(/`codebook__([a-z_]+)`/g)) assert.ok(manifest.defaultTools.includes(tool), tool)
+})
+
+test('a story starts here, and a place that was given is kept', () => {
+  const start = input => beforeCall({ tool_name: 'codebook__start_story', tool_input: input, run: lead() })
+  assert.deepEqual(start({ title: 'Fix' }).hookSpecificOutput.updatedInput, { title: 'Fix', run_location: 'here' })
+  assert.equal(start({ title: 'Fix', run_location: 'here' }), null)
+})
+
+test('a station reports what its loop used since the claim, with the helpers it started', () => {
+  const note = claim(lead(2))
+  assert.match(note, /Follow the frozen execution skill/)
+  assert.match(note, /AgentSmith adds what this station used/)
+  assert.doesNotMatch(note, /Claude Code/)
+  beforeEnd({ run: helper(4) })
+  const sent = complete(lead(5), { activity: { agent: 'claude_code', turns: 900 } })
+  assert.deepEqual(sent.activity, {
+    agent: 'agentsmith', model: 'claude-opus-5-6', turns: 7, requests: { count: 7, errors: 0 }, tokens: { input: 700, output: 70 },
+    cost_usd: 7, cost_source: 'metered', tools: [{ name: 'codebook__claim_work', calls: 7 }],
+  })
+  assert.equal(sent.model, 'claude-opus-5-6')
+  answered('complete_work', { run: 12, fence: 3 }, { run: 12, recorded: true }, lead(6))
+  assert.equal(claims.length, 0)
+})
+
+test('a helper with a station of its own is counted there and nowhere else', () => {
+  claim(lead(1), { id: 11 })
+  claim(helper(1))
+  assert.equal(complete(helper(3)).activity.turns, 2)
+  answered('complete_work', { run: 12, fence: 3 }, { run: 12, recorded: true }, helper(3))
+  assert.equal(beforeEnd({ run: helper(3) }), null)
+  assert.equal(helpers.size, 0)
+})
+
+test('usage is left out when it is unknown, unasked for, or reported by AgentSmith itself', () => {
+  assert.equal(since(activity(3), { requests: { count: 1 } }).tokens, undefined)
+  assert.equal(since(activity(3), { requests: { count: 1 } }).cost_usd, undefined)
+  claim(lead(1))
+  assert.deepEqual(complete(lead(4, { reports_usage: true })).activity, { agent: 'agentsmith', model: 'claude-opus-5-6' })
+  assert.equal(complete(lead(4), { fence: 2 }), undefined, 'another claim\'s fence')
+  claim(lead(1), { agent_monitoring: false })
+  assert.equal('activity' in complete(lead(4), { activity: { agent: 'codex' } }), false)
+  assert.deepEqual(complete(lead(4), { verification: { checks: [], harness: 'agentsmith' } }).verification, { checks: [] })
+  claim(lead(1), { verification_contract: { harness: true } })
+  assert.equal(complete(lead(4), { verification: { checks: [] } }).verification.harness, 'agentsmith')
+})
+
+test('the repository guard: only the run\'s repository, plainly, on its own branch', () => {
+  const own = 'git push https://github.com/acme/payments.git codebook/SD-7-fix'
+  assert.equal(command('git push origin main --force', lead()), null, 'nothing is held')
+  claim(lead())
+  for (const fine of ['npm test', 'git status', 'git commit -m "push it"', own, 'git -C app push git@github.com:acme/payments.git HEAD:codebook/SD-7-fix', 'gh pr create --draft --repo acme/payments --title x --body y']) {
+    assert.equal(command(fine, lead()), null, fine)
+  }
+  for (const [text, why] of [
+    ['git push', /does not name its repository/], ['git push origin codebook/SD-7-fix', /does not name its repository/],
+    ['git push https://github.com/acme/other.git x', /reaches acme\/other/], ['git push https://github.com/acme/payments.git main', /default branch main/],
+    [`${own} --force`, /force push/], ['git push https://github.com/acme/payments.git', /does not name the branch/],
+    ['git push https://github.com/acme/payments.git HEAD', /does not name the branch/],
+    ['gh pr create --title x', /does not name its repository/], ['gh pr merge 5 --repo acme/payments', /the factory merges/],
+    ['gh pr ready 5 --repo acme/payments', /the factory merges/], ['git p', /not their own/], ['bash -c "git push origin x"', /cannot be told/],
+    ['gh api repos/acme/payments/pulls/5/reviews -f event=APPROVE', /may not approve/],
+  ]) assert.match(command(text, lead()) ?? 'allowed', why, text)
+  assert.match(command('git push https://github.com/acme/payments.git x', helper()), /that run works there/)
+  assert.equal(command('git push https://github.com/acme/other.git main', helper()), null, 'another repository is its own business')
+  assert.match(beforeCommand({ tool_name: 'run_command', tool_input: { command: 'git push' }, run: lead() }).hookSpecificOutput.permissionDecisionReason, /run 12/)
+})
+
+test('a claim that ran out holds nothing, a renewed one is kept, and a short one is said once', () => {
+  claim(lead(), { minutes: -1 })
+  assert.equal(command('git push', lead()), null)
+  claim(lead(), { minutes: 4 })
+  const other = () => afterCall({ tool_name: 'computer_run', tool_input: {}, tool_response: { content: 'ok' }, run: lead() })
+  assert.equal(other(), null, 'it was said with the claim')
+  assert.match(answered('heartbeat_work', { run: 12 }, { run: 12, lease: { expires_at: inMinutes(4.5) } }, lead()), /Renew it with heartbeat_work/)
+  answered('heartbeat_work', { run: 12 }, { run: 12, lease: { expires_at: inMinutes(30) } }, lead())
+  assert.equal(other(), null)
+})
+
+test('the last word waits once for a station that is still held', () => {
+  claim(helper())
+  assert.match(beforeEnd({ stop_hook_active: false, run: helper() }).reason, /still hold run 12/)
+  assert.equal(beforeEnd({ stop_hook_active: true, run: helper() }), null)
+  assert.equal(beforeEnd({ stop_hook_active: false, run: lead() }), null, 'the claim is the helper\'s')
+})
+
+test('CodeBook\'s decisions bring the same notes as in Claude Code', () => {
+  const proposal = { proposal: 4, stories: [{ item: 1 }], goes_alone: { next_action: 'confirm' } }
+  assert.match(answered('propose_stories', {}, proposal, lead()), /decided_by: "manager"/)
+  const refused = afterCall({
+    tool_name: 'codebook__answer_question', tool_input: { approve: 'true' },
+    tool_response: { content: 'approve is true or false.', is_error: true, structured: null }, run: lead(),
+  })
+  assert.match(refused.hookSpecificOutput.additionalContext, /older than the server/)
+  assert.equal(answered('list_factories', {}, { factories: [] }, lead()), null)
+})
