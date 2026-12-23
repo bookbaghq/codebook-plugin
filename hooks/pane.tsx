@@ -441,6 +441,8 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
                 ? 'Being worked here: follow it in the chat.'
                 : st.waitingOn === 'runner'
                   ? 'Ready to run here: the manager in the chat starts it (or press Work it here).'
+                  : st.waitingOn === 'checks'
+                    ? 'Being checked at several stations at once: the manager in the chat starts them together.'
                   : st.waitingOn === 'outside_agent'
                     ? 'Waiting for an outside agent.'
                     : st.waitingOn === 'person'

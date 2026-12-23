@@ -201,6 +201,16 @@ function notice(current: CodebookContinuation, story: string, outcome: string): 
   one.state = outcome
 }
 
+/** The runs of a story that wait for this session: its station's, or every open check of a split story. */
+function readyRuns(status: Status): { run: number; station: string | null }[] {
+  if (status.finished || status.in_backlog) return []
+  const waits = status.waiting?.on === 'checks' ? (status.waiting.checks ?? []) : [{ name: null, run: status.run, waiting: status.waiting }]
+  return waits.flatMap(({ name, run, waiting }) => run?.where === 'here' && waiting?.on === 'runner' && waiting.on_you === true
+    && waiting.claimed === false && waiting.run === run.run ? [{ run: run.run, station: name }] : [])
+}
+
+const sameRuns = (a: number[] | undefined, b: { run: number }[]) => (a ?? []).join() === b.map(one => one.run).join()
+
 /** Called only for an explicitly followed story; arbitrary read calls do not adopt ownership. */
 export async function observeContinuation($: EngineInterface, story: string, status: Status, generation: number): Promise<void> {
   await update($, state, current => {
@@ -209,13 +219,15 @@ export async function observeContinuation($: EngineInterface, story: string, sta
     one.factory = status.factory.factory
     if (one.order && next.orders[one.order]) next.orders[one.order]!.factory = one.factory
     const outcome = status.finished || (status.run?.state === 'blocked' ? `blocked:${status.run.run}` : null)
-    const watch = next.manager, waiting = status.waiting
+    const watch = next.manager
     if (watch && watch.factory === one.factory && watch.workflow === status.workflow?.workflow) {
-      const readyRun = !outcome && status.run?.where === 'here' && waiting?.on === 'runner' && waiting.on_you === true &&
-        waiting.claimed === false && status.run.run === waiting.run ? waiting.run : undefined
-      if (readyRun && readyRun !== one.waitingRun) next.pending[`runner:${story}`] = `${one.reference} has local run ${readyRun} waiting for its owner.`
-      if (!readyRun) delete next.pending[`runner:${story}`]
-      one.waitingRun = readyRun
+      const ready = outcome ? [] : readyRuns(status), key = `runner:${story}`
+      const told = one.waitingRuns ?? []
+      if (ready.some(({ run }) => !told.includes(run)) || (next.pending[key] && ready.length)) next.pending[key] = ready.length === 1
+        ? `${one.reference} has local run ${ready[0]!.run} waiting for its owner.`
+        : `${one.reference} is split: local runs ${ready.map(({ run, station }) => `${run} (${station})`).join(' and ')} wait for their owner. Start them together, each with its own worker.`
+      if (!ready.length) delete next.pending[key]
+      one.waitingRuns = ready.map(({ run }) => run)
     }
     const initialized = one.state !== null
     for (const event of status.events ?? []) {
@@ -410,14 +422,13 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
       }
       if (!key.startsWith('runner:')) { deliver.push([key, line]); continue }
       const story = key.slice('runner:'.length), owned = before.stories[story], watch = before.manager
-      if (!owned?.waitingRun || !watch || owned.factory !== watch.factory) { stale.push([key, line]); continue }
+      if (!owned?.waitingRuns?.length || !watch || owned.factory !== watch.factory) { stale.push([key, line]); continue }
       const got = await call<Status>($, 'story_status', { factory: watch.factory, workflow: watch.workflow, story, limit: 1 })
       if (!await continuationCurrent($, generation)) return false
       if (!got.ok) { deferred.push([key, line]); continue }
-      const status = got.data, waiting = status.waiting
+      const status = got.data
       if (status.story.story === story && status.factory.factory === watch.factory && status.workflow?.workflow === watch.workflow
-          && !status.finished && !status.in_backlog && status.run?.where === 'here' && status.run.run === owned.waitingRun
-          && waiting?.on === 'runner' && waiting.on_you === true && waiting.claimed === false && waiting.run === owned.waitingRun) {
+          && sameRuns(owned.waitingRuns, readyRuns(status))) {
         deliver.push([key, line])
       } else stale.push([key, line])
     }
@@ -434,7 +445,7 @@ export async function flushContinuation($: EngineInterface, delivery: Delivery =
         if (next.pending[key] !== line) continue
         delete next.pending[key]
         const owned = key.startsWith('runner:') && next.stories[key.slice('runner:'.length)]
-        if (owned) delete owned.waitingRun
+        if (owned) delete owned.waitingRuns
       }
       if (readFailed) next[failureCount] = failures + 1
       else if (!deliver.length) { next[failureCount] = 0; next[deadline] = 0 }

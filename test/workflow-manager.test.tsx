@@ -303,6 +303,38 @@ test('the workflow watch registers nothing with CodeBook, even for a brief that 
   await $.command.run(typed('stop'))
 })
 
+test('a split story announces its checks once, together', async ($, on) => {
+  const { clock, store, pending } = completionSession(on, 'split-story', {
+    pending: {},
+    stories: { split: { factory: 'pay', reference: '#91', state: 'moving', event: 1, order: null } },
+    manager: { factory: 'pay', workflow: 'wf1', name: 'Ship', cursor: 0, scannedAt: 0, offset: 0, ready: [], seen: [] },
+  })
+  store.set('session-1:split-story', { at: 999000, watched: [{ story: 'split', reference: '#91', title: 'Split', url: null, waitKey: null, question: null }] })
+  const claimed = new Set<number>(), prompts: string[] = []
+  const check = (run: number, name: string) => ({ station: 'col' + run, name, outcome: null, run: { run, state: 'with_outside_agent', where: 'here' },
+    waiting: { on: 'runner', run, on_you: true, claimed: claimed.has(run) } })
+  on('mcp.call', (_, e) => {
+    let data: unknown
+    if (e.tool === 'story_status') data = { story: { story: 'split', reference: '#91', title: 'Split' }, factory: { factory: 'pay' }, workflow: { workflow: 'wf1', name: 'Ship' },
+      finished: null, in_backlog: false, run: null, waiting: { on: 'checks', on_you: true, checks: [check(40, 'Review'), check(41, 'QA')] }, stations: [], events: [] }
+    else if (e.tool === 'factory_guide') data = { factory: { factory: 'pay' }, workflow: { workflow: 'wf1', name: 'Ship' }, backlog: { stories: [] } }
+    else if (e.tool === 'factory_events') data = { events: [] }
+    else throw Error('Unexpected call: ' + e.tool)
+    return { value: { structuredContent: data, content: [] } } as never
+  })
+  on('prompt.submit', (_, e) => { prompts.push(e.text); return { text: e.text } as never })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(65000)
+  await clock.advance(65000)
+  expect(prompts.length).toBe(1)
+  expect(prompts[0]).toContain('#91 is split: local runs 40 (Review) and 41 (QA) wait for their owner. Start them together')
+  // One of them is taken: the other was announced already.
+  claimed.add(40)
+  await clock.advance(130000)
+  expect(prompts.length).toBe(1)
+  expect(pending()).toEqual({})
+})
+
 function completionSession(on: import('claude-code').On, session: string, state: Partial<CodebookContinuation>) {
   const key = CONTINUATION_STORE + session
   const store = new Map<string, unknown>([[STORE_DATA, DATA_NOW], [key, { at: 999000, value: {
@@ -327,7 +359,7 @@ test('a finished story is reported while an unrelated refresh is pending', async
   const { clock, store, pending } = completionSession(on, session, {
     pending: { 'runner:dependent': '#90 has local run 30 waiting for its owner.', 'completion:done': '#89 finished.' },
     completionRetryAt: 1_002_000,
-    stories: { dependent: { factory: 'pay', reference: '#90', state: 'moving', event: 1, order: null, waitingRun: 30 } },
+    stories: { dependent: { factory: 'pay', reference: '#90', state: 'moving', event: 1, order: null, waitingRuns: [30] } },
     manager: { factory: 'pay', workflow: 'wf1', name: 'Ship', cursor: 0, scannedAt: 0, offset: 0, ready: [], seen: [] },
   })
   store.set('session-1:' + session, { at: 999000, watched: [{ story: 'dependent', reference: '#90', title: 'Dependent', url: null, waitKey: null, question: null }] })

@@ -107,6 +107,14 @@ type Board = {
   workflow?: { workflow: string; name: string } | null
   stations: BoardStation[]
 }
+/** One of a split story's parallel checks (story_status `waiting.on: "checks"`): its run, and what that waits for. */
+export type Check = {
+  station: string | null
+  name: string
+  outcome: string | null
+  run: { run: number; state: string; where?: string } | null
+  waiting: Status['waiting']
+}
 type StatusStation = { station: string; name: string; run?: number; state?: string; summary?: string | null }
 type WireEvent = {
   id: number
@@ -152,8 +160,9 @@ export type Status = {
   waiting:
     | null
     | {
-        on: 'person' | 'outside_agent' | 'runner' | 'review'
-        run: number
+        on: 'person' | 'outside_agent' | 'runner' | 'review' | 'checks'
+        run?: number
+        checks?: Check[]
         on_you?: boolean
         delivery?: string
         tools?: string[]
@@ -325,6 +334,9 @@ function questionOf(q: WireQuestion | undefined, personalWait: boolean): { text:
  */
 export function waitOf(s: Status): { key: string; prompt: string; question: string | null } | null {
   const w = s.waiting
+  // A split story waits on this person when one of its checks is a person's station.
+  const check = w?.checks?.find(one => one.waiting?.on === 'person' && one.waiting.on_you === true && one.waiting.question == null)
+  if (check && s.question == null) return waitOf({ ...s, station: { station: check.station ?? '', name: check.name }, waiting: check.waiting })
   const station = s.station?.name ?? null
   const personalWait = w?.on_you === true && (w.on === 'person' || w.on === 'review')
   const nested = questionOf(w?.question, personalWait)
@@ -365,7 +377,7 @@ async function confirmedStatus($: EngineInterface, s: Status): Promise<Status | 
       i.question_id === id && (i.run ?? null) === runId && i.question === text &&
       (i.answer_args ? i.answer_args.story === s.story.story && i.answer_args.question === id &&
         i.answer_args.kind === (runId === null ? 'escalation' : 'run') : i.kind === 'question'))
-  const runItem = run && mine(run.run, run.run, run.question as string)
+  const runItem = run && mine(run.run, run.run ?? null, run.question as string)
   const decisionItem = decision && mine(decision.question, null, decision.asked)
   return {
     ...s,
@@ -481,7 +493,9 @@ export async function refresh($: EngineInterface, generation?: number): Promise<
   const fromBoard: BoardStation[] = board?.stations ?? s.stations.map(one => ({ station: one.station, name: one.name }))
   const listed = fromBoard.filter(one => one.ends_work == null)
   const stations: CodebookStation[] = listed.map(one => {
-    const ran = byStation.get(one.station)
+    // A split story's checks run on cards of their own, so its own runs do not show them.
+    const check = s.waiting?.checks?.find(open => open.station === one.station)?.run
+    const ran = check ? { ...check, summary: null } : byStation.get(one.station)
     const isCurrent = s.station?.station === one.station
     const worker = workerOf(one.worker)
     const state = isCurrent && s.run ? s.run.state : (ran?.state ?? 'idle')
