@@ -7,7 +7,7 @@
     "story_status", "story_trail", "station_detail", "story_comment", "story_comments", "story_tasks", "update_tasks", "search_stories",
     "needs_you", "ask_person", "answer_question", "request_person",
     "propose_stories", "confirm_stories", "discard_proposal", "start_story", "wait_for_story", "approve_station", "send_back",
-    "move_card", "update_card", "reorder_backlog", "assign_work", "assign_station_worker", "next_work", "list_my_work",
+    "move_card", "update_card", "reorder_backlog", "assign_work", "assign_station_worker", "add_workflow", "edit_station", "hand_off_story", "next_work", "list_my_work",
     "work_orders", "create_work_order", "update_work_order", "update_order_item", "complete_milestone",
     "agent", "list_agents", "agent_versions", "edit_agent", "corrections", "project_skills", "source_guides",
     "factory_memory", "save_memory", "decide_memory", "suggest_memory",
