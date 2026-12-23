@@ -117,7 +117,7 @@ const HELP = [
   manageUsage + ' — watch for authorized local work after the current order ends',
   backlogUsage + ' — list unplaced stories and pending proposals',
   '/factory list — the factories you can see',
-  '/factory follow <story> [<factory>] — follow a story on the board or in the backlog (#57 needs the factory)',
+  '/factory follow <story> [<factory>] — follow a story in a workflow or in the backlog (#57 needs the factory)',
   '/factory stop — stop following the story',
   '/factory outside | inside — in a factory\'s checkout: work outside the factory for this session (no "Use the factory for this?", no question before a push), or through it again (counts as Yes for the job at hand)',
   '/factory outside always | inside always — the same for this repository in every session on this computer (kept here only)',
@@ -998,7 +998,7 @@ export const register: Register = on => {
 
     if (lower === 'stop') {
       await unfollow($)
-      return { text: 'Stopped following the story and watching for workflow readiness. The board keeps moving on app.codebook.work.' }
+      return { text: 'Stopped following the story and watching for workflow readiness. The workflow keeps moving on app.codebook.work.' }
     }
 
     return { text: `I don't know "/factory ${verb}".\n\n${HELP}` }

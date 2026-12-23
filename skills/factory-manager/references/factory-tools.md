@@ -50,7 +50,7 @@ and is refused changes.
 
 ## 9. The factory's memory
 
-One place for what the factory has learned. Everyone who can open the factory sees all of it, on the board's Factory memory, Manager memory and Learning buttons.
+One place for what the factory has learned. Everyone who can open the factory sees all of it, behind the **Memory** button of its Workflows page: Factory memory, Manager memory and Learning.
 
 - `factory_guide.memory` has it at the start: Manager memory, the titles in Factory memory, and what waits in Learning.
 - `factory_memory { factory, memory }` reads one whole. To find one, use `query` (a literal part of its title or description) and `limit: 10`.

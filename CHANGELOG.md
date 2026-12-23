@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.61.1 (2026-12-23)
+
+Works with every CodeBook that 0.61.0 works with.
+
+- **The word is workflow.** The commands, the manager's skill and the README said "board" where CodeBook's screens say workflow. Tool names such as `factory_board` are the same.
+
 ## 0.61.0 (2026-12-23)
 
 For the CodeBook in which an agent can hand a story to another workflow. Release it after that CodeBook is live. With an older one nothing changes: its briefs have no `handoffs`, and it does not list `add_workflow` and `hand_off_story`.
