@@ -402,6 +402,10 @@ whether to split a story, the order stories merge in, which story a fix belongs 
 and whether to retry a failed run (two retries for the same cause, then it says what blocks the story and
 takes the next one).
 
+Two rules of a station are yours, and CodeBook holds every agent to them. **Work in parallel**: the manager starts one
+worker for each check in the same turn, and the story goes on only when all have passed. **Visits before a person must
+step in**: when a station has used its tries on a story, no agent starts it or moves it on until you say yes in the chat.
+
 When the manager needs information or a decision from you, it asks in chat and uses your answer to continue, even when the blocker has no matching action. It needs your explicit approval for spending money, touching production data, deleting things, secrets and keys, a real
 outside account that no stand-in can replace, and a merge where the factory keeps a person's station. What you want built is still yours to say: the story writer may ask
 about the scope and what "done" looks like, and writes down what it assumed.

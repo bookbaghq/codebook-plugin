@@ -34,8 +34,9 @@ Read the relevant case for a person review, waiting question, failed run or fina
 - **Stuck or failed**: read the station's summary and decide. Retry a failed run with guidance that names what
   failed (`start_card { story, guidance }`), or send the story to the station that can fix it (`send_card`). After two
   retries for the same cause, stop retrying and say in one line what blocks it (`stop_card` when a run is still
-  going); then take the next story. Say each retry in one line: "Build failed on #58 (type error in `export.ts`):
-  retrying with that as guidance, try 1 of 2." Retry within saved limits. Ask when further progress needs the person’s decision.
+  going); then take the next story. The station's own limit can be lower or higher: when its tries are used up, only
+  the person decides (`needs_you` lists the story for them). Say each retry in one line: "Build failed on #58 (type error in `export.ts`):
+  retrying with that as guidance, try 1 of 2." Ask when further progress needs the person’s decision.
 
 To steer a Run here story use `assign_work`, `start_card`, `send_card`, `stop_card`. On any card of the factory:
 `move_card { factory, card, to }` (a station, or `"backlog"` to park it), `update_card { factory, card, title?,

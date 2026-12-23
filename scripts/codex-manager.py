@@ -288,10 +288,15 @@ def personal_items(needs):
     return rows if isinstance(rows, list) else None
 
 
+def followed(row, stories):
+    """Whether a run is of one of these stories. A parallel check runs on a card of its own; check_of names its story."""
+    split = row.get("check_of") if isinstance(row.get("check_of"), dict) else {}
+    return any(name in stories for name in (row.get("story"), row.get("reference"), split.get("story"), split.get("reference")) if name)
+
+
 def owns_story(card, owned, manage_ready):
     story = card.get("story") if isinstance(card, dict) else None
-    return isinstance(story, str) and STORY.fullmatch(story) and (
-        manage_ready or story in owned or card.get("reference") in owned)
+    return isinstance(story, str) and STORY.fullmatch(story) and (manage_ready or followed(card, owned))
 
 
 def declined(item):
@@ -498,8 +503,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
         access["may_work"] = True
     candidates = []
     for row in work:
-        followed = row.get("story") in allowed or row.get("reference") in allowed
-        if not followed and not config["manage_ready"]:
+        if not followed(row, allowed) and not config["manage_ready"]:
             continue
         if (row.get("where") != "here" or row.get("claimed") is not False
                 or row.get("factory", {}).get("factory") != scope["factory"]
