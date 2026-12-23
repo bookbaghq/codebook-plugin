@@ -456,7 +456,7 @@ useful, never a gate.
    Claude, which asks you in the chat with the likely answers; what the request, the code and the board already
    answer it does not ask, and writes into the story as an assumption. Then it writes the stories.
 3. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
-   your yes it looks at the agents your factory already has, then the marketplace, then writes a new one; it
+   your yes it looks at the agents your factory already has, then SkillBook, then writes a new one; it
    says which it picked, installs it and adds its station first in the flow. The
    first change asks Bookbag for one more permission ("Change your factories' agents and stations").
 4. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
