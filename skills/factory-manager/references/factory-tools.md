@@ -109,6 +109,8 @@ tabs at the top of the factory's Workflows page. Say "workflow", not "board".
   When it is finished the first story starts again at its station with what was done there in the brief.
 - **Send one yourself.** `hand_off_story { story, to_workflow, to_station, then, reason, goal, evidence }` when no agent works
   the story and no handoff was set up for the case. When the same case comes up again, propose the handoff instead.
+  It is no way round a station's two rules: for a story that has not passed its parallel checks, or has used its last try,
+  `waits` and `moves` answer `OWNER_APPROVAL_REQUIRED`. Ask the owner that question; never choose `carries_on` instead.
 - **Waiting is not stuck.** `story_status.waiting.on` is `workflow` while a story waits for another workflow. Do not restart,
   move or approve it: work the other story. `needs_you` lists it again when the other workflow dropped the work.
 - **Going round.** After three trips from one story to the same workflow CodeBook refuses the next. Read both sides, decide

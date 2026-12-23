@@ -1024,6 +1024,21 @@ def local_capacity():
                 status["url"] = url
                 items, _ = api["eligible"](Host(), config, set())
                 assert [(item["run"], item["station"], item["agent"], item.get("url")) for item in items] == [(7, "Review", "Kim", kept)], (url, items)
+            # A split story: only the story is followed, and both of its checks are taken up at once.
+            named = {"story": "split", "reference": "#91"}
+            held = [{"story": "s7", "run": 7, "claimed": False, "check_of": named}, {"story": "s8", "run": 8, "claimed": False, "check_of": named},
+                    {"story": "s9", "run": 9, "claimed": False, "check_of": {"story": "other", "reference": "#92"}}]
+            answer = Host.tool
+
+            def per_check(self, name, **args):
+                if name != "story_status":
+                    return answer(self, name, **args)
+                run = int(args["story"][1:])
+                return {**status, "story": {"story": args["story"]}, "run": {"run": run}, "waiting": {**status["waiting"], "run": run}}
+            Host.tool = per_check
+            for name in ("split", "#91"):
+                items, _ = api["eligible"](Host(), {**config, "stories": [name], "manage_ready": False}, set())
+                assert [item["run"] for item in items] == [7, 8], (name, items)
 
 
 if __name__ == "__main__":

@@ -3,13 +3,22 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
-## 0.60.0 (2026-12-23)
+## 0.61.0 (2026-12-23)
 
 For the CodeBook in which an agent can hand a story to another workflow. Release it after that CodeBook is live. With an older one nothing changes: its briefs have no `handoffs`, and it does not list `add_workflow` and `hand_off_story`.
 
 - **The factory worker hands a story to another workflow.** When the brief has `handoffs` and the work turned up something one of them names, the worker chooses it in `complete_work { handoff }` with the goal and what it saw. When the story comes back, the worker reads what the other workflow did (`handed_over`).
 - **The manager knows that a factory can have several workflows**: how to add one (`add_workflow`), say when a station hands over (`edit_station { handoffs }`), send one story (`hand_off_story`), and why a story that waits for another workflow is not stuck.
 - **In AgentSmith** an agent starts with these three tools.
+
+## 0.60.0 (2026-12-23)
+
+For the CodeBook that holds every agent to a station's **Work in parallel** and **Visits before a person must step in**. With an older one the manager follows both, and nothing stops one that does not.
+
+- **Parallel checks are really checked together.** The manager starts one worker for each check in the same turn, and never moves the story past the gate. In AgentSmith it starts their helpers in one turn, and AgentSmith now runs those side by side.
+- **A followed story's checks are found.** Codex starts them all, also when it follows only that story; before, it passed them by. Claude Code says once which checks wait, together, and its Factory pane shows how each one stands.
+- **When a station has used its tries, only a person decides.** `start_card`, `move_card` and `send_card` answer with the question for them. The manager asks it in the chat and does not go round it.
+- A station no longer has a risk mark: every station works every story that reaches it.
 
 ## 0.59.0 (2026-12-23)
 

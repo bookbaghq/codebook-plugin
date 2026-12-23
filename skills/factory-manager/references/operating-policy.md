@@ -19,7 +19,8 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 - **Agent and model.** The station's own agent works its cards. You pick the model each worker runs on, from what
   this client has; CodeBook picks none (section 4, "The model").
 - **Retry.** Retry a failed run with guidance that names what failed (`start_card { story, guidance }`). After two
-  retries for the same cause, stop retrying and say in one line what blocks it. Then take the next story.
+  retries for the same cause, stop retrying and say in one line what blocks it. Then take the next story. When the
+  station's own tries are used up, CodeBook refuses another start and hands you the question for the person: ask it.
 
 **Decisions requiring explicit approval**
 

@@ -31,7 +31,7 @@ export type CodebookStory = {
   stations: CodebookStation[]
   finished: string | null
   inBacklog: boolean
-  waitingOn: 'person' | 'outside_agent' | 'runner' | 'review' | null
+  waitingOn: 'person' | 'outside_agent' | 'runner' | 'review' | 'checks' | null
   waitingRun: number | null
   waitingOnYou: boolean
   waitingClaimed: boolean
@@ -159,7 +159,7 @@ export type CodebookContinuation = {
   completionRetryAt?: number
   completionFailures?: number
   generation: number
-  stories: Record<string, { factory: string; reference: string; order: string | null; state: string | null; event: number; waitingRun?: number }>
+  stories: Record<string, { factory: string; reference: string; order: string | null; state: string | null; event: number; waitingRuns?: number[] }>
   orders: Record<string, { factory: string; reference: string; passes: string[] | null }>
   feeds: Record<string, number>
   pending: Record<string, string>
