@@ -335,16 +335,15 @@ results and completes the column's run itself; helpers work only what it hands t
 associate manager and spawns each helper as a sub-agent.
 
 **Several cards at once.** The manager spawns one sub-agent per card, in every column: several QA agents or several
-business analysts side by side are several sub-agents of this one session. Three limits apply, and each is yours to change:
+business analysts side by side are several sub-agents of this one session. Two things are yours to change:
 
 - **Runs at once on your computer** (`/factory computer <factory> runs <n>`): 3 unless you change it, up to 8. The plugin
-  keeps it on this computer, and the manager keeps to it (CodeBook no longer counts your runs here).
-- **Cards at once** at a station (the station's settings): no limit unless you set one.
+  keeps it on this computer, and the manager keeps to it. CodeBook has no limit of its own.
 - **Which agents share a station** (the station's Routing › Several agents, sharing): each new card goes to whichever has the fewest
   runs going. Worth it when they should differ in skill; more runs of one agent go just as fast.
 
-Claude can change a station's cards at once and its agents too, after your yes (`set_parallel`), where the factory lets
-the manager change its settings (below); your computer's number is yours alone, with `/factory computer`. Many test suites at once slow a computer down, and tests that
+Claude can change which agents share a station too, after your yes (`set_parallel`); your computer's number is yours
+alone, with `/factory computer`. Many test suites at once slow a computer down, and tests that
 share a port or database can fail each other: lower the number if that happens.
 
 **Who is working on what.** Each code worker tells CodeBook its branch, worktree and the files it expects to change. Two
