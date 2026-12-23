@@ -8,7 +8,7 @@ not yet in a released version.
 For the CodeBook that takes its skills from SkillBook. Release it after that CodeBook is live: with an older one, `edit_agent` does not know `for`.
 
 - **Agents get their skills from SkillBook.** `browse_marketplace` and `install_agent` keep their names and read SkillBook; `install_agent` takes `skill`, not `template`.
-- **An improved text is saved for everyone or only here.** The manager tests it, asks the person, and saves it with `edit_agent` and `for`. Proposals for an agent's text are gone from CodeBook, and so is `publish_agent`.
+- **An improved text is saved for everyone or only here.** The manager tests it, asks the person, and saves it with `edit_agent` and `for`. CodeBook refuses a new text for an agent with a skill from SkillBook when `for` is missing, before it asks the owner. Proposals for an agent's text are gone from CodeBook, and so is `publish_agent`.
 
 ## 0.57.0 (2026-12-22)
 
