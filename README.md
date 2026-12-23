@@ -1,6 +1,6 @@
 # CodeBook for Claude Code
 
-CodeBook is the factory's record and rulebook; this plugin is how Claude Code and Codex work its stations.
+CodeBook is the factory's record and rulebook; this plugin is how Claude Code, Codex and AgentSmith work its stations.
 
 CodeBook keeps the stories, the stations, the rules and what each run did. It runs no agent of its own (since
 12 December 2026): every agent station is worked by your session, in your own checkout on your computer, on your own
@@ -140,6 +140,12 @@ claude plugin list
 Look for **codebook@codebook**, a version number, **user** scope and **enabled** status. To inspect its agents, skill and MCP server, run `claude plugin details codebook@codebook`. Start Claude Code, or enter `/reload-plugins` in an open session, then enter `/factory help` at the Claude Code prompt.
 
 You can also install in one shell command with `claude plugin install codebook --marketplace bookbaghq/codebook-plugin`, or enter `/plugin install codebook --marketplace bookbaghq/codebook-plugin` at the Claude Code prompt. In the **Code** view of Claude Desktop, open **+ → Plugins → Add marketplace**, enter `bookbaghq/codebook-plugin`, then add **codebook**. User scope makes the plugin available across your projects.
+
+### In AgentSmith
+
+An owner or admin opens **Plugins** and installs **CodeBook**. Then connect your CodeBook account and switch the plugin on for an agent, on the agent's own **Plugins** tab. AgentSmith reads this repository itself and takes each new version by itself, so there is nothing to update by hand.
+
+An agent there gets the manager skill with its files, the factory worker and the governance reviewer as helper agents, CodeBook's tools, and the plugin's hooks. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): the tools an agent starts with (the rest can be switched on), a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
 
 ## Update
 
