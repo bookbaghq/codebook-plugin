@@ -3,9 +3,9 @@ export function hostGuidance(tool, reply) {
   if (!reply || typeof reply !== 'object') return null
   if (tool === 'factory_guide') {
     if (reply.delegation?.version === 1) {
-      const pending = Array.isArray(reply.delegation.learning) ? reply.delegation.learning.length : 0
+      const pending = Number(reply.lessons?.waiting) || 0
       return 'Request the CodeBook project agent with delegation.request and assignment project. Follow its handoffs.' +
-        (pending ? ' Review ' + pending + ' correction groups with the improve assignment.' : '')
+        (pending ? ' Put ' + pending + (pending === 1 ? ' waiting lesson' : ' waiting lessons') + ' in place with the improve assignment.' : '')
     }
     if (!reply.assignment) return null
     if (reply.state === 'needs_consent') return 'Ask in chat before requesting a one-time helper. No station settings change.'
@@ -14,7 +14,7 @@ export function hostGuidance(tool, reply) {
   }
   if (tool === 'complete_work' && reply.recorded) {
     if (reply.verification_queued === false || reply.cases_queued === false) return 'Completion recorded. Report the delivery gap. Do not repeat the station.'
-    return 'Refresh story_status and the guide. Check report delivery and new learning groups.'
+    return 'Refresh story_status and the guide. Check report delivery and waiting lessons.'
   }
   if (tool !== 'claim_work' || !reply.brief?.run_here?.execution) return null
   let note = 'Follow the frozen execution skill in the authorized sandbox. Report missing capabilities. '

@@ -41,7 +41,7 @@ const STEPS = [
   'Cite the exact version only after reading the relevant text',
   'A run keeps the version it read.',
   'each leave the affected fact unresolved',
-  'The manager or a person keeps or drops it, and until then no agent is told.',
+  'The manager or a person decides where it goes, and until then no agent is told.',
   'claim only reads and suggestions that completed',
   'A CodeBook or plugin tool that fails is a tool fault, not a memory',
 ]

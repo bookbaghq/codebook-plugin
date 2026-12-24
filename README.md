@@ -480,9 +480,10 @@ for a station that writes code, a smaller one where it is enough), and says whic
 keeps no model per station; it records the model each run reports.
 
 **The factory's memory.** What the factory has learned is kept in CodeBook, where everyone who can open the factory sees
-it: **Factory memory** for every agent, **Manager memory** for the owner's decisions, and **Learning** for what agents
-suggest. The manager reads it first, saves a decision when you state one, and keeps or drops each suggestion
-(`factory_memory`, `save_memory`, `suggest_memory`, `decide_memory`).
+it: **Factory memory** for every agent, **Manager memory** for the owner's decisions, and **Learning** for what an
+agent learned or what keeps going wrong. The manager reads it first and saves a decision when you state one
+(`factory_memory`, `save_memory`, `suggest_memory`). It puts each lesson in the one place where it helps: a story that fixes
+the code, one agent's skill after your yes, Factory memory, Manager memory, or nowhere (`lessons`, `decide_lesson`).
 
 ## Connected apps and tools
 

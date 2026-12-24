@@ -87,7 +87,9 @@ const REMOVED = ['preview_criterion_signoff', 'approve_criterion_signoff', 'sett
   'preview_proof_definition', 'authorize_proof_host', 'request_proof_device_approval', 'run_recipe_change',
   'withdraw_recipe_change', 'set_station_proof_required', 'request_hosted_http_criterion',
   'request_milestone_browser_proof', 'link_milestone_browser_receipt', 'decide_milestone_check',
-  'proof_hosts', 'proof_container_', '/factory prove']
+  'proof_hosts', 'proof_container_', '/factory prove',
+  // One place for lessons (23 Dec 2026): lessons and decide_lesson.
+  'decide_memory', 'propose_fix_story', 'delegation.learning']
 test('no shipped file names a tool, input or setting CodeBook removed', () => {
   const shipped = (dir) => readdirSync(join(root, dir), { recursive: true }).map(String)
     .filter((name) => /\.(md|ts|tsx|mjs|py|json)$/.test(name)).map((name) => join(dir, name))
@@ -99,7 +101,7 @@ test('no shipped file names a tool, input or setting CodeBook removed', () => {
 
 
 test('guide discovery delegates to the server and handles missing skills or consent', () => {
-  assert.match(hostGuidance('factory_guide', { delegation: { version: 1, learning: [{}] } }), /project.*improve/)
+  assert.match(hostGuidance('factory_guide', { delegation: { version: 1 }, lessons: { waiting: 2 } }), /project.*improve/)
   assert.equal(hostGuidance('factory_guide', { connection_skill: {} }), null)
   assert.match(hostGuidance('factory_guide', { assignment: 'retest', state: 'needs_consent' }), /Ask in chat/)
   assert.match(hostGuidance('factory_guide', { assignment: 'git', state: 'ready' }), /gap/)
