@@ -3,6 +3,14 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.64.0 (2026-12-23)
+
+For the CodeBook that starts nothing by itself. Release it after that CodeBook is live. With an older one the supervisor's own confirmation of a ready story is refused, and the manager is still told how that factory's switch stands.
+
+- **A story is put in a column, and a connected session works it.** The switch "New stories start without asking" is gone from CodeBook, and with it `goes_alone` and `decided_by`. The notes this plugin added to `propose_stories` and `confirm_stories` answers about who may say yes are gone too.
+- **The station "An agent, after approval" is gone.** `add_station` and `assign_station_worker` take no `approval`, and the pane has no state for a run that waits for one. A person's station still asks you.
+- While the factory is paused, CodeBook refuses `confirm_stories` with `factory_paused`. The supervisor waits for resume, as before.
+
 ## 0.63.1 (2026-12-23)
 
 For the CodeBook without change requests. Release it after that CodeBook is live. With an older one nothing breaks: a factory whose changes are reviewed there still answers `pending`.

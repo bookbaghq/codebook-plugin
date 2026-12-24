@@ -38,7 +38,6 @@ function largeBrief(args: { backlog_limit?: unknown; backlog_offset?: unknown })
     rules: Array.from({ length: 12 }, () => pad('rule', 900)),
     settings: { manager_may_change: true, rule: pad('setting', 900), where: pad('where', 600) },
     backlog: { offset, limit, total: TOTAL, next_offset: offset + limit < TOTAL ? offset + limit : null, stories },
-    goes_alone: { level: 'full', alone: true, rule: pad('alone', 800) },
     stations: agents.map((name, at) => ({ station: 'col' + (129 + at), name: 'Station ' + (at + 1), runs: 'here',
       agent: { name, skill: { bytes: 2155, digest: pad('skill-digest-' + name, 2400) } } })),
     repositories: Array.from({ length: 20 }, (_, at) => ({ name: 'standin/repo-' + at, default_branch: 'main', writable: true })),

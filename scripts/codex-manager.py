@@ -230,9 +230,8 @@ class Host:
             if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS", 429):
                 return {"ok": False, "error": {"code": error["code"]}}
             if name == "confirm_stories" and isinstance(error, dict) and error.get("code") == "CONFLICT":
-                route = error.get("goes_alone")
-                if isinstance(route, dict) and route.get("next_action") == "wait_for_resume":
-                    raise ProposalPaused("CodeBook paused this proposal. Waiting for resume and current readiness.")
+                if error.get("factory_paused") is True:
+                    raise ProposalPaused("The factory is paused. Waiting for resume and current readiness.")
             if isinstance(error, dict) and error.get("code") == "OWNER_APPROVAL_REQUIRED":
                 asked = error.get("ask_person") if isinstance(error.get("ask_person"), dict) else {}
                 raise OwnerQuestion(f"{name} waits for the owner's answer in chat.", error.get("question"),
@@ -518,7 +517,7 @@ def eligible(host, config, adopted, only=None, statuses=None, access=None, on_br
             if (config["manage_ready"] and row.get("ready") is True and row.get("workflow") == name
                     and isinstance(proposal.get("proposal"), str) and IDENT.fullmatch(proposal["proposal"])
                     and type(proposal.get("item")) is int and proposal["item"] > 0):
-                action = 'confirm_stories { proposal: "%s", stories: [%d], decided_by: "manager" }' % (proposal["proposal"], proposal["item"])
+                action = 'confirm_stories { proposal: "%s", stories: [%d] }' % (proposal["proposal"], proposal["item"])
                 if row.get("start_with") == action:
                     candidates.append((validated(row["story"]), 0, proposal["proposal"], proposal["item"]))
         following = page.get("next_offset")
@@ -639,7 +638,7 @@ def prompt(scope, item, receipt=None):
 
 def exact_confirmation(result, target):
     created = result.get("created")
-    if (result.get("decided_by") != "manager" or (result.get("proposal") or {}).get("proposal") != target["proposal"]
+    if ((result.get("proposal") or {}).get("proposal") != target["proposal"]
             or not isinstance(created, list) or len(created) != 1):
         return False
     row = created[0]
@@ -810,7 +809,7 @@ class Manager:
                 continue
             blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
                 item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
-            if kind in ("approval", "person") or blocked:
+            if kind == "person" or blocked:
                 actions = ("start_card", "move_card") if blocked else ("approve_station", "send_back")
                 if story_in_scope and type(run) is int and run > 0 and any(action in answers for action in actions):
                     question = (item.get("why") or "Which next action do you authorize?") if blocked else (
@@ -1183,7 +1182,7 @@ class Manager:
         # A lost reply or crash retains the intent. A later snapshot alone cannot establish our ownership.
         try:
             reply = self.host.tool("confirm_stories", factory=self.config["factory"], proposal=item["proposal"],
-                                   stories=[item["item"]], decided_by="manager", run_location="here", start=True)
+                                   stories=[item["item"]], run_location="here", start=True)
         except ProposalPaused as pause:
             del entry["confirmation"]
             self.record(str(pause))

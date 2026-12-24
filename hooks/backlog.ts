@@ -8,7 +8,7 @@ type Story = {
   story: string
   reference: string
   title: string
-  proposal?: { reference: string; item: number; waiting_for_proceed: boolean } | null
+  proposal?: { reference: string; item: number; open: boolean } | null
 }
 
 // factory_board's `unplaced`: the stories at no station yet, which is what /factory backlog lists.
@@ -53,7 +53,7 @@ export async function readBacklog($: EngineInterface, factory: string, workflow?
     lines.push(`Showing ${page.offset + 1}–${page.offset + page.stories.length} of ${board.unplaced_count}.`)
     for (const story of page.stories) {
       const p = story.proposal
-      const proposal = p ? ` · ${p.reference} item ${p.item}${p.waiting_for_proceed ? ' (waiting for proceed)' : ''}` : ''
+      const proposal = p ? ` · ${p.reference} item ${p.item}${p.open ? '' : ' (paused)'}` : ''
       lines.push(`${story.reference} ${story.title}${proposal} · /factory follow ${story.story}`)
     }
     if (page.next_offset !== null) lines.push(`Next page: ${command} --offset ${page.next_offset}`)

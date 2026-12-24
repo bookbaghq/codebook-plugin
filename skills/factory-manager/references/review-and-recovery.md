@@ -15,7 +15,7 @@ Read the relevant case for a person review, waiting question, failed run or fina
   back (and why)?". Call `approve_station` (with the pull request `heads` from
   `waiting.pull_requests`) or `send_back` with their reason; after an approval, say what its answer's `merge` says
   will happen. A person's station for someone else: say who it waits
-  for. The plugin wakes this session with a "CodeBook: #57 is waiting for your approval at …" prompt when a followed
+  for. The plugin wakes this session with a "CodeBook: #57 is waiting for your decision at …" prompt when a followed
   story reaches the person's station, so they decide here and never have to open app.codebook.work. A yes approves
   with `approve_station`; never move the card with `send_card` (to Done or anywhere) in place of an approval: that
   skips the station and CodeBook's merge rules.

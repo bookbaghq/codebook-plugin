@@ -218,7 +218,7 @@ session follows them again. For work that should carry on while you are away, ke
 The pane shows the story's stations as cards. A station that waits for you shows **Approve** and **Send back**
 (with the pull request to look at); both do exactly what the buttons on app.codebook.work do, once you send the
 request they put in your prompt box. A question for you (from an agent or the manager) shows its text and **Answer**,
-which puts "Answer #57: " in your prompt box for your words. When "proceed?" creates several stories, the pane shows
+which puts "Answer #57: " in your prompt box for your words. When a request becomes several stories, the pane shows
 the first and the plugin follows them all: whatever waits on you in any of them wakes the chat with the question or
 the approval.
 
@@ -231,7 +231,7 @@ CodeBook factories works on, the plugin finds that out by itself and the session
    factories work on that repository. It sends the host and `owner/name`, nothing else.
 2. When one does, the plugin holds the manager instructions until you choose Yes. At the start of each new coding job (a request that changes code, opens a pull
    request or merges one, and is not a follow-up of the job at hand) Claude asks you "Use the factory for this?".
-   **Yes**: the job becomes a story the factory's agents work (story writer, "proceed?", stations). **No**: Claude does
+   **Yes**: the job becomes a story the factory's agents work (story writer, then the stations). **No**: Claude does
    that job as usual. The next new job is asked again. A question or a read is answered as usual, without asking, and
    "run this in the factory" or `/factory run` is a Yes. With nobody to ask (`claude -p`), the job goes through the
    factory.
@@ -274,8 +274,8 @@ The whole factory runs in your Claude Code session, on your Claude plan. Claude 
 `factory-manager` skill) and works by CodeBook's rules:
 
 1. **No story, no work.** Your request becomes stories first, written by the factory's story writer (see below).
-2. **"Proceed?"** Claude shows the proposed stories, with a link that opens them on app.codebook.work, and creates
-   nothing until you say yes.
+2. **The stories go in a column.** Claude shows the stories, with a link that opens them on app.codebook.work, and puts
+   them in the first column. Tell it when you want to see each one first: CodeBook itself starts nothing.
 3. **Every station runs here.** For each agent station Claude spawns a **factory-worker** sub-agent that becomes that
    station's agent (its own skill from CodeBook), claims the run, writes its notes and artifacts on the card, works in
    the factory's checkout on your computer (in its own worktree beside it), runs the tests, and opens a **draft** pull request with your `git` and `gh`. QA stations run the
@@ -418,20 +418,17 @@ and the others `factory_guide.settings` lists), CodeBook answers `OWNER_APPROVAL
 manager asks you with `ask_person` and passes your words to `answer_question`. Your yes runs that call; a no is not
 retried. The kill switch and emergency revoke stay yours, under Factory settings.
 
-A milestone is done when the manager judges all its stories done, an agent's approval request is always asked in chat, and a pull request the workers did not open merges like any other
+A milestone is done when the manager judges all its stories done, and a pull request the workers did not open merges like any other
 when a story links it: these are no longer settings. A person who must look at the work is a person's station in the
 workflow; no acceptance criterion is a person's sign-off.
 
-**New stories, and the next story.** How far the manager goes alone is the factory's **New stories** rule, under
-Factory settings › Rules (`factory_guide.goes_alone`):
-
-| New stories rule | New stories | When a story finishes |
-| --- | --- | --- |
-| Ask before every new story (where every factory starts) | It shows you each one with its criteria and asks "proceed?". | It says which story is ready next and asks "proceed?". |
-| Goes alone (`goes_alone` on) | It confirms the stories it wrote, in any work order, and says so in one line. A story a person wrote is asked first. | It starts the next ready story itself, up to the factory's limits, until nothing is ready. |
+**New stories, and the next story.** A story waits in the Backlog until it is put in a column. From there a connected
+session, like this one, reads it, works it and moves it on. CodeBook starts nothing by itself, and has no switch for it:
+whether Claude shows you each story first is between you and Claude. While the factory is paused, no story goes into a
+column.
 
 It looks for the next ready story in the runs waiting here, the lines of open proposals and the workflow's Backlog. After
-each finished story it looks at the Backlog too, starts the stories that are ready as the factory's setting allows, and
+each finished story it looks at the Backlog too, puts the stories that are ready in their column, and
 tells you which ones are parked and on what.
 
 **Tests run on a local copy.** A worker that needs the running app tests on a local copy it builds itself, never
@@ -464,11 +461,11 @@ useful, never a gate.
    first change asks Bookbag for one more permission ("Change your factories' agents and stations").
 4. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
    Research agent; once there, its findings go on its card and the story writer reads them to write the stories.
-5. **"Proceed?"** where the factory's setting for new stories says to ask, then the stations, as above.
+5. **The stories go in their first column**, then the stations, as above.
 
 In a workflow, Claude can also move and edit any card (`move_card`, `update_card`), ask you something on a card
 (`ask_person`: a decision or information the manager needs from you). It deletes a card (`delete_card`)
-only after "proceed?", and CodeBook refuses unless the card's exact title is given.
+only after your yes, and CodeBook refuses unless the card's exact title is given.
 
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
 edit), operations (pause and resume,
@@ -570,7 +567,7 @@ story, approving, sending back and changing a factory still go through your prom
 | --- | --- |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
 | `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (your settings on this computer: build folders and runs at once; the build-folder question and the notes beside the manager's answers), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), `your-computer.ts` (`/factory folder`, `folders` and `computer`), and `art.ts` (the illustrations, small WebP). |
-| `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, "proceed?", stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
+| `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
 | `skills/factory-manager/references/knowledge-contract.md` | The knowledge contract both clients follow: who owns what, bounded reads, gap reports and absent tools. It holds no project knowledge. |
 | `skills/factory-manager/scripts/knowledge-contract.mjs`, `read-knowledge-guidance.mjs` | The contract's selector: it reads the advertised tools and CodeBook's answers on standard input and names the next step, and prints the contract as a skill file. No connector or model call. |
 | `agents/factory-worker.md` | The sub-agent that works one station run here as that station's agent, testing on a local copy of the app it builds itself. |
