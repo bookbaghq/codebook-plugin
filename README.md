@@ -19,7 +19,7 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 ### TokenFox Agent Monitoring
 
-The **TokenFox** button on the factory's workflow in CodeBook switches it. A workflow made from a template has it on already.
+Every factory with a workflow is connected to TokenFox by itself. The **TokenFox** button on the workflow in CodeBook switches it off. CodeBook sends nothing while nothing is chosen in TokenFox.
 CodeBook marks the station claim with `agent_monitoring: true`. The plugin sends measurements
 back to CodeBook under that claim. CodeBook reconciles cumulative readings for the same monitored attempt before sending usage to TokenFox.
 No personal TokenFox key or global telemetry config is needed. Work outside the factory stays outside this feed.
