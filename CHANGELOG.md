@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.64.2 (2026-12-23)
+
+Works with every CodeBook.
+
+- **The regular look for ready work asks only for events CodeBook sends.** It also named four kinds that are gone, and for a short time on 23 December CodeBook refused the whole request, so a manager was not told of new work by itself. CodeBook skips such names again, so earlier versions work too.
+
 ## 0.64.1 (2026-12-23)
 
 For the CodeBook without outside runtimes, which is live. With an older one a station worked by an outside runtime shows as an ordinary agent station.

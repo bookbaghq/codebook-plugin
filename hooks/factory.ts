@@ -260,8 +260,6 @@ function eventText(e: WireEvent): string {
       return e.to_station ? `moved to ${e.to_station}` : 'moved'
     case 'run.queued':
       return 'queued'
-    case 'run.started':
-      return 'started'
     case 'run.external_sent':
       return 'waiting for an agent to take it'
     case 'run.passed':
