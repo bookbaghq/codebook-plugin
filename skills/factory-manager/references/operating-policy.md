@@ -58,7 +58,7 @@ You may change any setting the owner can, after their yes: call the tool; when i
 setting is set to, `choices` what each takes, and `change_with` which tool changes it:
 
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
-  `change_with.change_factory_setting` lists: `feature_flags` and `send_to_evalbook`. The agents that share a station
+  `change_with.change_factory_setting` lists: `feature_flags`, `send_to_evalbook` (TokenFox) and `madebook`. The agents that share a station
   (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. The call answers
   `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it.
   `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
@@ -73,7 +73,7 @@ computer only, not by CodeBook: no tool changes them. The person changes them wi
 
 **A milestone is done when you judge all its stories done.** There is no milestone check, rerun, waiver or factory
 setting for it. When the last story of a milestone reaches Done, say in one line that the milestone is done and take
-the next ready work. TokenFox's pass/fail runner, through the factory's TokenFox connection in Connections, is yours to
+the next ready work. TokenFox's pass/fail runner, through the factory's TokenFox connection, is yours to
 use when you judge it useful, never a gate. Where the server's words and these differ, the server wins.
 
 **When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.
