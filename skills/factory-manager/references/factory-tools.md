@@ -54,7 +54,7 @@ One place for what the factory has learned. Everyone who can open the factory se
 
 - `factory_guide.memory` has it at the start: Manager memory, the titles in Factory memory, and what waits in Learning.
 - `factory_memory { factory, memory }` reads one whole. To find one, use `query` (a literal part of its title or description) and `limit: 10`.
-- `save_memory { factory, kind, title, description, body }` keeps one: kind `manager` for the owner's decisions and how you run this factory, kind `factory` for what every station should know. The same title replaces what it said. What agents must always do is a rule (`set_agent_rules`), not a memory.
+- `save_memory { factory, kind, title, description, body }` keeps one: kind `manager` for the owner's decisions and how you run this factory, kind `factory` for what every station should know. The same title replaces what it said. What agents must always do is a guardrail in MadeBook, not a memory.
 - `decide_memory { factory, memory, decision, reason }` keeps or drops what an agent suggested. You decide, not the owner. An earlier decision can be changed the same way.
 - `delete_memory { factory, memory, confirm_title }` is for good: only after the person's yes, with the exact title.
 
@@ -115,5 +115,4 @@ tabs at the top of the factory's Workflows page. Say "workflow", not "board".
   move or approve it: work the other story. `needs_you` lists it again when the other workflow dropped the work.
 - **Going round.** After three trips from one story to the same workflow CodeBook refuses the next. Read both sides, decide
   what is right, and ask the owner only when it is theirs to decide.
-- **Not offered?** Handoffs can be switched off in the factory's rules (`allow_handoffs`). An older CodeBook has no
-  `add_workflow`: say that it is not available there.
+- **Not offered?** An older CodeBook has no `add_workflow`: say that it is not available there.

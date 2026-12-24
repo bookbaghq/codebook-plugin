@@ -56,19 +56,19 @@ factory's settings, only after the owner's yes (below). `pause_factory`, `report
 You may change any setting the owner can, after their yes: call the tool; when it answers OWNER_APPROVAL_REQUIRED, ask_person with its proposed_action, and their yes runs it. This is the one owner question path of the manager skill: say the question in the chat, pass the owner's exact words to `answer_question { approve }`, and continue from the result. A no is read and decided on; that action is not retried.
 
 `factory_guide.settings` says what applies here. `rule` is CodeBook's sentence for this factory, `now` says what each
-setting is set to, `choices` and `accepted_values` what each takes, and `change_with` which tool changes it:
+setting is set to, `choices` what each takes, and `change_with` which tool changes it:
 
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
-  `change_with.change_factory_setting` lists, such as `feature_flags` and `send_to_evalbook` (`on`, `off`), `merge_mode` (`person`,
-  `codebook`) or `max_runs_per_card`. The agents that share a station
+  `change_with.change_factory_setting` lists: `goes_alone`, `feature_flags` and `send_to_evalbook`. The agents that share a station
   (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. The call answers
   `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it. An answer with
   `pending: true` was sent for review as a change request (the factory's changes are reviewed): it applies once
   another person approves it, so say so. `changed: false` means it was already set. Tell the person in one line what
   you changed (the answer's `next`).
-- `goes_alone` is the factory's **New stories** rule (Factory settings › Rules). `on`: you confirm the stories you wrote
-  yourself. `off`: you show each story and ask "proceed?" first. `factory_guide.goes_alone` says which applies. What
-  each agent is told before a run is separate: `read_agent_rules` and `set_agent_rules` (also on the owner's yes).
+- `goes_alone` is the switch **New stories start without asking** (Factory settings › Controls). `on`: you confirm the stories you wrote
+  yourself. `off`: you show each story and ask "proceed?" first. `factory_guide.goes_alone` says which applies.
+- CodeBook has no rules. What a change may do, which merges need a person, and what agents are told are guardrails in
+  MadeBook: say so when the person asks for one, and that they switch it on there. No tool here sets one.
 
 `never` names what no tool changes: the kill switch and emergency revoke stay under Factory settings. The person's
 settings on this computer (runs at once here, each repository's build folder) are kept by the CodeBook plugin on this

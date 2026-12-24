@@ -108,7 +108,6 @@ export function standIn() {
         ...(knowledge ? { knowledge: {
           status: 'prepared', snapshot: run * 10, run, items: listed, omitted: items.length - listed.length, index_tool: 'run_knowledge_index',
           retrieve_tool: retrieval ? 'retrieve_run_knowledge' : null, capability: retrieval ? 'bounded exact retrieval' : 'retrieval not granted',
-          policy: { policy_ref: 'madebook:policy:7', policy_digest: 'sha256:' + sha('policy 7') },
         } } : {}),
       }
     },

@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.62.3 (2026-12-23)
+
+For the CodeBook without rules. Release it after that CodeBook is live. With an older one nothing breaks: its rules still hold there, and the manager no longer offers to change them.
+
+- **Rules are guardrails in MadeBook.** The tools `read_agent_rules` and `set_agent_rules` are gone from CodeBook, and `change_factory_setting` takes `goes_alone`, `feature_flags` and `send_to_evalbook`. The manager says where a rule is switched on instead of setting one.
+
 ## 0.62.2 (2026-12-23)
 
 For the CodeBook without a feature map. Release it after that CodeBook is live. With an older one nothing changes, except that an AgentSmith agent no longer starts with `feature_map`.
