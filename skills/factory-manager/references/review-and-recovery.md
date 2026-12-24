@@ -64,7 +64,7 @@ run, artifact and pull request.
 
 ## Feature flags
 
-`factory_guide.feature_flags` says whether this factory puts every change behind a feature flag: `off`, `installing` or `on`. The switch is on the Factory floor. The owner's yes to `change_factory_setting { setting: "feature_flags", value: "on" | "off" }` is the same switch. Suggest it when a person wants to merge without everybody seeing the change at once. Never switch it for them.
+`factory_guide.feature_flags` says whether this factory puts every change behind a feature flag: `off`, `installing` or `on`. The switch is behind the **Feature flags** button on the workflow. The owner's yes to `change_factory_setting { setting: "feature_flags", value: "on" | "off" }` is the same switch. Suggest it when a person wants to merge without everybody seeing the change at once. Never switch it for them.
 
 - **On looks for FlagBook's SDK in the repository first.** When it is missing the state is `installing` and CodeBook makes the story "Add FlagBook's SDK". Work that story like any other. It is on by itself once that is merged. `NO_CODE_STATION` means no station may write code: add one or allow one to, with the owner's yes. `REPOSITORY_UNREADABLE` means try again.
 - **While it is on**, every pull request of the repository says one of these in its description, also one made outside the factory: `Feature flag: new-checkout in src/checkout.js` · `Feature flag: none, because it only changes tests` · `Feature flag: remove new-checkout`. The builder writes it. The owner chooses when this runs, so the brief can lack `feature_flags` while the switch is on. FlagBook reads it, makes the flag and follows the pull request. No key, connection or column is needed, so never ask a person for one.
