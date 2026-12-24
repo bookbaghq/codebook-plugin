@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.63.1 (2026-12-23)
+
+For the CodeBook without change requests. Release it after that CodeBook is live. With an older one nothing breaks: a factory whose changes are reviewed there still answers `pending`.
+
+- **A setting applies when the owner says yes.** Change requests are gone from CodeBook, so the manager no longer explains that a change waits for a second person, and `assign_station_worker` takes no `review_reason`.
+
 ## 0.63.0 (2026-12-23)
 
 For the CodeBook with one place for lessons. Release it after that CodeBook is live. With an older one the manager finds no `lessons` tool, and what agents suggest waits on the website.

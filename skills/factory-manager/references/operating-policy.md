@@ -61,10 +61,8 @@ setting is set to, `choices` what each takes, and `change_with` which tool chang
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
   `change_with.change_factory_setting` lists: `goes_alone`, `feature_flags` and `send_to_evalbook`. The agents that share a station
   (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. The call answers
-  `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it. An answer with
-  `pending: true` was sent for review as a change request (the factory's changes are reviewed): it applies once
-  another person approves it, so say so. `changed: false` means it was already set. Tell the person in one line what
-  you changed (the answer's `next`).
+  `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it.
+  `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
 - `goes_alone` is the switch **New stories start without asking** (Factory settings › Controls). `on`: you confirm the stories you wrote
   yourself. `off`: you show each story and ask "proceed?" first. `factory_guide.goes_alone` says which applies.
 - CodeBook has no rules. What a change may do, which merges need a person, and what agents are told are guardrails in

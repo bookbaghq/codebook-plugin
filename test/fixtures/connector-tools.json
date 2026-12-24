@@ -8,7 +8,7 @@
   "answer_question": ["story","factory","answer!","question","approve","kind"],
   "approve_station": ["story!","expected_run","factory","workflow","comment"],
   "ask_person": ["factory","card","workflow","question!","choices","proposed_action","proposal_item","reserved"],
-  "assign_station_worker": ["factory!","workflow","station!","agent!","approval","allow_repository_write","review_reason","owner_approval"],
+  "assign_station_worker": ["factory!","workflow","station!","agent!","approval","allow_repository_write","owner_approval"],
   "assign_work": ["factory!","workflow","station!","title!","brief!","start","new_card","owner_approval"],
   "attach_story_file": ["story!","factory","workflow","request_id!","name!","type","data","purpose!","required","source","file","expected_version"],
   "attach_story_files": ["story!","factory","workflow","files!","preflight"],
