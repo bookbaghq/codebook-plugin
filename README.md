@@ -473,7 +473,7 @@ only after "proceed?", and CodeBook refuses unless the card's exact title is giv
 **The rest of the factory.** Claude can also read and use the factory's other screens: work orders (plan, replan,
 edit), operations (pause and resume,
 alerts), a story's outcome (report a production problem) and the dashboard. The order of a work order's items is the
-manager's to decide. Anything that spends, deletes or changes the factory waits for your yes; the manager proposes a change to an agent's rules (`set_agent_rules`) for your yes in chat. The owner controls the kill switch on the website.
+manager's to decide. Anything that spends, deletes or changes the factory waits for your yes. What a change may do, and what agents are told, are guardrails in MadeBook. The owner controls the kill switch on the website.
 
 **Models.** Your session picks the model each worker runs on, from the models your client has (this session's own
 for a station that writes code, a smaller one where it is enough), and says which in one line. CodeBook picks none and

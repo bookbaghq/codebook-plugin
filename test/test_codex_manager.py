@@ -714,8 +714,8 @@ def owner_question_handoff():
     config = dict(scope, stories=["#372"], manage_ready=False)
     grouped = dict(story="owned", reference="#372")
     primary = dict(story="primary", reference="#371")
-    setting = {"tool": "change_factory_setting", "args": {"factory": scope["factory"], "setting": "max_runs_per_card",
-                                                          "value": "2", "reason": "Raise the per-story limit to 2."}}
+    setting = {"tool": "change_factory_setting", "args": {"factory": scope["factory"], "setting": "goes_alone",
+                                                          "value": "on", "reason": "Start the stories I write."}}
     calls = []
 
     class ReadHost:
@@ -789,8 +789,8 @@ def owner_question_handoff():
                  route=dict(factory=scope["factory"], order="wo73", check=97, owner="person", action="review"),
                  review_args=dict(scope, order="wo73", check=97), milestone_retry={"question": "Start attempt six?"}),
             dict(base, kind="blocked", run=4, reserved="person_approval", answer_with=["change_factory_setting"],
-                 blocked_on={"missing": "evalbook_policy"}, question="Allow external runtimes?",
-                 review_args={"factory": scope["factory"], "setting": "allow_external_runtimes", "value": "on", "reason": "r"}),
+                 blocked_on={"missing": "evalbook_policy"}, question="Send to TokenFox?",
+                 review_args={"factory": scope["factory"], "setting": "send_to_evalbook", "value": "on", "reason": "r"}),
         ]
         manager.config = dict(config, manage_ready=True)
         manager.observe_settings_questions({"for_person": retired})
@@ -808,7 +808,7 @@ def owner_declined_not_retried():
     """codex manager does not retry an action the owner declined"""
     api = runpy.run_path(str(SCRIPT))
     # A guarded refusal becomes the owner's question, carrying CodeBook's question id and the exact call.
-    action = {"tool": "change_factory_setting", "args": {"factory": SCOPE["factory"], "setting": "merge_mode", "value": "auto", "reason": "r"}}
+    action = {"tool": "change_factory_setting", "args": {"factory": SCOPE["factory"], "setting": "send_to_evalbook", "value": "off", "reason": "r"}}
     host = object.__new__(api["Host"])
     host.call = lambda method, params: {"isError": True, "structuredContent": {"error": {
         "code": "OWNER_APPROVAL_REQUIRED", "message": "Asked the owner.", "question": 61, "asked": True,
