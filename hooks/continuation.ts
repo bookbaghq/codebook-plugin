@@ -259,7 +259,7 @@ async function pollWorkflow($: EngineInterface, before: CodebookContinuation, no
   const watch = before.manager
   if (!watch) return
   const args = { factory: watch.factory, workflow: watch.workflow }
-  const feed = await call<Feed>($, 'factory_events', { ...args, limit: 1, kinds: ['card.created', 'card.moved', 'card.finished', 'work_order.created', 'work_order.replanned', 'work_order.milestone_failed', 'work_order.milestone_passed'] })
+  const feed = await call<Feed>($, 'factory_events', { ...args, limit: 1, kinds: ['card.created', 'card.moved', 'card.finished'] })
   if (!feed.ok) return feed
   const cursor = feed.data.last_event ?? 0
   if (!watch.offset && watch.scannedAt && cursor === watch.cursor && now - watch.scannedAt < 300000) return

@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.65.1 (2026-12-23)
+
+Works with every CodeBook.
+
+- **The regular look for ready work asks only for events CodeBook sends.** It also named four kinds that are gone, and for a short time on 23 December CodeBook refused the whole request, so a manager was not told of new work by itself. CodeBook skips such names again, so earlier versions work too.
+
 ## 0.65.0 (2026-12-23)
 
 For the CodeBook with MadeBook and TokenFox on the workflow. Release it after that CodeBook is live. With an older one the manager is told of a `madebook` setting that CodeBook does not have yet, and CodeBook says so.
