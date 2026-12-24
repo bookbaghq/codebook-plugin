@@ -101,7 +101,7 @@ A Codex station worker follows the same [knowledge contract](../skills/factory-m
 - MadeBook supplies only the policy and approval constraints configured for this factory.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
-The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reads the factory's memory with `factory_memory` when a title in its brief fits, and suggests what the run taught it with `suggest_memory`. When the connection does not offer one of them, it names the missing operation, records what it learned with `run_note` and continues. The supervisor's own notes and Manager memory are never handed to a worker.
+The worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it calls `retrieve_run_knowledge` for one authorized reference in pages of at most 8,192 bytes. It reads the factory's memory with `factory_memory` when a title in its brief fits, opens a plugin's skill there before it uses that app, and suggests what the run taught it with `suggest_memory`. When the connection does not offer one of them, it names the missing operation, records what it learned with `run_note` and continues. The supervisor's own notes and Manager memory are never handed to a worker.
 
 **Check what you have.** Record what you observe, not what a guide says:
 

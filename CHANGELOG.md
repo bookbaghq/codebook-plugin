@@ -3,6 +3,15 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.66.0 (2026-12-24)
+
+For the CodeBook with plugins, which has the tool `factory_plugins`. Release it after that CodeBook is live. With an older one nothing breaks: its briefs name no `skills`, the three new tools are not offered, and while its switch for risk ratings is off, somebody answers MadeBook on the pull request.
+
+- **Agents learn how to use the factory's plugins.** When a brief or `factory_guide.memory` has `skills`, each line is how to use MadeBook, Feature flags, TokenFox or a plugin a person added. Agents open the one their work needs with `factory_memory` before they use that app. It gives no permission.
+- **`factory_plugins`, `save_plugin` and `remove_plugin`** read, add, change and remove a plugin, the last two after the owner's yes. `save_memory` and `delete_memory` refuse a plugin's file. An AgentSmith agent starts with the three and with `use_connection`.
+- **MadeBook's story rating has no switch any more.** MadeBook asks for the rating on the story while its guardrail "Compare story risk with code risk" is on, and the manager answers with `supply_story_risk`.
+- **The owner chooses when MadeBook and Feature flags run.** `governance` that is absent or says `not_asked` is no approval, and a brief can lack `feature_flags` while the switch is on.
+
 ## 0.65.1 (2026-12-23)
 
 Works with every CodeBook.

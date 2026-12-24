@@ -59,7 +59,8 @@ setting is set to, `choices` what each takes, and `change_with` which tool chang
 
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
   `change_with.change_factory_setting` lists: `feature_flags`, `send_to_evalbook` (TokenFox) and `madebook`. The agents that share a station
-  (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. The call answers
+  (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. `save_plugin` sets when MadeBook and Feature flags
+  run and what a plugin teaches ([plugins](factory-tools.md#plugins)). The call answers
   `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it.
   `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
 - New stories: a story waits in the Backlog until it is put in its first column, and a connected session works it from there. CodeBook starts nothing by itself and holds nothing for a yes. Whether you check with your person first is between the two of you: follow what they told you and how your own session is set up.
