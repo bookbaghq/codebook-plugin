@@ -25,8 +25,8 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 
 Ask about any other blocker when progress requires the person’s decision or information. A predefined action or category is optional.
 
-1. **Spending money.** Anything that is billed: a paid service, an outside runtime started on the person's own
-   account, a paid plan or seat. A run here is on the person's own plan and is not billed: it needs no yes.
+1. **Spending money.** Anything that is billed: a paid service, a paid plan or seat. A run here is on the person's own
+   plan and is not billed: it needs no yes.
 2. **Touching production data.** Reading it, changing it, or testing against it. No station tests against production.
 3. **Deleting things.** A card (`delete_card`, rule 1), a work order's item or a cancelled work order, a branch, a
    folder, data. Parking a card in the Backlog or stopping a run deletes nothing: those are yours.

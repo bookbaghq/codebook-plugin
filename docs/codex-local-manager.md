@@ -200,7 +200,7 @@ the amount unknown. Receipts retain the same amount and source across retries.
 In 0.50.0, a confirmed request without a native price can carry an `estimated` USD comparison.
 The reporter matches exact model IDs and prices fresh input, cache reads and output once per request.
 It applies the long-context tier above 272,000 input tokens. See the [model schedule](../scripts/native_usage.py).
-For a mixed crew the session identifies the lead and the estimate uses each worker’s own model.
+For a station with helpers the session identifies the lead and the estimate uses each worker’s own model.
 
 The lead must spawn each helper during its monitored v2 claim with native usage v1. Both hosts
 check the parent and child relationship and count only confirmed requests through the station boundary.

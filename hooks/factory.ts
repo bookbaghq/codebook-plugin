@@ -133,7 +133,7 @@ type WireEvent = {
     person?: { name?: string; is_you?: boolean } | null
     via?: string | null
   } | null
-  /** Who works the run: `here` (a connected session) or `outside` (an outside runtime). */
+  /** `here` for a run a connected session works; nothing for the rest. */
   where?: string | null
 }
 /** A question as CodeBook sends it: its text, or an object carrying the text (and maybe likely answers). */
@@ -160,7 +160,7 @@ export type Status = {
   waiting:
     | null
     | {
-        on: 'person' | 'outside_agent' | 'runner' | 'review' | 'checks'
+        on: 'person' | 'runner' | 'review' | 'checks'
         run?: number
         checks?: Check[]
         on_you?: boolean
@@ -438,8 +438,6 @@ export function narration(e: WireEvent, reference: string): string | null {
     case 'agent.assigned':
       // Also fired with no card when a station is given an agent: only a claim on a card is someone working.
       return e.card && e.where === 'here' ? `${who ?? 'An agent'} is working ${reference}${at}, here.` : null
-    case 'run.started':
-      return e.where === 'outside' ? `${who ?? 'An agent'} started ${reference}${at} in an outside runtime.` : null
     case 'run.passed':
       return `✓ ${e.station ?? 'The station'} passed on ${reference}.`
     case 'run.failed':

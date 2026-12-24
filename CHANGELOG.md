@@ -10,6 +10,13 @@ For the CodeBook with MadeBook and TokenFox on the workflow. Release it after th
 - **Everything goes through CodeBook.** The way to answer MadeBook on a connection of its own is gone, with `scripts/manager-story-risk.mjs`: CodeBook asks MadeBook and sends it the story's original rating (`supply_story_risk`). The plugin needs no key and no connection of MadeBook, TokenFox or FlagBook.
 - **`change_factory_setting` takes `madebook`** beside `feature_flags` and `send_to_evalbook`, each after the owner's yes.
 
+## 0.64.1 (2026-12-23)
+
+For the CodeBook without outside runtimes, which is live. With an older one a station worked by an outside runtime shows as an ordinary agent station.
+
+- **Outside runtimes are gone.** CodeBook no longer has them, so the Factory pane, `/factory status` and the manager's guidance no longer speak of an outside agent. Every agent station is worked by a connected session.
+- The manager and the documents say "a station with helpers" where they said "crew".
+
 ## 0.64.0 (2026-12-23)
 
 For the CodeBook that starts nothing by itself. Release it after that CodeBook is live. With an older one the supervisor's own confirmation of a ready story is refused, and the manager is still told how that factory's switch stands.
