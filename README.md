@@ -482,6 +482,10 @@ agent learned or what keeps going wrong. The manager reads it first and saves a 
 (`factory_memory`, `save_memory`, `suggest_memory`). It puts each lesson in the one place where it helps: a story that fixes
 the code, one agent's skill after your yes, Factory memory, Manager memory, or nowhere (`lessons`, `decide_lesson`).
 
+**Plugins.** MadeBook, Feature flags, TokenFox and the plugins you add each teach the agents how to use them. That text is in
+the factory's memory. An agent sees one line for each and opens the one its work needs. It gives no permission. You add and
+change plugins under Connections › Plugins, or ask the manager, who needs your yes (`factory_plugins`, `save_plugin`, `remove_plugin`).
+
 ## Connected apps and tools
 
 The plugin talks to CodeBook and to nothing else: MadeBook, TokenFox, FlagBook and every connected app are reached through CodeBook, which holds the connections. Each of them can also be connected to a coding tool on its own, without this plugin.
@@ -493,10 +497,10 @@ After you choose factory work, the manager uses [connection skills](skills/facto
 Each product owns one thing, by the owner's decision of 25 Nov 2026:
 
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
-- MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it. If its PR verdict requests story risk, the manager answers through CodeBook [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk).
+- MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it, and you choose there when it runs. While its guardrail **Compare story risk with code risk** is on, MadeBook asks for the rating on the story, and the manager answers through CodeBook [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk).
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
-**Every change behind a feature flag.** Switch **Feature flags** on at the Factory floor, or ask the manager to. If the repository does not have [FlagBook's SDK](https://flagbook.work/sdk) yet, a story adds it first. From then on agents wrap each change, choose the flag's name and say it in the pull request, and a station cannot pass without it. FlagBook makes the flag from the pull request, on in testing and off in production, and you release it there. There is no key to paste. The plugin tells every session in that checkout, so work outside the factory follows the same rule.
+**Every change behind a feature flag.** Switch **Feature flags** on at the Factory floor, or ask the manager to. If the repository does not have [FlagBook's SDK](https://flagbook.work/sdk) yet, a story adds it first. From then on agents wrap each change, choose the flag's name and say it in the pull request, and a station cannot pass without it, unless you choose that it does not run when an agent finishes. FlagBook makes the flag from the pull request, on in testing and off in production, and you release it there. There is no key to paste. The plugin tells every session in that checkout, so work outside the factory follows the same rule.
 
 **When a change is behind a feature flag**, the agent adds this line to the pull request's description and tells you it did. MadeBook opens the file and checks that the flag is in its code, so a change that has a flag never waits on MadeBook finding it.
 
@@ -510,7 +514,7 @@ The manager skill and the factory-worker agent follow one short [knowledge contr
 
 | | Where it stands |
 | --- | --- |
-| Shipped in CodeBook | A claimed brief carries `knowledge`, and the connector answers `run_knowledge_index` and `retrieve_run_knowledge`. Since 20 Dec 2026 the brief also carries `memory`, and the connector answers `factory_memory` and `suggest_memory`. |
+| Shipped in CodeBook | A claimed brief carries `knowledge`, and the connector answers `run_knowledge_index` and `retrieve_run_knowledge`. Since 20 Dec 2026 the brief also carries `memory`, and the connector answers `factory_memory` and `suggest_memory`. A CodeBook with `factory_plugins` also puts the plugins' `skills` in it. |
 | In this package's source | The contract, its selector and both skill projections, from version 0.34.0. |
 | Decided, not yet shipped | MadeBook as the only home of policy and approvals. A factory linked to MadeBook can still receive its governed brief the earlier way, so follow what the current brief and tools return. The self-fixing rule for tool problems is a separate story and is not in this package yet. |
 
