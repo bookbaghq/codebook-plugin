@@ -25,7 +25,7 @@ class LocalHost(manager["Host"]):
         if tool == "factory_guide":
             row = {"story": "storyA", "workflow": "Software", "ready": self.ready,
                    "proposal": {"proposal": "wo3", "item": 7},
-                   "start_with": 'confirm_stories { proposal: "wo3", stories: [7], decided_by: "manager" }'}
+                   "start_with": 'confirm_stories { proposal: "wo3", stories: [7] }'}
             data = {**SCOPE, "you": {"may_run_here": True}, "backlog": {"stories": [row]}}
         elif tool == "factory_operations":
             data = {"snapshot": {"control": {"paused": self.paused}}}
@@ -37,7 +37,7 @@ class LocalHost(manager["Host"]):
             self.submissions += 1
             if self.refusal:
                 return self.refusal
-            data = {"proposal": {"proposal": "wo3"}, "decided_by": "manager",
+            data = {"proposal": {"proposal": "wo3"},
                     "created": [{"story": "storyA", "item": 7, "run_location": "here",
                                  "from_backlog": True, "moved_by_hand": False}]}
         else:
@@ -47,7 +47,7 @@ class LocalHost(manager["Host"]):
 
 class ProposalPause(unittest.TestCase):
     def test_definite_pause_rechecks_readiness_after_restart(self):
-        payload = {"error": {"code": "CONFLICT", "goes_alone": {"next_action": "wait_for_resume"}}}
+        payload = {"error": {"code": "CONFLICT", "factory_paused": True}}
         for refusal in ({"structuredContent": payload}, {"content": [{"type": "text", "text": json.dumps(payload)}]}):
             with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as temp:
                 host = LocalHost()
@@ -63,18 +63,18 @@ class ProposalPause(unittest.TestCase):
                 self.assertNotIn("confirmation", entry)
                 host.refusal, host.paused = None, True
                 supervisor.confirm(ITEM, entry)
-                host.paused, host.ready = False, False  # Resumed with this item now person-owned.
+                host.paused, host.ready = False, False  # Resumed, and this item is not ready any more.
                 supervisor.confirm(ITEM, entry)
                 self.assertEqual(host.submissions, 1)
-                host.ready = True  # Only fresh manager eligibility allows the next submission.
+                host.ready = True  # Only fresh readiness allows the next submission.
                 supervisor.confirm(ITEM, entry)
                 self.assertEqual(host.submissions, 2)
                 self.assertEqual(entry["confirmation"], "confirmed")
                 self.assertEqual(supervisor.state["adopted"], ["storyA"])
 
     def test_ambiguous_refusals_preserve_pending_receipt(self):
-        for error in ({"code": "FORBIDDEN", "goes_alone": {"next_action": "wait_for_resume"}},
-                      {"code": "CONFLICT"}, {"code": "CONFLICT", "goes_alone": {"next_action": "ask_person"}}):
+        for error in ({"code": "FORBIDDEN", "factory_paused": True},
+                      {"code": "CONFLICT"}, {"code": "CONFLICT", "factory_paused": "true"}):
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
                 host = LocalHost()
                 host.refusal = {"isError": True, "structuredContent": {"error": error}}

@@ -40,7 +40,7 @@ and is refused changes.
 - **Operations**: `factory_operations` says whether the factory is paused, what is stuck, its budgets and alerts.
   `pause_factory { paused: true, reason }` stops it starting new work (reversible; the person's own switch, only on
   their words); `alert_action`
-  acknowledges or resolves an alert. Read the available settings in `factory_guide.settings`. How far you go alone is the `goes_alone` setting, changed like any other on the owner's yes. The owner controls the kill switch and emergency revoke on the website.
+  acknowledges or resolves an alert. Read the available settings in `factory_guide.settings`. The owner controls the kill switch and emergency revoke on the website.
 - **Outcomes**: `outcomes { factory, story }` says what became of one finished story. When the person tells you shipped
   work broke production or had to be redone, offer `report_outcome { story, kind: "production_issue" |
   "human_override" | "deployed" | "rolled_back", note }`: it is recorded on the story and told to TokenFox when linked,

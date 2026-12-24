@@ -9,7 +9,6 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { CodebookActive, CodebookClaim, CodebookLink, CodebookStory, CodebookWatch } from '../types'
 import { call, ownSavedAnswer, savedAnswer, sessionSaid, words } from './connector'
 import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
-import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { continuationCurrent, continuationGeneration, flushContinuation, hasContinuation, manageUsage, pollContinuation, restoreContinuation, watchContinuation, watchWorkflow, workflowStatus } from './continuation'
 import { ageOf, carriesKey, claimOf, defaultBranchesOf, expiresOf, leaseOf, liveClaims, mayReach, ownedOf, readCommand, stillHeldOf } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
@@ -650,15 +649,11 @@ export const register: Register = on => {
     const name = tool.slice(OWN_TOOLS.length)
     const data = await payloadOf($, ran, !ran.isError && (name === 'claim_work' || name === 'complete_work')) as { run?: number; brief?: unknown; recorded?: boolean; lease?: unknown } | null
     if (!ran.isError && !['claim_work', 'complete_work', 'report_native_usage'].includes(name) && !OWN_READS.has(tool)) void flushUsage($)
-    const guidance = proposalGuidance(name, data)
     if (ran.isError) {
       // A refusal for an argument sent as a string: the session's tool list is older than the server's (SD-392).
       let stale: string | null = null
       try { stale = next.origin.plugin === $.plugin.name ? null : staleToolNote(name, e, refusalText(ran)) } catch { /* the refusal stands as it is */ }
-      const notes = stale ? [stale] : []
-      if (name !== 'confirm_stories' || !guidance) return notes.length ? { ...ran, context: [...(ran.context ?? []), ...notes] } : ran
-      await adopt($, name, { next: guidance }, generation)
-      return { ...ran, context: [...(ran.context ?? []), guidance, ...notes] }
+      return stale ? { ...ran, context: [...(ran.context ?? []), stale] } : ran
     }
     // What only this computer knows (local.ts): the person's settings for the factory and each repository's build
     // folder, put beside the answers the manager and its workers read (a missing or moved folder is asked for).
@@ -730,7 +725,7 @@ export const register: Register = on => {
       await updateClaims($, list => list.filter(one => one.run !== run))
     }
     if (await continuationCurrent($, generation)) await adopt($, name, data, generation)
-    return guidance ? { ...ran, context: [...(ran.context ?? []), guidance] } : ran
+    return ran
   }).catch(($, e, next) => next(e))
 
   // "Use the factory for this?" (checkout.ts): in a factory's checkout, the person's Yes or No to that exact question is
@@ -934,7 +929,7 @@ export const register: Register = on => {
       await openPane($)
       return {
         text: filled.isFilled
-          ? 'The request is in your prompt box: press Enter. Claude, as the factory manager, will write the stories, ask "proceed?", then run the stations here.'
+          ? 'The request is in your prompt box: press Enter. Claude, as the factory manager, will write the stories, put them in their column, then run the stations here.'
           : `Send this in the chat to start the story: ${request}`,
       }
     }

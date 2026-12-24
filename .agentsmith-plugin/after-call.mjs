@@ -4,7 +4,6 @@ import { claimOf, expiresOf } from '../hooks/guard.ts'
 import { governanceNote } from '../hooks/governance.ts'
 import { staleToolNote } from '../hooks/stale.ts'
 import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
-import { proposalGuidance } from '../skills/factory-manager/scripts/proposal-guidance.mjs'
 import { TOOLS, claimOfRun, claims, drop, helpers, stations } from './runs.mjs'
 
 const RENEWS = ['heartbeat_work', 'run_note', 'run_artifact', 'run_tasks', 'declare_work']
@@ -56,7 +55,6 @@ export default function afterCall({ tool_name: name, tool_input: input, tool_res
   if (name.startsWith(TOOLS)) {
     const tool = name.slice(TOOLS.length)
     const answer = answerOf(response)
-    notes.push(proposalGuidance(tool, answer))
     if (response.is_error) notes.push(staleToolNote(tool, input, response.content))
     else if (answer) {
       keep(tool, input, answer, run)

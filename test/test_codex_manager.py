@@ -65,7 +65,7 @@ def fake_server():
                 data = {"last_event": cfg["cursor"], "events": cfg.get("events", [])}
             elif tool == "factory_guide":
                 rows = [{"ready": ready, "workflow": "Software", "story": story,
-                         "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}], decided_by: "manager" }}',
+                         "start_with": f'confirm_stories {{ proposal: "wo2", stories: [{item}] }}',
                          "proposal": {"proposal": "wo2", "item": item}} for story, item, ready in
                         (("uncertain", 8, cfg.get("ambiguous", False)), ("newStory", 9, cfg["ready"]))]
                 page = {"stories": rows} if args.get("backlog_offset") else {"stories": [], "next_offset": 1}
@@ -73,7 +73,7 @@ def fake_server():
                         "you": {"may_run_here": True}, "backlog": page}
             elif tool == "confirm_stories":
                 assert args == {**{"factory": "factoryA", "proposal": "wo2", "stories": args["stories"]},
-                                "decided_by": "manager", "run_location": "here", "start": True}
+                                "run_location": "here", "start": True}
                 item = args["stories"][0]
                 story = "newStory" if item == 9 else "uncertain"
                 state = json.loads((root/"state/codebook/codex-manager/factoryA/wf9/status.json").read_text())
@@ -91,7 +91,7 @@ def fake_server():
                     created = []  # A race is not a creation receipt, and this station belongs to another person.
                 (root/"confirmations.log").open("a").write(story + "\n")
                 write(root/"factory.json", cfg)
-                data = {"decided_by": "manager", "proposal": {"proposal": "wo2"}, "created": created}
+                data = {"proposal": {"proposal": "wo2"}, "created": created}
             elif tool == "needs_you":
                 rows = cfg.get("questions", [])
                 counts = {"for_person": len(rows), "for_manager": 0, "by_kind": {}}
@@ -714,8 +714,8 @@ def owner_question_handoff():
     config = dict(scope, stories=["#372"], manage_ready=False)
     grouped = dict(story="owned", reference="#372")
     primary = dict(story="primary", reference="#371")
-    setting = {"tool": "change_factory_setting", "args": {"factory": scope["factory"], "setting": "goes_alone",
-                                                          "value": "on", "reason": "Start the stories I write."}}
+    setting = {"tool": "change_factory_setting", "args": {"factory": scope["factory"], "setting": "feature_flags",
+                                                          "value": True, "reason": "Ship changes behind a flag."}}
     calls = []
 
     class ReadHost:
@@ -833,7 +833,7 @@ def station_question_handoff():
     card = {"story": "owned", "reference": "#375"}
     base = dict(factory={"factory": scope["factory"]}, workflow={"workflow": scope["workflow"]},
                 story=card, on_you=True, delivery="chat")
-    station = dict(base, kind="approval", run=5, station="QA", answer_with=["approve_station", "send_back"])
+    station = dict(base, kind="person", run=5, station="QA", answer_with=["approve_station", "send_back"])
     blocked = dict(base, kind="blocked", run=6, reserved="spending", failure_code="crew_budget",
                    why="The local limit is reached.", answer_with=["start_card", "move_card"])
 
@@ -853,7 +853,7 @@ def station_question_handoff():
         receipts = api["Manager"].scoped_questions(host, scope, items, {"#375"}, manage_ready)
         return receipts, host.reads
 
-    rows = [station, dict(station, kind="person", run=9), blocked,
+    rows = [station, dict(station, run=9), blocked,
             dict(blocked, failure_code="governance_review", run=10, reserved="person_approval")]
     ignored = [dict(station, story={"story": "unowned"}), dict(station, delivery=None),
                dict(blocked, failure_code="timeout")]

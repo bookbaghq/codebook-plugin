@@ -223,7 +223,7 @@ function engine(on: On, at: { now: At; asks58?: boolean; done58?: boolean; sessi
 
     if (tool === 'factory_board' && at.backlog && typeof args.backlog_offset === 'number') {
       const stories = Array.from({ length: 17 }, (_, i) => ({ story: `s${i + 1}`, reference: `#${i + 1}`, title: `Story ${i + 1}`,
-        proposal: i === 0 ? { reference: 'WO-6', item: 3, waiting_for_proceed: true } : null }))
+        proposal: i === 0 ? { reference: 'WO-6', item: 3, open: true } : null }))
       if (args.workflow === 'Empty workflow') stories.length = 0
       const offset = args.backlog_offset
       return { ...BOARD, unplaced_count: stories.length, unplaced: { offset, limit: 15, next_offset: offset + 15 < stories.length ? offset + 15 : null,
@@ -350,7 +350,7 @@ test('backlog pages are read-only, followable, scoped to the selected workflow, 
   const { calls, filled, prompts } = engine(on, { now: 'build', backlog: true })
   const first = await $.command.run(typed('backlog Platform Payments --workflow "Release QA"'))
   expect(first.text).toContain('Showing 1–15 of 17.')
-  expect(first.text).toContain('#1 Story 1 · WO-6 item 3 (waiting for proceed) · /factory follow s1')
+  expect(first.text).toContain('#1 Story 1 · WO-6 item 3 · /factory follow s1')
   const next = '/factory backlog k3Vb9QmZ --workflow wf12 --offset 15'
   expect(first.text).toContain(next)
   const last = await $.command.run(typed(next.slice('/factory '.length)))
@@ -693,7 +693,7 @@ test('a station that starts waiting on this person wakes the session to ask, onc
   at.now = 'review'
   await clock.advance(5000)
   expect(prompts).toEqual([
-    'CodeBook: #57 is waiting for your approval at Review. Use the codebook:factory-manager skill: show me what to look at (what was done, QA\'s verdict, the pull request) and what approving does, then ask me to approve or send it back. Call approve_station or send_back only after I answer.',
+    'CodeBook: #57 is waiting for your decision at Review. Use the codebook:factory-manager skill: show me what to look at (what was done, QA\'s verdict, the pull request) and what approving does, then ask me to approve or send it back. Call approve_station or send_back only after I answer.',
   ])
   await clock.advance(5000)
   await clock.advance(5000)

@@ -135,7 +135,6 @@ function look(s: CodebookStation, st: CodebookStory | null): { tone: Tone; label
     case 'queued':
       return { tone: 'running', label: 'Starting' }
     case 'waiting_for_person':
-    case 'waiting_for_approval':
       return s.isCurrent && st?.waitingOnYou
         ? { tone: 'you', label: 'Needs you' }
         : { tone: 'person', label: `Waiting for ${s.workerName || 'a person'}` }

@@ -16,9 +16,8 @@ When you manage the factory's work here:
 
 - You decide how the work gets delivered. Say what you decided in one line, and never ask the person about it: whether to split a story, the order stories merge in, which story a fix belongs in, which agent works a station, and whether to retry a failed run.
 - Ask a person only for these: spending money, touching production data, deleting things, secrets and keys, a real outside account that no stand-in can replace, and a merge where the factory keeps a person's station. Everything else about delivering the work you decide yourself.
-- New stories follow the factory's own setting for how far you go alone. Where it says to ask, show the person each new story and ask "proceed?" before it starts. Where it lets you, confirm the stories you wrote yourself, say so in one line, and start the next ready story when one finishes. During a factory pause, wait for resume before confirming delegated stories. The same manager still decides.
-- When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story.
-- `factory_guide` says which setting this factory has (`goes_alone`). Where it and this block differ, it wins.
+- New stories: a story waits in the Backlog until it is put in its first column, and a connected session works it from there. CodeBook starts nothing by itself and holds nothing for a yes. Whether you check with your person first is between the two of you: follow what they told you and how your own session is set up.
+- When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Never put a token, a key or a person's private data in the fix story.
 
 When you work or test a story here:
 

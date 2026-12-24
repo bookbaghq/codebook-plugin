@@ -308,7 +308,7 @@ export function waitingPrompt(
       `words. Never call approve_station in place of an answer.`
     )
   }
-  const what = on === 'review' ? 'a review' : 'approval'
+  const what = on === 'review' ? 'a review' : 'decision'
   return (
     `CodeBook: ${reference} is waiting for your ${what}${at}. Use the codebook:factory-manager skill: show me what to ` +
     `look at (what was done, QA's verdict, the pull request) and what approving does, then ask me to approve or send ` +
@@ -728,7 +728,7 @@ export function splitRun(args: string[], names: string[], pickedName: string | n
   return fallback && args.length > 0 ? { factory: fallback, title: args.join(' ') } : null
 }
 
-/** The words that start work: the factory-manager skill writes the stories, asks "proceed?" where the factory says to,
+/** The words that start work: the factory-manager skill writes the stories and puts them in their column,
  * then has this session work every agent station (CodeBook runs no agent itself). */
 export function startRequest(factory: string, title: string): string {
   const said = title.replace(/"/g, "'")

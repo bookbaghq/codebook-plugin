@@ -421,7 +421,7 @@ export async function askBefore($: EngineInterface, reaches: Reach[], waitMs: nu
   for (const reach of reaches) {
     const here = await factoryHere($, reach.dir, waitMs)
     if (here === null || here.answer === 'no') continue
-    return `CodeBook: ${here.known.repository} is worked by the factory ${names(here.known)}, and this ${WHAT[reach.what]} does not come from one of its stations' runs. Allow it to do this yourself, this once. Or refuse it and ask Claude to put the change through the factory (a story, "proceed?", then the stations). /factory outside turns this question off for this session.`
+    return `CodeBook: ${here.known.repository} is worked by the factory ${names(here.known)}, and this ${WHAT[reach.what]} does not come from one of its stations' runs. Allow it to do this yourself, this once. Or refuse it and ask Claude to put the change through the factory (a story, then the stations). /factory outside turns this question off for this session.`
   }
   return null
 }

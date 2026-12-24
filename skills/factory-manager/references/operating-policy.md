@@ -9,8 +9,7 @@ Rules 2 and 3 are CodeBook's own sentences, word for word: its server says them 
 **How you decide each delivery question:**
 
 - **Split.** When a story holds two changes that can be reviewed and merged apart, split it. Never ask "should we
-  split this story?". Have the story writer write the parts and propose them; section 3 says when new stories need
-  "proceed?".
+  split this story?". Have the story writer write the parts and propose them.
 - **Order.** When two stories touch the same files, the one further along goes first and the other waits for it
   (`wait_for_story`). Stories that do not touch the same files run side by side.
 - **A fix.** It goes back to the story that caused it while that story is open: send that story to the station that
@@ -59,12 +58,11 @@ You may change any setting the owner can, after their yes: call the tool; when i
 setting is set to, `choices` what each takes, and `change_with` which tool changes it:
 
 - Call `change_factory_setting { factory, setting, value, reason }`, one setting a call, for those
-  `change_with.change_factory_setting` lists: `goes_alone`, `feature_flags` and `send_to_evalbook`. The agents that share a station
+  `change_with.change_factory_setting` lists: `feature_flags` and `send_to_evalbook`. The agents that share a station
   (`set_parallel { factory, station, agents }`), its agent and its helpers have their own tools there. The call answers
   `OWNER_APPROVAL_REQUIRED` with the proposed_action to ask with; the owner's yes runs it.
   `changed: false` means it was already set. Tell the person in one line what you changed (the answer's `next`).
-- `goes_alone` is the switch **New stories start without asking** (Factory settings › Controls). `on`: you confirm the stories you wrote
-  yourself. `off`: you show each story and ask "proceed?" first. `factory_guide.goes_alone` says which applies.
+- New stories: a story waits in the Backlog until it is put in its first column, and a connected session works it from there. CodeBook starts nothing by itself and holds nothing for a yes. Whether you check with your person first is between the two of you: follow what they told you and how your own session is set up.
 - CodeBook has no rules. What a change may do, which merges need a person, and what agents are told are guardrails in
   MadeBook: say so when the person asks for one, and that they switch it on there. No tool here sets one.
 
@@ -78,6 +76,6 @@ setting for it. When the last story of a milestone reaches Done, say in one line
 the next ready work. TokenFox's pass/fail runner, through the factory's TokenFox connection in Connections, is yours to
 use when you judge it useful, never a gate. Where the server's words and these differ, the server wins.
 
-**When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Confirm and start the fix only where that factory's level lets you. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.
+**When a tool fails.** When a worker's run_note, or your own tool call, shows a tool of CodeBook or of the plugin failing in a way that is not the story's fault, file the fix story in the factory that owns it with `propose_stories` and `found_while`, say so in one line, and carry on. A problem in the plugin itself is filed against bookbaghq/codebook-plugin's factory. Never put a token, a key or a person's private data in the fix story. Give found_while the story it was found on, the tool, its exact error text and the tool's repository: the same error twice is one fix story with a count, and with no factory of the person working that repository nothing is filed and the card says why. Park only the story that truly cannot move without the fix (found_while.waits), and say what it waits for.
 
 **Step 0 is setup, not delivery.** Where the code lives on this computer is asked there, once.

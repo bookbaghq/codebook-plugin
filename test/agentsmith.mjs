@@ -137,8 +137,6 @@ test('the last word waits once for a station that is still held', () => {
 })
 
 test('CodeBook\'s decisions bring the same notes as in Claude Code', () => {
-  const proposal = { proposal: 4, stories: [{ item: 1 }], goes_alone: { next_action: 'confirm' } }
-  assert.match(answered('propose_stories', {}, proposal, lead()), /decided_by: "manager"/)
   const refused = afterCall({
     tool_name: 'codebook__answer_question', tool_input: { approve: 'true' },
     tool_response: { content: 'approve is true or false.', is_error: true, structured: null }, run: lead(),

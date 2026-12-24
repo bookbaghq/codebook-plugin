@@ -47,7 +47,7 @@ Every request a person owns on the current `story_status.waiting`, `story_status
 
 Ask the questions one at a time. A person-owned question with `delivery: "chat"` is asked from its saved text, matched to its current factory, workflow, story and question ID in `needs_you`, also for an unfamiliar blocker. For guidance, continue the affected work here with the saved answer. The background supervisor only delivers the question. Leave unattended questions pending and continue other eligible work.
 
-For a chat-delivered station approval or person station, read `story_status`. Match `waiting.run` to the addressed run and show the person `waiting.on_approve.sentence`, including any pull request effect. Use their explicit choice with `approve_station` or `send_back` and the same `expected_run`. Sending back requires their reason. For a budget or governance hold, show the saved reason and ask which permitted action they authorize, including any spend.
+For a person's station that waits on the person in chat, read `story_status`. Match `waiting.run` to the addressed run and show the person `waiting.on_approve.sentence`, including any pull request effect. Use their explicit choice with `approve_station` or `send_back` and the same `expected_run`. Sending back requires their reason. For a budget or governance hold, show the saved reason and ask which permitted action they authorize, including any spend.
 
 For host-specific actions read only the relevant reference.
 
