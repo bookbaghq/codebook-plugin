@@ -279,7 +279,7 @@ The whole factory runs in your Claude Code session, on your Claude plan. Claude 
 3. **Every station runs here.** For each agent station Claude spawns a **factory-worker** sub-agent that becomes that
    station's agent (its own skill from CodeBook), claims the run, writes its notes and artifacts on the card, works in
    the factory's checkout on your computer (in its own worktree beside it), runs the tests, and opens a **draft** pull request with your `git` and `gh`. QA stations run the
-   repository's tests here with CodeBook's "Test it here" skill. A crew's members each get a sub-agent.
+   repository's tests here with CodeBook's "Test it here" skill. A station's helpers each get a sub-agent.
 4. **Your stations and questions are asked in the chat**: approve or send back a review, answer a question from an
    agent or the manager. Claude checks what waits on you (`needs_you`) at the start of each turn, asks each question
    with its text, and posts your words with `answer_question`; it never approves in place of an answer.

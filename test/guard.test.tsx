@@ -285,7 +285,7 @@ test('P2: the lease is the claiming loop\'s: leaseOf and mayReach', async () => 
   const worker = leaseOf(held, 'worker-1')
   expect(worker).toEqual({ kind: 'worker', runs: [811], allowed: ['acme/payments'] })
   expect([mayReach(worker, 'acme/payments'), mayReach(worker, 'acme/site'), mayReach(worker, 'bookbaghq/codebook-app'), mayReach(worker, null)]).toEqual([true, false, false, false])
-  // The main conversation claimed 812 itself (a crew's lead): it is that run's worker.
+  // The main conversation claimed 812 itself (the lead of a station with helpers): it is that run's worker.
   expect(leaseOf(held, undefined)).toEqual({ kind: 'worker', runs: [812], allowed: ['acme/site'] })
   const other = leaseOf(held, 'track-j6')
   expect(other).toEqual({ kind: 'bystander', runs: [811, 812], held: ['acme/payments', 'acme/site'] })
@@ -388,7 +388,7 @@ test('P2: a claim with no declared branch or worktree excuses nothing', async ($
 })
 
 test('P2: a bystander\'s refusal names the blocking runs, their holders and the way out', async ($, on) => {
-  // Two runs on the sandbox: 811 held by a sub-agent, 812 by the main conversation (a crew's lead).
+  // Two runs on the sandbox: 811 held by a sub-agent, 812 by the main conversation (the lead of a station with helpers).
   const brief = { run_here: { repository: { name: 'bookbaghq/codebook-plugin-sandbox' } } }
   const ran = world(on, {
     cwd: '/work/session',

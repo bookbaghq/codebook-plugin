@@ -179,7 +179,7 @@ async function storyText($: EngineInterface): Promise<{ text: string; context?: 
         ? s.waitingOnYou
           ? 'waiting for you: Approve or Send back in the Factory pane'
           : 'waiting for a person'
-        : s.waitingOn === 'outside_agent' || s.waitingOn === 'runner'
+        : s.waitingOn === 'runner'
           ? s.waitingClaimedByYou
             ? 'being worked here'
             : 'waiting for an agent here'

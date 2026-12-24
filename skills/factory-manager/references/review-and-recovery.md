@@ -29,8 +29,6 @@ Read the relevant case for a person review, waiting question, failed run or fina
   Never `approve_station` in place of an answer.
 - **A story waiting for another story** (`waiting.on: "story"`): nothing for you or the worker to do. Say which story it waits
   for (`waiting.waits_for`); a fresh run starts by itself when that one is through. Only the person lifts the wait, on the card.
-- **A station worked outside** (`runs: "outside"`, an outside runtime such as Cursor or Devin on the person's own
-  account): say it runs there and keep following.
 - **Stuck or failed**: read the station's summary and decide. Retry a failed run with guidance that names what
   failed (`start_card { story, guidance }`), or send the story to the station that can fix it (`send_card`). After two
   retries for the same cause, stop retrying and say in one line what blocks it (`stop_card` when a run is still

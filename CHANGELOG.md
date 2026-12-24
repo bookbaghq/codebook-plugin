@@ -3,6 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.64.1 (2026-12-23)
+
+For the CodeBook without outside runtimes, which is live. With an older one a station worked by an outside runtime shows as an ordinary agent station.
+
+- **Outside runtimes are gone.** CodeBook no longer has them, so the Factory pane, `/factory status` and the manager's guidance no longer speak of an outside agent. Every agent station is worked by a connected session.
+- The manager and the documents say "a station with helpers" where they said "crew".
+
 ## 0.64.0 (2026-12-23)
 
 For the CodeBook that starts nothing by itself. Release it after that CodeBook is live. With an older one the supervisor's own confirmation of a ready story is refused, and the manager is still told how that factory's switch stands.
