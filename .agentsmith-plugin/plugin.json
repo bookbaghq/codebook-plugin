@@ -10,7 +10,7 @@
     "move_card", "update_card", "reorder_backlog", "assign_work", "assign_station_worker", "add_workflow", "edit_station", "hand_off_story", "next_work", "list_my_work",
     "work_orders", "create_work_order", "update_work_order", "update_order_item", "complete_milestone",
     "agent", "list_agents", "agent_versions", "edit_agent", "corrections", "project_skills", "source_guides",
-    "factory_memory", "save_memory", "decide_memory", "suggest_memory",
+    "factory_memory", "save_memory", "suggest_memory", "lessons", "decide_lesson",
     "outcomes", "report_outcome", "change_factory_setting",
     "claim_work", "get_instructions", "declare_work", "heartbeat_work", "run_note", "run_artifact", "run_tasks", "complete_work",
     "run_knowledge_index", "retrieve_run_knowledge", "prepare_run_here_git",

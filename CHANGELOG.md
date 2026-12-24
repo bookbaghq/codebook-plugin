@@ -3,6 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.63.0 (2026-12-23)
+
+For the CodeBook with one place for lessons. Release it after that CodeBook is live. With an older one the manager finds no `lessons` tool, and what agents suggest waits on the website.
+
+- **One place for what a factory learns.** `lessons` reads what an agent learned and what keeps going wrong, and `decide_lesson` puts each in the one place where it helps: a story that fixes the code, one agent's skill (after your yes), Factory memory, Manager memory, or nowhere. They replace `decide_memory` and `propose_fix_story`.
+- The manager is told how many lessons wait when it reads the factory guide.
+
 ## 0.62.3 (2026-12-23)
 
 For the CodeBook without rules. Release it after that CodeBook is live. With an older one nothing breaks: its rules still hold there, and the manager no longer offers to change them.
