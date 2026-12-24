@@ -19,7 +19,7 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 ### TokenFox Agent Monitoring
 
-Set up TokenFox under **Connections › Apps** in CodeBook. Use the factory's connection and leave sharing on.
+The **TokenFox** button on the factory's workflow in CodeBook switches it. A workflow made from a template has it on already.
 CodeBook marks the station claim with `agent_monitoring: true`. The plugin sends measurements
 back to CodeBook under that claim. CodeBook reconciles cumulative readings for the same monitored attempt before sending usage to TokenFox.
 No personal TokenFox key or global telemetry config is needed. Work outside the factory stays outside this feed.
@@ -443,7 +443,7 @@ The developer builds to them, tests its own work against each one and reports to
 it did not. The manager then routes the story as your workflow goes: a QA station (which tests the same criteria
 again), a person's station, Done or another station. A workflow with no QA station is not held to a second test.
 Nothing on this computer runs or reports "proofs" any more, and there are no recipes. TokenFox's pass/fail runner,
-reached through the factory's TokenFox connection (Connections), is a tool the manager may use when it judges it
+reached through the factory's TokenFox connection, is a tool the manager may use when it judges it
 useful, never a gate.
 
 ### What the manager does with a new issue
@@ -484,6 +484,8 @@ the code, one agent's skill after your yes, Factory memory, Manager memory, or n
 
 ## Connected apps and tools
 
+The plugin talks to CodeBook and to nothing else: MadeBook, TokenFox, FlagBook and every connected app are reached through CodeBook, which holds the connections. Each of them can also be connected to a coding tool on its own, without this plugin.
+
 After you choose factory work, the manager uses [connection skills](skills/factory-manager/references/factory-tools.md#connection-skills) for apps, MCP servers and REST recipes. It reads the selected service’s instructions and enabled endpoints through CodeBook. A long list can be paged or searched by exact tool name. CodeBook keeps the credentials and checks each call. The manager skips events that CodeBook already sends, including monitored TokenFox sessions.
 
 ## Project knowledge, policy and measurement
@@ -491,7 +493,7 @@ After you choose factory work, the manager uses [connection skills](skills/facto
 Each product owns one thing, by the owner's decision of 25 Nov 2026:
 
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
-- MadeBook supplies only the policy and approval constraints configured for this factory. If its PR verdict requests story risk, the manager can answer directly from the frozen story and matching publication [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk). TokenFox is optional. Configure the MadeBook manager connection separately from worker clients, or have an authorized admin enter the verified answer on the PR.
+- MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it. If its PR verdict requests story risk, the manager answers through CodeBook [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk).
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
 **Every change behind a feature flag.** Switch **Feature flags** on at the Factory floor, or ask the manager to. If the repository does not have [FlagBook's SDK](https://flagbook.work/sdk) yet, a story adds it first. From then on agents wrap each change, choose the flag's name and say it in the pull request, and a station cannot pass without it. FlagBook makes the flag from the pull request, on in testing and off in production, and you release it there. There is no key to paste. The plugin tells every session in that checkout, so work outside the factory follows the same rule.
