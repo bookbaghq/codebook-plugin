@@ -93,21 +93,16 @@ function artFor(s: CodebookStation): ArtName {
   if (/ship|deploy|merge|release|launch/.test(name)) return 'ship'
   if (/build|code|implement|develop|fix/.test(name)) return 'build'
   if (s.workerType === 'person') return 'approve'
-  if (s.workerType === 'outside') return 'here'
   return 'build'
 }
 
 function who(s: CodebookStation): string {
   // G2: story_status says per station who works its runs for this story.
   if (s.runs === 'here') return 'Agent · your Claude, this checkout'
-  if (s.runs === 'outside') return `Outside agent${s.workerName ? ` · ${s.workerName}` : ''}`
   switch (s.workerType) {
     case 'person':
       return s.isYou ? 'You · decide here' : `${s.workerName || 'A person'} · decides`
-    case 'outside':
-      return `Outside agent${s.workerName ? ` · ${s.workerName}` : ''}`
     case 'agent':
-    case 'crew':
       return 'Agent · your Claude, this checkout'
     case 'gate':
       return 'Waits for the parallel stations'
@@ -123,13 +118,13 @@ function look(s: CodebookStation, st: CodebookStory | null): { tone: Tone; label
     case 'passed':
       return { tone: 'done', label: '✓ Done' }
     case 'running':
-      return { tone: 'running', label: s.runs === 'outside' ? 'Running outside' : 'Running here' }
+      return { tone: 'running', label: 'Running here' }
     case 'with_outside_agent':
       if (s.isCurrent && st?.leaseExpired) return { tone: 'person', label: 'Claim lapsed' }
       if (s.isCurrent && st?.waitingClaimed) {
         return st.waitingClaimedByYou ? { tone: 'running', label: 'Running here' } : { tone: 'running', label: 'Taken by an agent' }
       }
-      return s.runs === 'outside' ? { tone: 'waiting', label: 'Waiting for an agent' } : { tone: 'running', label: 'Ready to run here' }
+      return { tone: 'running', label: 'Ready to run here' }
     case 'testing':
       return { tone: 'running', label: 'Testing' }
     case 'queued':
@@ -442,8 +437,6 @@ export async function drawPane($: EngineInterface, e: RenderInput): Promise<Rend
                   ? 'Ready to run here: the manager in the chat starts it (or press Work it here).'
                   : st.waitingOn === 'checks'
                     ? 'Being checked at several stations at once: the manager in the chat starts them together.'
-                  : st.waitingOn === 'outside_agent'
-                    ? 'Waiting for an outside agent.'
                     : st.waitingOn === 'person'
                       ? 'Waiting for a person.'
                       : st.inBacklog

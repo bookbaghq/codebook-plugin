@@ -21,7 +21,7 @@ export type CodebookStation = {
   state: string
   run: number | null
   summary: string | null
-  /** Who works this station's runs for this story (story_status.run_location.stations): here (a connected session), person, outside, gate, factory or none. */
+  /** Who works this station's runs for this story (story_status.run_location.stations): here (a connected session), person, gate, factory or none. */
   runs: string | null
   isCurrent: boolean
 }
@@ -31,7 +31,7 @@ export type CodebookStory = {
   stations: CodebookStation[]
   finished: string | null
   inBacklog: boolean
-  waitingOn: 'person' | 'outside_agent' | 'runner' | 'review' | 'checks' | null
+  waitingOn: 'person' | 'runner' | 'review' | 'checks' | null
   waitingRun: number | null
   waitingOnYou: boolean
   waitingClaimed: boolean
