@@ -21,7 +21,7 @@
   "complete_milestone": ["factory!","order!","milestone!","note"],
   "complete_work": ["run!","fence!","outcome!","summary!","cause","url","model","measurements","activity","verification","tokens","artifacts","commands","handoff","not_verified","reserved","no_flag_because","format"],
   "confirm_stories": ["proposal!","factory","stories","run_location","start","since"],
-  "connect_workflow_skills": ["factory!","workflow","folder","in_folder","new_folder_name","add_repository","remove_repository","owner_approval"],
+  "connect_workflow_skills": ["factory!","workflow","move_from","folder","in_folder","new_folder_name","add_repository","remove_repository","owner_approval"],
   "corrections": ["factory!","workflow","story","station","agent","version","cause","source","since","reported","limit"],
   "create_agent": ["factory!","workflow","name!","specialty!","skill!","role"],
   "create_api_token": ["name!","scopes","expires_in_days"],
@@ -113,5 +113,5 @@
   "use_connection": ["factory!","connection!","tool!","arguments"],
   "wait_for_story": ["story!","on!","reason!"],
   "work_orders": ["factory!","order","status"],
-  "workflow_skills": ["factory!","workflow","repository"]
+  "workflow_skills": ["factory!","workflow","repository","include_folders"]
 }

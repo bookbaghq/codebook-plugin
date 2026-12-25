@@ -161,5 +161,7 @@ test('CodeBook\'s decisions bring the same notes as in Claude Code', () => {
     tool_response: { content: 'approve is true or false.', is_error: true, structured: null }, run: lead(),
   })
   assert.match(refused.hookSpecificOutput.additionalContext, /older than the server/)
+  assert.match(answered('workflow_skills', {}, { workflows: [{ connected: true }] }, lead()), /include_folders: true.*owner approval/)
+  assert.match(answered('decide_lesson', {}, { went_to: 'skill', skill_change: { state: 'draft' } }, lead()), /draft.*not live.*agent_versions/)
   assert.equal(answered('list_factories', {}, { factories: [] }, lead()), null)
 })

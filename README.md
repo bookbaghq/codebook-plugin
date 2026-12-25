@@ -547,6 +547,20 @@ agent learned or what keeps going wrong. The manager reads it first and saves a 
 (`factory_memory`, `save_memory`, `suggest_memory`). It puts each lesson in the one place where it helps: a story that fixes
 the code, one agent's skill after your yes, Factory memory, Manager memory, or nowhere (`lessons`, `decide_lesson`).
 
+**Teaching an agent.** Use `decide_lesson { factory, lesson, goes_to: "skill", agent }` with the owner's approval
+to change how one agent works. The change applies to this workflow by default. Use `goes_to: "every_agent"` for
+a fact that belongs in Factory memory. Check `skill_change.state` on a skill change. A `waiting` or `draft`
+change is not live. After `released`, refresh `agent_versions { factory, agent }` to verify what new runs use.
+Runs already underway keep their original instructions.
+
+**Moving workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see the
+current SkillBook folder and possible destinations. With the owner's approval, use
+`connect_workflow_skills { factory, workflow, move_from, folder }`. Set the optional `move_from` to that workflow's
+`folder_id` from the read so the move stops if the connection has changed. Set `folder` to an eligible destination
+ID or supply `new_folder_name` instead to create a folder. Within the same factory, SkillBook moves the workflow's
+existing skills with their IDs, files, history and pending changes. It unlinks the previous folder and leaves
+unrelated files in place. Omit `move_from` on a first connection, which sets up the skills in the chosen folder.
+
 **Plugins.** MadeBook, Feature flags, TokenFox and the plugins you add each teach the agents how to use them. That text is in
 the factory's memory. An agent sees one line for each and opens the one its work needs. It gives no permission. You add and
 change plugins under Connections › Plugins, or ask the manager, who needs your yes (`factory_plugins`, `save_plugin`, `remove_plugin`).

@@ -15,6 +15,26 @@ export function hostGuidance(tool, reply) {
     if (reply.state !== 'ready' || !reply.agent?.instructions) return 'No usable skill was returned. Report the gap.'
     return 'Use the returned agent instructions, task and rules within existing authority. A station keeps its own frozen brief.'
   }
+  if (tool === 'workflow_skills' && Array.isArray(reply.workflows)) {
+    if (reply.in_skillbook === false || !reply.workflows.some(w => w?.connected === true && !w.kept_in)) return null
+    const choose = Array.isArray(reply.folders)
+      ? 'choose an eligible folder by ID or name a new one.'
+      : 'list destinations with workflow_skills { factory, workflow, include_folders: true }.'
+    return 'To change a connected workflow’s folder within the same factory, ' + choose +
+      ' Use connect_workflow_skills with owner approval. Set move_from to the workflow’s current folder_id to guard against a stale selection. SkillBook moves the existing skills and their history and unlinks the old folder. Do not recreate the skills.'
+  }
+  if (tool === 'lessons' && Array.isArray(reply.waiting) && reply.waiting.length) {
+    return 'Use decide_lesson with goes_to: "skill" for how one agent works, with owner approval. Use goes_to: "every_agent" for facts every station needs in Factory memory.'
+  }
+  if ((tool === 'decide_lesson' && reply.went_to === 'skill') || (tool === 'edit_agent' && reply.skill_change)) {
+    const state = reply.skill_change?.state
+    if (state === 'released') return 'Skill released. Refresh agent_versions to verify what new runs use. Existing runs keep their frozen briefs.'
+    if (state === 'waiting' || state === 'draft') {
+      return (state === 'waiting' ? 'The skill change is waiting for approval' : 'The skill change is a draft') +
+        ' and is not live. Check skill_change.state and refresh agent_versions after release.'
+    }
+    return 'Release is unconfirmed. Check skill_change.state and verify the running version with agent_versions.'
+  }
   if (tool === 'complete_work' && reply.recorded) {
     if (reply.verification_queued === false || reply.cases_queued === false) return 'Completion recorded. Report the delivery gap. Do not repeat the station.'
     return 'Refresh story_status and the guide. Check report delivery and waiting lessons.'

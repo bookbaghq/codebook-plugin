@@ -55,6 +55,15 @@ test('a session is told once that the plugin is new, and which repository its fo
   assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir() }), null)
 })
 
+test('Codex adds workflow and lesson guidance without authorizing a write', t => {
+  const data = temporary(t)
+  for (const tool of ['connect_workflow_skills', 'decide_lesson']) assert.equal(before(data, tool, {}), null)
+  const read = after(data, 'workflow_skills', {}, { workflows: [{ connected: true }] })
+  assert.match(read.additionalContext, /include_folders: true.*owner approval/)
+  const edit = after(data, 'decide_lesson', {}, { went_to: 'skill', skill_change: { state: 'waiting' } })
+  assert.match(edit.additionalContext, /not live.*agent_versions/)
+})
+
 test('a saved guide survives refused or unreadable answers, advances on success and resets on compaction', t => {
   const data = temporary(t)
   assert.deepEqual(before(data, 'next_work', { factory: 'f1' }).updatedInput, { factory: 'f1', since: 'none' })
