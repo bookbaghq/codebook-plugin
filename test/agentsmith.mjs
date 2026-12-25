@@ -66,6 +66,7 @@ test('the workflow this agent was given goes with its calls, and each new story 
   // What the model no longer has is asked for again, whole.
   onShorter({ run: lead() })
   assert.equal(sent('next_work', {}).since, 'none')
+  assert.doesNotMatch(answered('next_work', {}, { work: null, guide: guide('rules:000001 memory:000002 version:-', { changed: ['rules', 'memory'] }) }, lead()) ?? '', /factory changed/)
 })
 
 test('a station reports what its loop used since the claim, with the helpers it started', () => {

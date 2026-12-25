@@ -48,5 +48,7 @@ export function readIn(answer) {
 export function changedLine(answer) {
   const guide = answer?.guide ?? answer
   if (!Array.isArray(guide?.changed) || guide.changed.length === 0) return null
+  // The revision names every part, and the version last. With all of them there is nothing older to replace.
+  if (guide.changed.length === String(guide.revision).split(' ').length - 1) return null
   return `The factory changed since you last read it (${guide.changed.join(', ')}). What this answer says replaces what you read before.`
 }
