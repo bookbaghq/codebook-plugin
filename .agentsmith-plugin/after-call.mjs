@@ -1,10 +1,10 @@
 // After every tool call: CodeBook's claims are kept, and the notes the plugin adds to CodeBook's answers in Claude Code
 // are added here too. Only CodeBook's structured answers decide.
 import { claimOf, expiresOf } from '../hooks/guard/guard.ts'
-import { governanceNote } from '../hooks/guard/governance.ts'
-import { staleToolNote } from '../hooks/connector/stale.ts'
-import { changedLine, isCompleted, readIn } from '../hooks/phases/calls.ts'
-import { hostGuidance } from '../hooks/phases/notes.ts'
+import { governanceNote } from '../hooks/shared/notes.mjs'
+import { staleToolNote } from '../hooks/shared/notes.mjs'
+import { changedLine, isCompleted, readIn } from '../hooks/shared/calls.mjs'
+import { hostGuidance } from '../hooks/shared/notes.mjs'
 import { TOOLS, claimOfRun, claims, drop, guides, helpers, stations } from './runs.mjs'
 
 const RENEWS = ['heartbeat_work', 'run_note', 'run_artifact', 'run_tasks', 'declare_work']

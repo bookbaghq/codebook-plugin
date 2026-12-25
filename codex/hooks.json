@@ -1,0 +1,17 @@
+{
+  "description": "CodeBook: says when a folder belongs to a factory, and gives the model only what changed there with every new story.",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "^mcp__.*codebook.*__(factory_guide|next_work)$", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "^mcp__.*codebook.*__", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+    ],
+    "PostCompact": [
+      { "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+    ]
+  }
+}

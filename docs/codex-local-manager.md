@@ -1,6 +1,6 @@
 # Codex local factory manager
 
-An interactive Codex manager uses the same [connection skills](../skills/factory-manager/references/factory-tools.md#connection-skills) as Claude Code. The server supplies the lookup in `factory_guide`. The local supervisor does not fetch every app’s instructions or give workers manager permissions.
+This is the supervisor for work that goes on without a conversation. For Codex in a conversation install the plugin itself: see [In Codex](../README.md#in-codex).
 
 When an owned story or pull request finishes, tell the person which one and what passed as soon as the result is available. Identify any outstanding review and continue other eligible work. Before starting dependent work, check its current prerequisites, approvals and ownership in CodeBook.
 
@@ -91,11 +91,11 @@ The protected signer requires macOS, an available Swift toolchain and an unlocke
 
 ## Repository governance
 
-Read [repository governance](../skills/factory-manager/references/review-and-recovery.md#repository-governance) after the factory choice. Compare the host and connected app requirements before assigning work. Recheck on changed lease responses and before publication. Workers hand the original receipt to the manager. For a required independent agent review with no matching station, use a separate read-only reviewer following [the reviewer instructions](../agents/governance-reviewer.md) when permitted. If the manager cannot delegate, keep the requirement open. The supervisor never supplies a human approval.
+Read `codebook_skill { chapter: "plugins" }` after the factory choice. Compare the host and connected app requirements before assigning work. Recheck on changed lease responses and before publication. Workers hand the original receipt to the manager. For a required independent agent review with no matching station, use a separate read-only reviewer following [the reviewer instructions](../agents/governance-reviewer.md) when permitted. If the manager cannot delegate, keep the requirement open. The supervisor never supplies a human approval.
 
 ## Project knowledge, policy and measurement
 
-A Codex station worker follows the same [knowledge contract](../skills/factory-manager/references/knowledge-contract.md) as Claude Code. The supervisor's station prompt carries it in short form.
+A Codex station worker reads as much as a Claude Code one. The supervisor's station prompt says it in short form.
 
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
 - MadeBook supplies only the policy and approval constraints configured for this factory.
@@ -111,9 +111,9 @@ codex mcp list
 python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 ```
 
-`codex mcp list` must show the signed-in `codebook` server. In a Codex session, `/mcp` lists the tools that connection really offers: look for `run_knowledge_index`, `retrieve_run_knowledge`, `factory_memory` and `suggest_memory`. `status` reports the running supervisor, whose version is the `version` in the `.claude-plugin/plugin.json` of the package it was started from. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. The contract and the station prompt above are in package source from 0.34.0. A running supervisor uses them only after you stop it and start it again from that package.
+`codex mcp list` must show the signed-in `codebook` server. In a Codex session, `/mcp` lists the tools that connection really offers: look for `run_knowledge_index`, `retrieve_run_knowledge`, `factory_memory` and `suggest_memory`. `status` reports the running supervisor, whose version is the `version` in the `.claude-plugin/plugin.json` of the package it was started from. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. A running supervisor uses a new package only after you stop it and start it again from there.
 
-**The contract as a Codex skill.** From the package, `node skills/factory-manager/scripts/read-knowledge-guidance.mjs project codex` prints the file for `.agents/skills/codebook-knowledge-contract/SKILL.md`. You place the file yourself, never over one you already have. The file enables no connector and gives no identity, permission or tool. The connected manager in Codex or ChatGPT presents pending owner questions and applies your answer to the change you reviewed. Claude Code provides the Factory pane, `/factory` commands and a shell hook for direct Git publication.
+The connected manager in Codex or ChatGPT presents pending owner questions and applies your answer to the change you reviewed. Claude Code adds the Factory pane, `/factory` commands and a guard on direct Git publication.
 
 ## Station usage
 

@@ -1,4 +1,4 @@
-# CodeBook for Claude Code
+# CodeBook for Claude Code, Codex and AgentSmith
 
 CodeBook is the factory's record and rulebook; this plugin is how Claude Code, Codex and AgentSmith work its stations.
 
@@ -12,9 +12,12 @@ the same story moving, live.
 
 For a dedicated Codex manager on your signed-in ChatGPT plan, see the [local Codex manager guide](docs/codex-local-manager.md).
 
+How the package is put together, and what each program can do, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 In a connected checkout, the first question for each new coding job is **Use the factory for this?**
 Claude Code and interactive Codex wait for your answer before asking about scope, the workflow or a build folder.
 Choose **No** to work directly. Choose **Yes** to start the factory workflow.
+When the factory has several workflows, the next question is **Which workflow is this for?** Your answer holds for the session.
 An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.
 
 ### TokenFox Agent Monitoring
@@ -145,7 +148,29 @@ You can also install in one shell command with `claude plugin install codebook -
 
 An owner or admin opens **Plugins** and installs **CodeBook**. Then connect your CodeBook account and switch the plugin on for an agent, on the agent's own **Plugins** tab. AgentSmith reads this repository itself and takes each new version by itself, so there is nothing to update by hand.
 
-An agent there gets the manager skill with its files, the factory worker and the governance reviewer as helper agents, CodeBook's tools, and the plugin's hooks. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): the tools an agent starts with (the rest can be switched on), a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
+An agent there gets the skills, the factory worker and the governance reviewer as helper agents, all of CodeBook's tools, and the plugin's hooks. It has its factory and its workflow from AgentSmith. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
+
+### In Codex
+
+```bash
+codex plugin marketplace add bookbaghq/codebook-plugin
+```
+
+```bash
+codex plugin add codebook@codebook
+```
+
+```bash
+codex mcp login codebook
+```
+
+Start a new Codex session. Codex leaves a plugin's hooks out until you have looked at them: type `/hooks` and trust CodeBook's, or open **Settings › Hooks** in the app. The hook says when a folder belongs to a factory and brings what changed there with every story. It calls nothing over the network. Without it the skills do the same, only by words. Codex asks you again after an update that changes the hook.
+
+For work that goes on without a conversation there is the [local Codex manager](docs/codex-local-manager.md).
+
+### The first time
+
+Ask for **CodeBook setup**, or type `/codebook:setup` in Claude Code. It signs you in, finds the factory for the folder you are in, asks where its code is, and shows what waits for you.
 
 ## Update
 
@@ -194,7 +219,7 @@ do what you can do on app.codebook.work.
 | `/factory list` | The factories you can see, each with its warehouse. |
 | `/factory backlog Payments` | List up to 15 stories waiting to enter a station. Each row includes a follow command and any pending work-order item. Choose **View backlog** in the Factory pane and use **Next page** to browse there. Use the printed next-page command or add `--workflow "Release QA"` to select another workflow. |
 | `/factory follow #57 Payments` | Follows a story in a workflow or in its backlog. Use the story ID from the backlog list to follow across workflows. |
-| `/factory here` / `/factory cloud` / `/factory overnight` | Answer in one line that every station is worked by your session now, and change nothing. There is nothing to choose. |
+| `/factory use wf12` / `/factory use Payments wf12` | Which workflow this session works in. The plugin sends it with every call after that. |
 | `/factory stop` | Stops following; the story keeps moving on app.codebook.work. |
 | `/factory outside` / `/factory inside` | In a factory's checkout: work outside the factory for this session (no story first, no question before a push), or through it again. Add `always` for every session on this computer. |
 | `/factory folders`, `/factory folder <owner/repo> <path>`, `/factory computer` | Your build folders and other settings on this computer, kept here only (see "Code on your computer"). |
@@ -267,6 +292,14 @@ The shell hook that intercepts a direct `git push`, `gh pr create` or `gh pr mer
 Codex reads the manager's instructions from CodeBook through `checkout_factory` and `factory_guide`.
 An owner or admin can also use `propose_agents_block` to prepare a draft pull request with the Factory's
 instructions for the repository's `AGENTS.md`. Codex reads that file at the start of each run.
+
+## Every story starts from the factory as it is now
+
+A factory changes while people work: somebody edits a column, an agent gets a better skill, a decision is saved. So the session looks again with every story it begins. It sends CodeBook the mark of what it read last, and gets back only what changed: columns, agents, memory, lessons, settings, connections or tools. That replaces what it had. A story that is being worked keeps the brief it started with.
+
+How to use CodeBook comes from CodeBook too, in short chapters the session opens when it needs them. So the plugin has no manual of its own that could grow old.
+
+**Change the factory itself.** Say what should be different: "add a security review after Build", "QA should also test on a phone". The session reads the workflow, says what will change, asks for your yes, and changes it (skill `change-factory`).
 
 ## How a story flows
 
@@ -490,29 +523,21 @@ change plugins under Connections › Plugins, or ask the manager, who needs your
 
 The plugin talks to CodeBook and to nothing else: MadeBook, TokenFox, FlagBook and every connected app are reached through CodeBook, which holds the connections. Each of them can also be connected to a coding tool on its own, without this plugin.
 
-After you choose factory work, the manager uses [connection skills](skills/factory-manager/references/factory-tools.md#connection-skills) for apps, MCP servers and REST recipes. It reads the selected service’s instructions and enabled endpoints through CodeBook. A long list can be paged or searched by exact tool name. CodeBook keeps the credentials and checks each call. The manager skips events that CodeBook already sends, including monitored TokenFox sessions.
+After you choose factory work, the manager reaches apps, MCP servers and REST recipes through CodeBook. It reads the selected service’s instructions and enabled endpoints through CodeBook. A long list can be paged or searched by exact tool name. CodeBook keeps the credentials and checks each call. The manager skips events that CodeBook already sends, including monitored TokenFox sessions.
 
 ## Project knowledge, policy and measurement
 
 Each product owns one thing, by the owner's decision of 25 Nov 2026:
 
 - CodeBook owns development knowledge: the frozen brief, repository guidance, test procedures, verified lessons and execution evidence.
-- MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it, and you choose there when it runs. While its guardrail **Compare story risk with code risk** is on, MadeBook asks for the rating on the story, and the manager answers through CodeBook [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk).
+- MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it, and you choose there when it runs. While its guardrail **Compare story risk with code risk** is on, MadeBook asks for the rating on the story, and the manager answers through CodeBook.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
 **Every change behind a feature flag.** Switch **Feature flags** on with its button on a workflow, or ask the manager to. From then on Codex, Claude Code or AgentSmith does this for each change there: it downloads [FlagBook's SDK](https://flagbook.work/sdk) when the repository has none, looks for a flag it can use again, makes one before it writes the code, tests with the flag on and off, and saves where the flag is in the code (`find_flags`, `create_flag`, `save_flag_code`, `retire_flag`). A station that writes code cannot pass without it, or without a reason why nobody can notice the change. The flag is on in testing and off in production, and you release it in FlagBook. There is no key to paste. Off, agents are told nothing about flags.
 
-The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. When the run taught it something the next agent should know, it suggests a memory, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and Manager memory is never handed to a worker.
+A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one named document, page by page. When the run taught it something the next agent should know, it suggests a memory. The package holds no project knowledge of its own, and Manager memory is never handed to a worker.
 
-| | Where it stands |
-| --- | --- |
-| Shipped in CodeBook | A claimed brief carries `knowledge`, and the connector answers `run_knowledge_index` and `retrieve_run_knowledge`. Since 20 Dec 2026 the brief also carries `memory`, and the connector answers `factory_memory` and `suggest_memory`. A CodeBook with `factory_plugins` also puts the plugins' `skills` in it. |
-| In this package's source | The contract, its selector and both skill projections, from version 0.34.0. |
-| Decided, not yet shipped | MadeBook as the only home of policy and approvals. A factory linked to MadeBook can still receive its governed brief the earlier way, so follow what the current brief and tools return. The self-fixing rule for tool problems is a separate story and is not in this package yet. |
-
-**Check what you have.** `claude plugin list` shows the installed version of **codebook@codebook**, and `claude plugin details codebook@codebook` its skill and agent. In a session, `/mcp` → **plugin:codebook:codebook** lists the tools the connector really offers you. A change in this package's source is not a release, and a release is not an update of your installed copy: each needs its own evidence. The contract is in your installed plugin only when that list shows 0.34.0 or later, after the steps under [Update](#update).
-
-**A session without the plugin.** `node skills/factory-manager/scripts/read-knowledge-guidance.mjs project claude_code` prints the contract as a skill for `.claude/skills/codebook-knowledge-contract/SKILL.md`, and `project codex` for `.agents/skills/codebook-knowledge-contract/SKILL.md`. Add `--path` to print the path. The command writes nothing: you place the file, and never over one you already have. The file enables no connector and gives no identity, permission or tool. A CodeBook agent's own skills are projected by CodeBook's `project_skills`, not by this command.
+**Check what you have.** `claude plugin list` shows the installed version of **codebook@codebook**, and `claude plugin details codebook@codebook` its skills and agents. In a session, `/mcp` → **plugin:codebook:codebook** lists the tools the connector really offers you.
 
 ## Permissions
 
@@ -561,29 +586,26 @@ story, approving, sending back and changing a factory still go through your prom
 
 ## What is in this repository
 
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the six phases, the folders and what each program can do. In short:
+
 | Path | What it is |
 | --- | --- |
+| `skills/`, `agents/` | What the model reads: `setup`, `factory-manager`, `change-factory`, the station worker and the reviewer. For all three programs. |
+| `hooks/` | Claude Code: the Factory pane, `/factory`, the questions, what changed with every story, the guard on pushes. |
+| `hooks/shared/` | What all three programs use, in plain JavaScript. |
+| `.codex-plugin/`, `codex/`, `.agents/plugins/` | Codex: the manifest, the hook, the marketplace. |
+| `.agentsmith-plugin/` | AgentSmith: the hooks and a note for its agents. |
+| `.claude-plugin/`, `types/` | Claude Code: the manifest, the marketplace, the icon and the pane's state. |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
-| `hooks/` | The Factory pane, `/factory` and the repository guard (a Claude Code hooks module): `register.tsx`, `pane.tsx`, `factory.ts`, `connector.ts`, `guard.ts`, `resolve.ts` (what git and gh decide for a push), `checkout.ts` (a checkout that knows its factory: the lookup, the note for the session and the question before a push), `local.ts` (your settings on this computer: build folders and runs at once; the build-folder question and the notes beside the manager's answers), `continuation.ts` (the stories, workflow and work orders a session follows), `work-order-report.ts` (`/factory report`), `your-computer.ts` (`/factory folder`, `folders` and `computer`), and `art.ts` (the illustrations, small WebP). |
-| `skills/factory-manager/` | The manager skill Run here follows: the code on your computer, stories, stations, what it decides and when it needs a decision or information from you, taking the next story, narration. |
-| `skills/factory-manager/references/knowledge-contract.md` | The knowledge contract both clients follow: who owns what, bounded reads, gap reports and absent tools. It holds no project knowledge. |
-| `skills/factory-manager/scripts/knowledge-contract.mjs`, `read-knowledge-guidance.mjs` | The contract's selector: it reads the advertised tools and CodeBook's answers on standard input and names the next step, and prints the contract as a skill file. No connector or model call. |
-| `agents/factory-worker.md` | The sub-agent that works one station run here as that station's agent, testing on a local copy of the app it builds itself. |
-| `test/typecheck.mjs` | Runs TypeScript 5.6.3 over `hooks/`, `types/` and `test/` with `tsconfig.json` against the `claude-code` declarations of the Claude Code installed here, and fails on any error. |
-| `tsconfig.json` | The type-check options the `claude-code` declarations give a hooks module. |
-| `test/rule-texts.mjs` | Tests host guidance, delivery, consent and permission boundaries with plain Node. It also runs `test/knowledge-contract.mjs` and `test/connector-tools.mjs`. |
-| `test/connector-tools.mjs`, `test/fixtures/connector-tools.json` | Every CodeBook tool the hooks, scripts, skills and agents name exists on the connector, with the arguments they give. The recorded list is refreshed from a local CodeBook's `tools/list` with `test/support/record-connector-tools.mjs`. |
-| `test/knowledge-contract.mjs`, `test/support/knowledge-stand-in.mjs` | The knowledge contract for both clients against a stand-in CodeBook: the same instructions everywhere, bounded reads, a changed source, withdrawn access, gap reports and absent tools. No model call. |
-| `types/index.d.ts` | The pane's state contract. |
-| `test/` | Tests for `claude plugin test`. |
-| `.claude-plugin/` | The plugin manifest, the marketplace file and the icon. |
+| `scripts/` | The local Codex manager and its usage reporter. |
+| `test/` | `*.test.tsx` run with `claude plugin test`, `*.mjs` with Node, `*.py` with Python. |
 
 ## Develop
 
 ```bash
 claude plugin validate .
 node scripts/test-factory.mjs --typecheck
-node --test test/rule-texts.mjs
+node --test test/*.mjs
 claude --plugin-dir .
 ```
 
@@ -592,6 +614,8 @@ The local test command type-checks the plugin before running its native tests. R
 The check uses Claude Code declarations from its plugin-authoring skill or a `claude-code.d.ts` selected through
 `CLAUDE_CODE_TYPES`. It reports which declarations it used, including when it falls back to the newest cached version,
 or where it looked if none were found.
+
+`test/codex.mjs` runs the installed Codex in a throwaway home, with a stand-in model and a stand-in CodeBook. `test/connector-tools.mjs` checks every CodeBook tool this package names against the connector's own list. Record that list from a local CodeBook's `tools/list` with `test/support/record-connector-tools.mjs`.
 
 `scripts/art.sh <folder of PNGs>` rebuilds `hooks/pane/art.ts` from the illustrations.
 

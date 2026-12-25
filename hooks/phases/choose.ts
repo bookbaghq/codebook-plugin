@@ -6,13 +6,11 @@
 
 import type { EngineInterface } from 'claude-code'
 
+import { WORKFLOW_QUESTION } from '../shared/asking.mjs'
 import { KEEP_MS, checkoutOf, knownFor, stored } from './repository'
 import type { Known, Place } from './repository'
 
 const STORE_CHOICE = 'workflow-1:'
-
-/** The question, word for word: only this one is heard as the person's choice. */
-export const WORKFLOW_QUESTION = 'Which workflow is this for?'
 
 export type Choice = { factory: string; workflow: string; name: string }
 

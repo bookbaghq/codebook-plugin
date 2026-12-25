@@ -1,6 +1,6 @@
 // The repository guard (G5 decision 6): while this session works a CodeBook run, a `git push` or `gh pr create`
 // may reach only the repositories that run's brief lists. These helpers read a shell command for the pushes and
-// pull requests it would make and name the repository each one reaches; register.tsx decides. What they cannot read
+// pull requests it would make and name the repository each one reaches; judge.ts decides. What they cannot read
 // with confidence they answer `null`, and the guard refuses rather than guesses.
 
 import type { CodebookClaim } from '../../types'
@@ -379,7 +379,7 @@ const SCRIPT_RUNNERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'sou
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun'])
 const NPM_SHORTHANDS = new Set(['test', 't', 'start', 'stop', 'restart'])
 
-/** The home folder at the start of a path: `~`, `$HOME` or `${HOME}` (register.tsx expands them). */
+/** The home folder at the start of a path: `~`, `$HOME` or `${HOME}` (resolve.ts expands them). */
 export const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/
 
 /** git's own options that take the next word as their value. */

@@ -1,5 +1,5 @@
 // Where a push or pull request really goes, and whether something that does not say "push" pushes anyway: the
-// repository guard's lookups (register.tsx decides). guard.ts reads the command's words; this asks git, gh, the files
+// repository guard's lookups (judge.ts decides). guard.ts reads the command's words; this asks git, gh, the files
 // and the session's shell what those words mean, the way git and gh themselves would resolve them:
 //
 //   git push (no remote)         branch.<name>.pushRemote, then remote.pushDefault, then branch.<name>.remote, then origin

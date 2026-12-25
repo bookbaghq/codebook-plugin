@@ -12,6 +12,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { call } from '../connector/connector'
+import { remoteOf } from '../shared/asking.mjs'
 
 /** What `checkout_factory` answers, as far as this module reads it. */
 export type CheckoutAnswer = {
@@ -46,29 +47,6 @@ export const KEEP_MS = 30 * 24 * 3600 * 1000
 const RETRY_MS = 5 * 60 * 1000
 const GIT_MS = 3000
 const FOLDER_MS = 60 * 1000
-
-/** `{ host, name }` from an origin in any spelling; null for a folder, a bundle or anything that is not a host's repository. */
-export function remoteOf(origin: string): { host: string; name: string } | null {
-  const text = origin.trim()
-  if (text === '' || /\s/.test(text)) return null
-  let host = ''
-  let path = ''
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(text)
-  const scp = url ? null : /^(?:[^@/:]+@)?([A-Za-z0-9.-]+):(?!\/)(.+)$/.exec(text)
-  if (url) {
-    if (!/^(?:https?|ssh|git|git\+ssh):/i.test(text)) return null
-    host = url[1] ?? ''
-    path = url[2] ?? ''
-  } else if (scp) {
-    host = scp[1] ?? ''
-    path = scp[2] ?? ''
-  } else return null
-  const segments = path.replace(/\/+$/, '').replace(/\.git$/i, '').split('/').filter(part => part !== '')
-  if (segments.length < 2 || segments.some(part => !/^[A-Za-z0-9._~-]+$/.test(part))) return null
-  host = host.toLowerCase().replace(/^www\./, '')
-  if (host === 'ssh.github.com') host = 'github.com'
-  return { host, name: segments.join('/') }
-}
 
 // Module memory: rebuilt after a reload from the store and the next prompt.
 const folders = new Map<string, { at: number; checkout: Checkout | null }>()

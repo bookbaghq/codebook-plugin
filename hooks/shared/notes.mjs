@@ -1,0 +1,115 @@
+// The plugin's notes beside CodeBook's answers, the same in every host. Only CodeBook's structured decisions count: its
+// text is never repeated as an instruction, no agent is chosen here and no permission given.
+
+/** What an answer asks of the host, in one line. */
+export function hostGuidance(tool, reply) {
+  if (!reply || typeof reply !== 'object') return null
+  if (tool === 'factory_guide') {
+    if (reply.delegation?.version === 1) {
+      const pending = Number(reply.lessons?.waiting) || 0
+      return 'Request the CodeBook project agent with delegation.request and assignment project. Follow its handoffs.' +
+        (pending ? ' Put ' + pending + (pending === 1 ? ' waiting lesson' : ' waiting lessons') + ' in place with the improve assignment.' : '')
+    }
+    if (!reply.assignment) return null
+    if (reply.state === 'needs_consent') return 'Ask in chat before requesting a one-time helper. No station settings change.'
+    if (reply.state !== 'ready' || !reply.agent?.instructions) return 'No usable skill was returned. Report the gap.'
+    return 'Use the returned agent instructions, task and rules within existing authority. A station keeps its own frozen brief.'
+  }
+  if (tool === 'complete_work' && reply.recorded) {
+    if (reply.verification_queued === false || reply.cases_queued === false) return 'Completion recorded. Report the delivery gap. Do not repeat the station.'
+    return 'Refresh story_status and the guide. Check report delivery and waiting lessons.'
+  }
+  if (tool !== 'claim_work' || !reply.brief?.run_here?.execution) return null
+  let note = 'Follow the frozen execution skill in the authorized sandbox. Report missing capabilities. '
+  if (reply.agent_monitoring !== true || reply.reporting_version !== 2) return note + 'Omit verification fields.'
+  note += 'Send measured checks once on complete_work. CodeBook links monitored usage to the story. Skip duplicate reports. Use TokenFox completed_work for story and PR usage when enabled.'
+  if (reply.native_usage_version === 1) {
+    note += ' Claude Code automatically reports cumulative usage for confirmed requests, even after interruption. It retries after restart or reconnect.' +
+      ' CodeBook counts each request once across resume and completion. A replacement claim counts separately.' +
+      ' Start local helpers inside this claim and wait for them. Record the exact PR on its publishing run. The meter includes helpers and estimates supported subscription costs.' +
+      ' Leave missing readings unknown and never submit tokens manually.'
+  }
+  if (reply.verification_contract?.harness === true) note += ' Set verification.harness to agentsmith for AgentSmith checks. Keep activity.agent with the session that held the claim.'
+  if (reply.verification_contract?.cases === true) note += ' Include sanitized cases, tester, plan and where_ran.'
+  return note
+}
+
+/** What MadeBook's guardrails, as CodeBook hands them over, ask of this loop. */
+export function governanceNote(tool, reply, main) {
+  if (tool === 'factory_guide' && main && reply?.connections?.apps) {
+    return 'For each target, read factory_guide with governance: true before planning. Match governance services by service_id. Read their skills and live requirements before assigning work.'
+  }
+  if (tool === 'factory_guide' && reply?.host) return 'Combine the host rules with connected app requirements. Unavailable sections are unknown. Check the actual target again before publication.'
+  const g = reply?.governance
+  if (!g || !['claim_work', 'declare_work', 'heartbeat_work'].includes(tool)) return null
+  if (g.state === 'unavailable') return 'Governance could not be verified. Tell the manager and recheck before publication.'
+  const actions = Array.isArray(g.actions) ? g.actions : []
+  if (!g.changed && actions.length === 0) return null
+  const notes = ['Review current governance with the manager before publication. Replan changed requirements.']
+  if (actions.includes('stop_publication')) notes.push('Stop publication and resolve the blocking rule.')
+  if (actions.includes('independent_review')) notes.push('The manager should assign an independent reviewer for this commit, using a temporary reviewer (codebook:governance-reviewer) when the workflow has none.')
+  if (actions.includes('human_review') || actions.includes('security_review')) notes.push('Route required human approvals to eligible people. Agent feedback cannot satisfy them.')
+  return notes.join(' ')
+}
+
+// A CodeBook call refused because the session's tool list is older than the server (SD-392).
+//
+// A session keeps the connector's tool schemas it loaded when it connected. When CodeBook later gives a tool an object
+// or boolean argument (ask_person's proposed_action, answer_question's approve), an older schema still declares no such
+// field, so the client sends the value as a JSON string and the server refuses it ("proposed_action is { tool, args }.",
+// "approve is true or false."). Nothing in that refusal says why. This adds one line to the refused call's context:
+// the tool list is out of date. A fork of the conversation does not refresh it (sessions share one cached list) and the
+// desktop reconnect refuses a server that is already connected, so the note names what does work: for an owner approval,
+// the question the CodeBook guard writes (answer_question with approve); otherwise the server's announced change or a
+// new app process. It never sends the person to click anything (owner, 6 Dec 2026).
+
+/** The server's own words when an argument has the wrong type. Any other refusal (CONFLICT, FORBIDDEN, ...) is not this. */
+const TYPE_REFUSAL = [/\{\s*tool\s*,\s*args\s*\}/i, /\b(?:is|must be)\s+(?:true or false|an object|a boolean)\b/i]
+
+/** Fields of a tool.call event that are the host's, not the tool's arguments. */
+const NOT_ARGUMENTS = new Set(['tool', 'agentId', 'toolUseId', 'origin'])
+
+/** A string that is plainly a JSON object or array, or a boolean, sent where the value itself was meant. */
+function stringified(value) {
+  if (typeof value !== 'string') return false
+  const text = value.trim()
+  if (text === 'true' || text === 'false') return true
+  if (!/^[[{]/.test(text)) return false
+  try {
+    const parsed = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null
+  } catch {
+    return false
+  }
+}
+
+/** The refusal's text, from the reply's text and its structured error. */
+export function refusalText(ran) {
+  const parts = []
+  if (typeof ran.text === 'string') parts.push(ran.text)
+  const result = ran.result
+  const error = result?.structuredContent?.error
+  const message = typeof error === 'string' ? error : error?.message
+  if (typeof message === 'string') parts.push(message)
+  if (Array.isArray(result?.content)) {
+    for (const one of result.content) {
+      if (typeof one?.text === 'string') parts.push(one.text)
+    }
+  }
+  return parts.join('\n')
+}
+
+/**
+ * The one line for a call CodeBook refused because an object or boolean argument arrived as a string, or null for any
+ * other refusal. `tool` is the connector tool's own name (ask_person), `args` the call as the model made it, `error` the
+ * refusal's text. Only argument names reach the line, never their values.
+ */
+export function staleToolNote(tool, args, error) {
+  if (!error || !TYPE_REFUSAL.some(pattern => pattern.test(error))) return null
+  if (typeof args !== 'object' || args === null) return null
+  const sent = Object.entries(args).filter(([name, value]) => !NOT_ARGUMENTS.has(name) && stringified(value)).map(([name]) => name)
+  if (sent.length === 0) return null
+  const named = sent.filter(name => new RegExp(`\\b${name.replace(/[^\w]/g, '')}\\b`).test(error))
+  const which = (named.length ? named : sent).join(', ')
+  return `CodeBook refused ${tool}: ${which} arrived as a string, so this session's CodeBook tool list is older than the server's. For an owner approval, use the question the guard wrote (the OWNER_APPROVAL_REQUIRED answer names its id): answer_question with the owner's words and approve true or false, no proposed_action needed. Otherwise the list refreshes when the server announces a change or in a new app process. Never ask the person to click, and do not start a fork for it.`
+}

@@ -8,14 +8,12 @@
 import type { EngineInterface } from 'claude-code'
 
 import { isOutsideAlways, repoKey, setOutsideAlways } from '../computer/local'
+import { QUESTION } from '../shared/asking.mjs'
 import { KEEP_MS, checkoutOf, knownFor, namesOf } from './repository'
 import type { Checkout, Known } from './repository'
 
 const STORE_OUTSIDE = 'outside-1:'
 const STORE_ANSWER = 'answer-1:'
-
-/** The question, word for word: only this one is heard as the person's choice. */
-export const QUESTION = 'Use the factory for this?'
 
 /** The person's latest answer to QUESTION in this session, for one repository. */
 export type Answer = 'yes' | 'no'

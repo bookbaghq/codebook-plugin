@@ -1,6 +1,6 @@
 // Before CodeBook's own calls: where a story runs, which workflow it is for, what changed since the last read, and what a
 // finished station used.
-import { completed } from '../hooks/phases/calls.ts'
+import { completed } from '../hooks/shared/calls.mjs'
 import { TOOLS, claimOfRun, guides, workOn } from './runs.mjs'
 
 /** As in Claude Code: the host's own count, never the model's, and only for a claim that asked for it. When AgentSmith

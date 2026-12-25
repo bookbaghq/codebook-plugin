@@ -6,6 +6,7 @@
 //   pane/      the Factory pane beside the chat, and the timer that follows a story
 //   computer/  build folders and limits, kept on this computer only
 //   connector/ the calls to CodeBook
+//   shared/    what Codex and AgentSmith use too, with no engine under it
 //
 // The plugin reads CodeBook by itself. Everything that changes the factory is the model's call or the person's request.
 
@@ -16,7 +17,7 @@ import type { CodebookActive, CodebookWatch } from '../types'
 import { factoryCommand } from './command'
 import { hearFolder } from './computer/local'
 import { sessionSaid } from './connector/connector'
-import { refusalText, staleToolNote } from './connector/stale'
+import { refusalText, staleToolNote } from './shared/notes.mjs'
 import { versionNote, versionStarted } from './connector/version'
 import { confirmHeld, droppedSaid, heldNow } from './guard/claims'
 import { leaseOf, readCommand } from './guard/guard'
