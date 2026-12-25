@@ -10,6 +10,9 @@ export const claims = []
 export const stations = new Set()
 export const helpers = new Map()
 
+/** The CodeBook guide each loop has read and still has, by its `run.id` (hooks/phases/calls.ts). */
+export const guides = new Map()
+
 export const live = () => liveClaims(claims, Date.now())
 export const claimOfRun = run => claims.find(one => one.run === Number(run))
 export const drop = run => {

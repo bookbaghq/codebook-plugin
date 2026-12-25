@@ -3,8 +3,9 @@
 import { claimOf, expiresOf } from '../hooks/guard/guard.ts'
 import { governanceNote } from '../hooks/guard/governance.ts'
 import { staleToolNote } from '../hooks/connector/stale.ts'
+import { changedLine, isCompleted, readIn } from '../hooks/phases/calls.ts'
 import { hostGuidance } from '../hooks/phases/notes.ts'
-import { TOOLS, claimOfRun, claims, drop, helpers, stations } from './runs.mjs'
+import { TOOLS, claimOfRun, claims, drop, guides, helpers, stations } from './runs.mjs'
 
 const RENEWS = ['heartbeat_work', 'run_note', 'run_artifact', 'run_tasks', 'declare_work']
 
@@ -58,6 +59,11 @@ export default function afterCall({ tool_name: name, tool_input: input, tool_res
     if (response.is_error) notes.push(staleToolNote(tool, input, response.content))
     else if (answer) {
       keep(tool, input, answer, run)
+      const read = !run.helper && isCompleted(tool) ? readIn(answer) : null
+      if (read) {
+        guides.set(run.id, read)
+        notes.push(changedLine(answer))
+      }
       // The reporting that `native_usage_version` announces is Claude Code's and Codex's.
       const { native_usage_version: measured, ...said } = answer
       notes.push(hostGuidance(tool, said), governanceNote(tool, answer, !run.helper))
