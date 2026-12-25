@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.7 (2026-12-25)
+
+- Read-only requests now get guidance to respect the requested tools and leave pending lessons alone. The lesson guide covers preventive code changes, manager preferences, individual skills and shared factory facts.
+
+- The built-in FlagBook connection explains how to inspect an audience, select an environment and verify the owner's exact request. The connector fixture includes the optional owner approval on `use_connection`.
+
 ## 0.68.6 (2026-12-25)
 
 - The Codex SessionStart hook runs the release and OAuth checks directly on startup and resume. It reports the installed version and both tool counts before the first model turn.

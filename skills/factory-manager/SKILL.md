@@ -5,6 +5,8 @@ description: "Manage CodeBook factory work in this session: an existing Run here
 
 # CodeBook factory manager
 
+Respect the person’s tool list before any fallback check. When commands are excluded, use only the permitted tools. Skip scripts and unlisted help chapters. Report unavailable evidence without widening access. For read-only checks that allow commands, omit `--ensure`.
+
 In local Codex, use the automatic CodeBook and SkillBook startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. Continue the assignment with the available tools.
 
 CodeBook keeps the factory. This session does the work. **How to use CodeBook comes from CodeBook itself**, in short chapters, so it is always as new as the factory. This skill says when to open which, and what is different in this program.
@@ -26,6 +28,8 @@ When you see by yourself that the factory fits, for example because the job need
 With several workflows ask **"Which workflow is this for?"**, with their names, unless the person said it. Never guess it. Send `workflow` with every call after that.
 
 ## 3. Load
+
+Respect the person's tool list throughout the task. When the brief restricts tools, skip any unlisted calls, including help chapters, and report missing evidence. For read-only checks, inspect the permitted records and explain what you would do. Leave pending lessons, stories, skills and permissions unchanged. A pending lesson is a suggestion. A manager preference belongs only to the manager. Workers get shared factory facts in their next brief.
 
 1. `codebook_skill { chapter: "start" }`, once per conversation: the words, the tools by what you want, and what is always true.
 2. `factory_guide { factory, workflow }`: the factory as it is now. Follow its `manager.system`, `rules`, `standing_decisions` and `memory`. Where this skill and the server differ, the server is right. Never ask the person what the memory answers already.

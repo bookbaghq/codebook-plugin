@@ -110,7 +110,7 @@
   "update_order_item": ["factory!","order!","item!","title","description","risk","risk_reason","category","milestone","depends_on","criteria","remove","restore","verbose"],
   "update_tasks": ["story!","factory","workflow","add","update","remove","owner_approval"],
   "update_work_order": ["factory!","order!","title","goal","status","clean_up","item_order"],
-  "use_connection": ["factory!","connection!","tool!","arguments"],
+  "use_connection": ["factory!","connection!","tool!","arguments","owner_approval"],
   "wait_for_story": ["story!","on!","reason!"],
   "work_orders": ["factory!","order","status"],
   "workflow_skills": ["factory!","workflow","repository","include_folders"]

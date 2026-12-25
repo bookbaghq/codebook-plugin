@@ -5,10 +5,14 @@
 export function hostGuidance(tool, reply) {
   if (!reply || typeof reply !== 'object') return null
   if (tool === 'factory_guide') {
+    const service = reply.connection_skill
+    if (service?.kind === 'flagbook' && service.source === 'builtin' && service.state === 'connected' && service.status === 'available') {
+      return 'Read the current audience with get_flag first. Specify the environment and workflow. For a different target, bind expected_factory to the selected destination. Use only listed operations with use_connection. An audience change needs the owner’s decision for that exact request. After a timeout, read the flag before considering another write.'
+    }
     if (reply.delegation?.version === 1) {
       const pending = Number(reply.lessons?.waiting) || 0
-      return 'Request the CodeBook project agent with delegation.request and assignment project. Follow its handoffs.' +
-        (pending ? ' Put ' + pending + (pending === 1 ? ' waiting lesson' : ' waiting lessons') + ' in place with the improve assignment.' : '')
+      return 'Stay within the requested tools. For a read-only task, inspect only permitted records and leave lessons pending. For authorized project work, request the CodeBook project agent with delegation.request and assignment project. Follow its handoffs.' +
+        (pending ? ' Review ' + pending + (pending === 1 ? ' waiting lesson' : ' waiting lessons') + ' with the improve assignment only when authorized.' : '')
     }
     if (!reply.assignment) return null
     if (reply.state === 'needs_consent') return 'Ask in chat before requesting a one-time helper. No station settings change.'
@@ -24,7 +28,7 @@ export function hostGuidance(tool, reply) {
       ' Use connect_workflow_skills with owner approval. Set move_from to the workflow’s current folder_id to guard against a stale selection. SkillBook moves the existing skills and their history and unlinks the old folder. Do not recreate the skills.'
   }
   if (tool === 'lessons' && Array.isArray(reply.waiting) && reply.waiting.length) {
-    return 'Use decide_lesson with goes_to: "skill" for how one agent works, with owner approval. Use goes_to: "every_agent" for facts every station needs in Factory memory.'
+    return 'For a read-only check, explain the destinations and leave suggestions pending. For an authorized decision, use goes_to: "code" for a preventive check, test or fix and goes_to: "manager" for a private operating preference. Use decide_lesson with goes_to: "skill" for how one agent works, with owner approval. Use goes_to: "every_agent" for facts every station needs in Factory memory.'
   }
   if ((tool === 'decide_lesson' && reply.went_to === 'skill') || (tool === 'edit_agent' && reply.skill_change)) {
     const state = reply.skill_change?.state
