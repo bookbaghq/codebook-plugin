@@ -16,7 +16,7 @@ const SIGN_IN =
 const CONNECTOR_UNAVAILABLE: Called<never> = {
   ok: false,
   code: 'CONNECTOR_UNAVAILABLE',
-  message: `Claude Code did not make the private CodeBook plugin connector (${PLUGIN_SERVER}) available in this session.`,
+  message: `Claude Code did not make the private CodeBook plugin connector (${PLUGIN_SERVER}) available in this session. Check /mcp. If only the claude.ai connector appears, start Claude Code from a terminal with ENABLE_CLAUDEAI_MCP_SERVERS=false claude. This hides claude.ai connectors for only this session. Then check /mcp for ${PLUGIN_SERVER}.`,
   isSignIn: false,
 }
 

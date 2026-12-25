@@ -192,6 +192,18 @@ The plugin adds the CodeBook connector, `https://app.codebook.work/mcp`. The fir
 you to sign in: run `/mcp`, pick **plugin:codebook:codebook**, choose **Authenticate**, and sign in with your Bookbag
 account in the browser. In the desktop app the same sign-in starts from the connectors menu.
 
+### Claude Code shows only the claude.ai connector
+
+The Factory pane uses `plugin:codebook:codebook`. Claude Code can show just the claude.ai connection when both point to the same server. Check `/mcp` before signing in again. In a POSIX shell, start a single session with the cloud connectors hidden.
+
+```bash
+ENABLE_CLAUDEAI_MCP_SERVERS=false claude
+```
+
+In that session, check `/mcp` for `plugin:codebook:codebook` and ask CodeBook to list your factories. This setting hides **all** claude.ai connectors in that process. Launch Claude Code normally to restore them. Keep the setting out of shared shell profiles. [Claude Code connector settings](https://code.claude.com/docs/en/mcp)
+
+### Renew the plugin sign-in
+
 If you cannot reach `/mcp` (the desktop app has no terminal for it), or CodeBook keeps asking for a permission you
 already allowed (changing a factory's agents and stations needs `codebook:manage`, and a sign-in from before it was asked
 for does not have it), sign in again from a terminal. The second command opens the Bookbag sign-in in your browser:
