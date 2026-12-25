@@ -22,11 +22,11 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 ### Checking CodeBook and SkillBook in Codex
 
-The trusted CodeBook SessionStart hook runs the bundled checker with `--ensure` at startup and resume, before the first model turn. It checks the official release and the signed-in CodeBook and SkillBook catalogs. The conversation receives the verified version and tool counts or a short description of what did not pass. No model call is needed to start the check. Existing conversations pick up the hook on their next start or resume.
+The trusted CodeBook SessionStart hook runs the bundled checker with `--ensure` at startup and resume, before the first model turn. It checks the official release and the signed-in CodeBook and SkillBook catalogs. The conversation receives the verified version and tool counts or a short description of what did not pass. No model call is needed to start the check. Once Codex loads the trusted hooks, an already-open chat that missed startup catches up on its next prompt. The plugin stores a per-session release marker without the prompt. It skips duplicate checks after success and waits at least a minute before retrying a failure on a later prompt.
 
 For a deeper read-only check, run `python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --full-catalog` from an up-to-date installation. This compares the names of CodeBook tools and arguments, including which arguments are required. A difference may mean the service or the current host is ahead of the installed release. Check the live schema before using a changed tool. Only the core checks inspect selected field types. The comparison makes no factory changes.
 
-The hook allows 50 seconds for the check and continues the session if the checker fails or times out. It requests discovery for the two named servers without starting an observer thread or calling a workflow tool. It skips subagents and nested checks. Only the optional manual folder comparison opens a read-only observer. Sign-in and hook trust stay under your control. Review the CodeBook SessionStart command in `/hooks` or **Settings › Hooks** if Codex marks it as new or changed.
+The hook allows 50 seconds for the check and continues the session if the checker fails or times out. It requests discovery for the two named servers without starting an observer thread or calling a workflow tool. It skips subagents and nested checks. Only the optional manual folder comparison opens a read-only observer. Sign-in and hook trust stay under your control. Review the CodeBook SessionStart and UserPromptSubmit commands in `/hooks` or **Settings › Hooks** if Codex marks it as new or changed.
 
 If the plugin is missing, use [the Codex install steps](#in-codex) or run the checker from a trusted checkout.
 
@@ -209,7 +209,7 @@ codex plugin add codebook@codebook
 codex mcp login codebook
 ```
 
-Start a new Codex session. Codex leaves a plugin's hooks out until you have looked at them: type `/hooks` and trust CodeBook's, or open **Settings › Hooks** in the app. The hook says when a folder belongs to a factory and brings what changed there with every story. It calls nothing over the network. Without it the skills do the same, only by words. Codex asks you again after an update that changes the hook.
+Start a new Codex session. Codex leaves a plugin's hooks out until you have looked at them: type `/hooks` and trust CodeBook's, or open **Settings › Hooks** in the app. The hook says when a folder belongs to a factory and brings what changed there with every story. Startup and catch-up checks contact the marketplace and both tool catalogs. Other Codex hooks run locally. Codex asks you again after an update that changes the hook.
 
 For work that goes on without a conversation there is the [local Codex manager](docs/codex-local-manager.md).
 

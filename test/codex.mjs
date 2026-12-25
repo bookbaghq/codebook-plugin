@@ -40,7 +40,7 @@ print('PASS skillbook OAuth and live definitions (7 tools).')
 const startFixture = (data) => {
   const pack = join(data, 'stand in')
   if (!existsSync(pack)) {
-    for (const name of ['codex', 'hooks/shared']) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
+    for (const name of ['codex', 'hooks/shared', '.codex-plugin']) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
     standIn(pack, data)
   }
   return pack
@@ -48,7 +48,7 @@ const startFixture = (data) => {
 
 /** One event through the hook, as Codex runs it. Answers what the hook prints. */
 const hook = (data, event) => {
-  const pack = event.hook_event_name === 'SessionStart' ? startFixture(data) : ROOT
+  const pack = ['SessionStart', 'UserPromptSubmit'].includes(event.hook_event_name) ? startFixture(data) : ROOT
   const ran = spawnSync(process.execPath, [join(pack, 'codex/hook.mjs')], { input: JSON.stringify({ session_id: 's1', cwd: data, ...event }), env: { ...process.env, PLUGIN_DATA: data }, encoding: 'utf8' })
   assert.equal(ran.status, 0, ran.stderr)
   return ran.stdout ? JSON.parse(ran.stdout).hookSpecificOutput : null
@@ -87,6 +87,44 @@ test('a session is told once that the plugin is new, and which repository its fo
   }
   assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir(), agent_id: 'worker' }), null)
   assert.equal(readFileSync(join(data, 'checks'), 'utf8'), 'XXXX')
+})
+
+test('an open chat catches up once per release without keeping the prompt or resetting the workflow', t => {
+  const data = temporary(t), pack = startFixture(data)
+  const submit = (session_id, extra) => hook(data, { hook_event_name: 'UserPromptSubmit', prompt: 'private question', session_id, ...extra })
+  assert.equal(submit('s1', { agent_id: 'worker' }), null)
+  assert.equal(submit(''), null)
+  assert.equal(existsSync(join(data, 'checks')), false)
+  after(data, 'factory_guide', {}, guide('r1'))
+  const memory = join(data, 'conversations/s1.json'), previous = readFileSync(memory, 'utf8')
+  const result = submit('s1')
+  assert.equal(result.hookEventName, 'UserPromptSubmit')
+  assert.match(result.additionalContext, /^CodeBook automatic startup check passed/)
+  assert.equal(readFileSync(memory, 'utf8'), previous)
+  assert.doesNotMatch(readFileSync(memory + '.check', 'utf8'), /private question/)
+  assert.equal(submit('s1'), null)
+  hook(data, { hook_event_name: 'PostCompact' })
+  assert.equal(submit('s1'), null)
+  assert.ok(submit('s2'))
+  writeFileSync(join(pack, '.codex-plugin/plugin.json'), JSON.stringify({ version: '2.0.0' }))
+  assert.ok(submit('s1'))
+  assert.equal(submit('s1'), null)
+  assert.ok(hook(data, { hook_event_name: 'SessionStart', source: 'resume' }))
+  assert.equal(submit('s1'), null)
+  assert.equal(readFileSync(join(data, 'checks'), 'utf8'), 'XXXX')
+})
+
+test('an incomplete startup check cools down and can recover on a later prompt', t => {
+  const data = temporary(t), pack = startFixture(data)
+  writeFileSync(join(pack, 'scripts/check-codex-tools.py'), 'raise SystemExit(1)')
+  const submit = () => hook(data, { hook_event_name: 'UserPromptSubmit' })
+  assert.match(hook(data, { hook_event_name: 'SessionStart', source: 'startup' }).additionalContext, /incomplete/)
+  assert.equal(submit(), null)
+  const file = join(data, 'conversations/s1.json.check')
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), retryAfter: 0 }))
+  standIn(pack, data)
+  assert.match(submit().additionalContext, /check passed/)
+  assert.equal(submit(), null)
 })
 
 test('startup checks are bounded, isolated and never repeat in helpers', t => {
@@ -155,7 +193,7 @@ test('a saved guide survives refused or unreadable answers, advances on success 
 
 const codex = spawnSync('codex', ['--version'], { encoding: 'utf8' })
 
-test('the real Codex installs the package and runs its hook', { skip: codex.status === 0 ? false : 'Codex is not installed', timeout: 180_000 }, async t => {
+for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up without SessionStart' : 'the real Codex installs the package and runs its hook', { skip: codex.status === 0 ? false : 'Codex is not installed', timeout: 180_000 }, async t => {
   const dir = temporary(t), work = checkout(dir, 'git@github.com:Acme/Shop.git'), calls = [], asks = []
   const steps = [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', {}]]
   const server = createServer(async (request, response) => {
@@ -188,6 +226,13 @@ test('the real Codex installs the package and runs its hook', { skip: codex.stat
   mkdirSync(pack); mkdirSync(home)
   for (const name of readdirSync(ROOT)) if (!['.git', 'node_modules', 'log', 'test'].includes(name)) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
   standIn(pack, dir)
+  if (catchUp) {
+    // Exercise the actual prompt hook with no startup event, as in an already-loaded chat.
+    const path = join(pack, 'codex/hooks.json')
+    const config = JSON.parse(readFileSync(path, 'utf8'))
+    delete config.hooks.SessionStart
+    writeFileSync(path, JSON.stringify(config))
+  }
   writeFileSync(join(pack, '.mcp.json'), JSON.stringify({ mcpServers: { codebook: { type: 'http', url: `${url}/mcp` } } }))
   const run = args => new Promise(resolve => {
     const child = spawn('codex', args, { cwd: work, env: { HOME: dir, PATH: process.env.PATH, CODEX_HOME: home, STAND_IN: 'x' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -202,6 +247,10 @@ test('the real Codex installs the package and runs its hook', { skip: codex.stat
   assert.deepEqual(calls, [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', { factory: 'f1', workflow: 'wf2', since: 'r1' }]])
   assert.equal(readFileSync(join(dir, 'checks'), 'utf8'), 'X')
   assert.match(JSON.stringify(asks[0].input), /automatic startup check passed.*115 tools.*7 tools/)
+  const results = asks[0].input.filter(entry => entry.role === 'developer' &&
+    entry.content.some(part => part.text?.startsWith('CodeBook automatic startup check passed.')))
+  assert.equal(results.length, 1)
+  if (catchUp) return
   const said = JSON.stringify(asks.at(-1).input)
   for (const words of ['automatic startup check passed', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
 })

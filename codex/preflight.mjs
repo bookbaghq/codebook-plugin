@@ -1,13 +1,43 @@
 // The hook waits for the checker, never for a model turn. Pass only verified counts and version
 // numbers into the session. A CLI failure can include private diagnostic output.
 import { spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const checker = fileURLToPath(new URL('../scripts/check-codex-tools.py', import.meta.url))
 const python = process.platform === 'win32' ? 'python' : 'python3'
 const prefix = 'CodeBook automatic startup check'
 const advice = 'Continue unaffected work. See the CodeBook setup skill for the failed check. Keep existing connections and permissions.'
+
+// Codex can keep a chat loaded across many turns and a plugin upgrade. Keep this marker
+// separate from workflow memory, which is rewritten by tool calls and compaction.
+export function checkSession(event, marker) {
+  if (event.agent_id || process.env.CODEBOOK_CHECK_RUNNING === '1') return null
+  const prompt = event.hook_event_name === 'UserPromptSubmit'
+  if (prompt && !event.session_id) return null
+  let version
+  try {
+    version = JSON.parse(readFileSync(new URL('../.codex-plugin/plugin.json', import.meta.url), 'utf8')).version
+  } catch { /* a real session start can still report a failed check */ }
+  if (prompt) {
+    if (!version) return null
+    try {
+      const prior = JSON.parse(readFileSync(marker, 'utf8'))
+      if (prior.version === version && (prior.passed || prior.retryAfter > Date.now())) return null
+    } catch { /* this chat has no usable result */ }
+  }
+  const note = checkAtStart(event)
+  if (version && event.session_id && note) {
+    const passed = note.startsWith(prefix + ' passed.')
+    try {
+      mkdirSync(dirname(marker), { recursive: true })
+      writeFileSync(marker, JSON.stringify({ version, passed, retryAfter: passed ? 0 : Date.now() + 60_000 }), { mode: 0o600 })
+    } catch { /* keep the result available even if plugin data is read-only */ }
+  }
+  return note
+}
 
 export function checkAtStart(event, run = spawnSync) {
   if (event.agent_id || process.env.CODEBOOK_CHECK_RUNNING === '1') return null
