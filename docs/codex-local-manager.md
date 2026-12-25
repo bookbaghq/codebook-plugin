@@ -178,8 +178,8 @@ For monitored Codex claims the last measured request after a confirmed completio
 tool names and counts of calls, failures and denials. Only tools observed within this claim
 are counted, up to 32 distinct names. The reporter excludes arguments, commands, outputs and
 secret-like names. In-progress or interrupted readings contain no tool totals. Retrying
-the same receipt does not add the counts again. In TokenFox, check the factory’s **Data**
-page for paused collection if a completed session has no tools.
+the same receipt does not add the counts again. If a completed session has no tools, open the factory’s **Watchlist** in TokenFox
+and check **Tools and integrations**. Changes apply to incoming reports.
 
 The reporter retries from its existing private journal after an outage. A newer cumulative reading
 replaces the previous reading for the same run and fence. CodeBook credits the difference even if a
