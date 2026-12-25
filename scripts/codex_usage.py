@@ -23,7 +23,7 @@ CONNECTOR = "asdk_app_6ae7a331462c819191be7734d0491085"
 # Codex can clip a large MCP result between the pretty-printed receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
-MONITORING = re.compile(r',\s*"(?:activity_cost_source|agent_monitoring|native_usage_version|reporting_version|verification_contract)"\s*:')
+MONITORING = re.compile(r',\s*"(?:activity_cost_source|agent_monitoring|native_usage_version|request_log|reporting_version|verification_contract)"\s*:')
 CASES = dict(version=1, cases=True, max_checks=50, max_cases=500)
 
 
@@ -71,6 +71,8 @@ def clipped_claim(text, *, direct=False):
     allowed = {"agent_monitoring": True, "reporting_version": 2}
     if "native_usage_version" in fields:
         allowed["native_usage_version"] = 1
+        if "request_log" in fields:
+            allowed["request_log"] = True
     if "activity_cost_source" in fields:
         allowed["activity_cost_source"] = True
     if "verification_contract" in fields:
@@ -447,7 +449,7 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
-        cursor = fingerprint + ":native-v2"
+        cursor = fingerprint + ":native-v3"
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
         for report in discover(home, roots, cutoff, changed, runs, directory):

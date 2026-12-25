@@ -20,6 +20,21 @@ Choose **No** to work directly. Choose **Yes** to start the factory workflow.
 When the factory has several workflows, the next question is **Which workflow is this for?** Your answer holds for the session.
 An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.
 
+### Current tools in Codex
+
+When a local Codex chat is missing a CodeBook tool, use the installed plugin directory containing this README. From that directory, run
+
+```sh
+python3 scripts/codex-tool.py list
+python3 scripts/codex-tool.py schema needs_you
+printf '%s' '{"factory":"YOUR_FACTORY_ID"}' | python3 scripts/codex-tool.py call needs_you
+```
+
+Use the factory ID from `list_factories`. A call accepts one JSON object on standard input, including `{}` for a tool with no arguments.
+The helper starts an ephemeral Codex observer without a model turn. It checks the live CodeBook OAuth endpoint, reads the available tools and sends the requested call once. It cannot change the chat menu, approve a request or grant access.
+Treat results as private. A tool error exits with 1 and a setup or transport problem exits with 2.
+If a write is interrupted, check the factory before retrying.
+
 ### TokenFox Agent Monitoring
 
 Every factory with a workflow is connected to TokenFox by itself. The **TokenFox** button on the workflow in CodeBook switches it off. CodeBook sends nothing while nothing is chosen in TokenFox.
@@ -36,6 +51,8 @@ the supervised turn, including cached and available reasoning tokens, and observ
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
 once per computer. It measures requests from a monitored claim through its matching completion or interruption.
 The reporter can read compressed Desktop archives and exclude copied parent history in spawned workers.
+If a run has no tokens, check that the reporter covers the folder where the session began, including any separate worktree.
+The first sync after upgrading rechecks large, clipped receipts within the existing reporting window. It keeps previously acknowledged readings.
 Use CodeBook’s native tools directly or the supervised worker. On macOS, scripts that call
 the installed CodeBook host can also provide verified command receipts after a reporter refresh.
 Other shell commands have no verified boundaries. Check **Cost and token reports** in TokenFox for completed work with missing usage.

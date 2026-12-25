@@ -81,6 +81,18 @@ class ClippedClaimTests(unittest.TestCase):
         self.assertNotIn("NEVER", json.dumps(report))
         self.assertEqual(self.read(claim(clipped(IDENTITY))), [report])
 
+    def test_request_log_requires_the_exact_native_contract(self):
+        marker = '"native_usage_version":1,'
+        logged = marker + '"request_log":true,'
+        for meta, source in ((None, {}), (IDENTITY, HOSTED)):
+            text = clipped(meta)
+            self.assertEqual(self.read(claim(text.replace(marker, logged), **source)),
+                             self.read(claim(text, **source)))
+            for bad in ('"request_log":true,', marker + '"request_log":1,', marker + '"request_log":"true",',
+                        marker + '"request_log":false,', logged + '"request_log":true,', logged + '"extra":true,'):
+                with self.subTest(source=source, bad=bad):
+                    self.assertEqual(self.read(claim(text.replace(marker, bad), **source)), [])
+
     def test_hosted_claim_still_requires_its_server_identity(self):
         self.assertEqual(len(self.read(claim(clipped(IDENTITY), **HOSTED))), 1)
         self.assertEqual(self.read(claim(clipped(), **HOSTED)), [])
@@ -141,18 +153,18 @@ class ClippedClaimTests(unittest.TestCase):
         return sent
 
     def old_cursor(self, since=1):
-        """Leave the journal as 0.50.0 does after it checked and skipped this session."""
+        """Leave the journal as 0.68.1 does after it checked and skipped this session."""
         scope = hashlib.sha256(json.dumps([[str(self.root)], since, []]).encode()).hexdigest()
         with closing(sqlite3.connect(self.home / "state/receipts.sqlite")) as db, db:
             db.execute("DELETE FROM cursor")
-            db.execute("INSERT INTO cursor VALUES(?,?)", (scope + ":native-v1", NOW))
+            db.execute("INSERT INTO cursor VALUES(?,?)", (scope + ":native-v2", NOW))
 
     def journal(self):
         with closing(sqlite3.connect(self.home / "state/receipts.sqlite")) as db:
             return db.execute("SELECT * FROM receipt").fetchall()
 
     def test_upgrade_recovers_a_skipped_session_once(self):
-        report, = self.read(claim(clipped()))
+        report, = self.read(claim(clipped().replace('"agent_monitoring":', '"request_log":true,"agent_monitoring":')))
         self.index(NOW - 3600)
         with patch.object(meter, "discover", return_value=[]):
             self.assertEqual(self.sync(), [])
