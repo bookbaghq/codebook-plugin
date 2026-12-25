@@ -1,8 +1,8 @@
 {
-  "description": "CodeBook: says when a folder belongs to a factory, and gives the model only what changed there with every new story.",
+  "description": "CodeBook checks its release and both live tool catalogs on startup and resume, then reports factory changes with every new story.",
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 65 }] }
     ],
     "PreToolUse": [
       { "matcher": "^mcp__.*codebook.*__(factory_guide|next_work)$", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }

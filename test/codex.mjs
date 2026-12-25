@@ -9,6 +9,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { checkAtStart } from '../codex/preflight.mjs'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -20,9 +21,35 @@ const checkout = (dir, origin) => {
   return folder
 }
 
+// Use a checker stand-in for every offline SessionStart, including the installed Codex fixture.
+// The marker proves that the hook ran a subprocess before handing context to the model.
+const standIn = (pack, dir) => {
+  mkdirSync(join(pack, 'scripts'), { recursive: true })
+  writeFileSync(join(pack, 'scripts/check-codex-tools.py'), `import os,sys
+assert sys.argv[1:]==['--ensure'] and sys.flags.isolated and sys.dont_write_bytecode
+assert os.environ['CODEBOOK_CHECK_RUNNING']=='1'
+with open(${JSON.stringify(join(dir, 'checks'))},'a') as marker: marker.write('X')
+print('CodeBook installed: 0.68.4')
+print('Official marketplace: 0.68.6')
+print('After update: 0.68.6')
+print('PASS codebook OAuth and live definitions (115 tools).')
+print('PASS skillbook OAuth and live definitions (7 tools).')
+`)
+}
+
+const startFixture = (data) => {
+  const pack = join(data, 'stand in')
+  if (!existsSync(pack)) {
+    for (const name of ['codex', 'hooks/shared']) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
+    standIn(pack, data)
+  }
+  return pack
+}
+
 /** One event through the hook, as Codex runs it. Answers what the hook prints. */
 const hook = (data, event) => {
-  const ran = spawnSync(process.execPath, [join(ROOT, 'codex/hook.mjs')], { input: JSON.stringify({ session_id: 's1', cwd: data, ...event }), env: { ...process.env, PLUGIN_DATA: data }, encoding: 'utf8' })
+  const pack = event.hook_event_name === 'SessionStart' ? startFixture(data) : ROOT
+  const ran = spawnSync(process.execPath, [join(pack, 'codex/hook.mjs')], { input: JSON.stringify({ session_id: 's1', cwd: data, ...event }), env: { ...process.env, PLUGIN_DATA: data }, encoding: 'utf8' })
   assert.equal(ran.status, 0, ran.stderr)
   return ran.stdout ? JSON.parse(ran.stdout).hookSpecificOutput : null
 }
@@ -54,11 +81,46 @@ test('a session is told once that the plugin is new, and which repository its fo
   assert.doesNotMatch(start('startup'), /just installed/)
   for (const source of ['startup', 'resume']) {
     const note = hook(data, { hook_event_name: 'SessionStart', source, cwd: tmpdir() }).additionalContext
-    assert.match(note, /check-codex-tools\.py" --ensure/)
-    assert.match(note, /--server skillbook/)
+    assert.match(note, /automatic startup check passed.*0\.68\.6.*115 tools.*7 tools/)
+    assert.doesNotMatch(note, /--ensure|check-codex-tools\.py/)
     assert.doesNotMatch(note, /checkout_factory/)
   }
   assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir(), agent_id: 'worker' }), null)
+  assert.equal(readFileSync(join(data, 'checks'), 'utf8'), 'XXXX')
+})
+
+test('startup checks are bounded, isolated and never repeat in helpers', t => {
+  const timeout = json('codex/hooks.json').hooks.SessionStart[0].hooks[0].timeout
+  let calls = 0
+  const runner = (cmd, args, options) => {
+    calls++
+    assert.ok(options.timeout > 0 && options.timeout + 4000 < timeout * 1000)
+    assert.ok(!options.shell)
+    assert.equal(options.env.CODEBOOK_CHECK_RUNNING, '1')
+    assert.ok(args.at(-2).endsWith('check-codex-tools.py'))
+    assert.equal(args.at(-1), '--ensure')
+    return { error: {code: 'ETIMEDOUT'} }
+  }
+  assert.match(checkAtStart({}, runner), /timed out/)
+  assert.equal(checkAtStart({ agent_id: 'worker' }, runner), null)
+  const old = process.env.CODEBOOK_CHECK_RUNNING
+  try {
+    process.env.CODEBOOK_CHECK_RUNNING = '1'
+    assert.equal(checkAtStart({}, runner), null)
+  } finally {
+    if (old === undefined) delete process.env.CODEBOOK_CHECK_RUNNING
+    else process.env.CODEBOOK_CHECK_RUNNING = old
+  }
+  assert.equal(calls, 1)
+})
+
+test('a failed or incomplete check never reports success or exposes command output', () => {
+  const partial = 'CodeBook installed: 0.68.6\nOfficial marketplace: 0.68.6\nPASS codebook OAuth and live definitions (115 tools).\nPRIVATE'
+  for (const result of [{status: 0, stdout: partial}, {status: 2, stdout: partial, stderr: 'PRIVATE'}, {status: 1, stdout: ''}, {error:{code:'ENOENT'}}]) {
+    const note = checkAtStart({}, () => result)
+    assert.doesNotMatch(note, /passed|PRIVATE/)
+    assert.match(note, /SkillBook connection|Python 3/)
+  }
 })
 
 test('Codex adds workflow and lesson guidance without authorizing a write', t => {
@@ -125,6 +187,7 @@ test('the real Codex installs the package and runs its hook', { skip: codex.stat
   const url = `http://127.0.0.1:${server.address().port}`, pack = join(dir, 'pack'), home = join(dir, 'home')
   mkdirSync(pack); mkdirSync(home)
   for (const name of readdirSync(ROOT)) if (!['.git', 'node_modules', 'log', 'test'].includes(name)) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
+  standIn(pack, dir)
   writeFileSync(join(pack, '.mcp.json'), JSON.stringify({ mcpServers: { codebook: { type: 'http', url: `${url}/mcp` } } }))
   const run = args => new Promise(resolve => {
     const child = spawn('codex', args, { cwd: work, env: { HOME: dir, PATH: process.env.PATH, CODEX_HOME: home, STAND_IN: 'x' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -137,6 +200,8 @@ test('the real Codex installs the package and runs its hook', { skip: codex.stat
     ['exec', '--dangerously-bypass-hook-trust', '-s', 'read-only', '-m', 'stand-in', '-c', 'model_provider="stand_in"', '-c', `model_providers.stand_in={name="stand_in",base_url="${url}/v1",env_key="STAND_IN",wire_api="responses"}`, 'Go on'],
   ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
   assert.deepEqual(calls, [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', { factory: 'f1', workflow: 'wf2', since: 'r1' }]])
+  assert.equal(readFileSync(join(dir, 'checks'), 'utf8'), 'X')
+  assert.match(JSON.stringify(asks[0].input), /automatic startup check passed.*115 tools.*7 tools/)
   const said = JSON.stringify(asks.at(-1).input)
-  for (const words of ['check-codex-tools.py', '--ensure', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
+  for (const words of ['automatic startup check passed', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
 })

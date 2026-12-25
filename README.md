@@ -22,7 +22,11 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 ### Checking CodeBook and SkillBook in Codex
 
-With the CodeBook hook enabled, a main session gets a startup or resume instruction to run the check once before CodeBook or SkillBook work. The hook supplies the installed script path. The session runs the command, reports the installed version and both connections, and continues its assignment. The hook itself stays offline. A plugin that has never been installed cannot start its own hook. Use [the Codex install steps](#in-codex) or run the checker from a trusted checkout.
+The trusted CodeBook SessionStart hook runs the bundled checker with `--ensure` at startup and resume, before the first model turn. It checks the official release and the signed-in CodeBook and SkillBook catalogs. The conversation receives the verified version and tool counts or a short description of what did not pass. No model call is needed to start the check. Existing conversations pick up the hook on their next start or resume.
+
+The hook allows 50 seconds for the check and continues the session if the checker fails or times out. It requests discovery for the two named servers without starting an observer thread or calling a workflow tool. It skips subagents and nested checks. Only the optional manual folder comparison opens a read-only observer. Sign-in and hook trust stay under your control. Review the CodeBook SessionStart command in `/hooks` or **Settings › Hooks** if Codex marks it as new or changed.
+
+If the plugin is missing, use [the Codex install steps](#in-codex) or run the checker from a trusted checkout.
 
 From your working folder, use the path to the installed plugin or checkout in place of PLUGIN_ROOT. Use `python` on Windows.
 

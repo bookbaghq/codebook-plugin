@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.6 (2026-12-25)
+
+- The Codex SessionStart hook runs the release and OAuth checks directly on startup and resume. It reports the installed version and both tool counts before the first model turn.
+- Discovery queries just CodeBook and SkillBook without opening another Codex thread. A timeout or an incomplete check leaves the session available and reports what could not be verified.
+- The automatic check preserves existing connections and permissions. It never moves a skill, updates a story or replays a write.
+
 ## 0.68.5 (2026-12-25)
 
 - Codex startup and resume instructions now ask the main session to check the official CodeBook release, update it when needed, and verify the CodeBook and SkillBook connections before work.
