@@ -9,7 +9,7 @@ Setup is not factory work: it needs no story, and it changes nothing in a factor
 
 Respect the person’s tool list before any fallback check. When commands are excluded, use only the permitted tools. Skip scripts and unlisted help chapters. Report unavailable evidence without widening access. For read-only checks that allow commands, omit `--ensure`.
 
-**In Codex**, the trusted SessionStart hook runs the check automatically at startup and resume. Use its latest result. Report the verified version and both connections briefly and continue the assignment. Keep existing permissions, connections, factories, stories and skills.
+**In Codex**, the trusted SessionStart hook runs the check automatically at startup and resume. When Codex loads the trusted hooks in an open chat that missed startup, UserPromptSubmit runs the check on the next prompt. Use the latest result. Report the verified version and both connections briefly and continue the assignment. Keep existing permissions, connections, factories, stories and skills.
 
 If this older session has no startup result, run `python3 -B scripts/check-codex-tools.py --ensure` using the absolute path from the installed plugin. Use `python` on Windows. Omit `--ensure` for a read-only check. For an incomplete result, resolve the reported issue before retrying. Respect retry intervals.
 
