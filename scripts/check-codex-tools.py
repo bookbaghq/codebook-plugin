@@ -44,11 +44,36 @@ def missing(key, tools):
     return problems
 
 
-def verify(host):
+def compare_catalog(reference, tools):
+    """Compare names and presence requirements, without invoking any of the tools."""
+    changes = []
+    for name in sorted(set(reference) | set(tools)):
+        if name not in tools:
+            changes.append(f"missing tool {name}")
+            continue
+        if name not in reference:
+            changes.append(f"new tool {name}")
+            continue
+        schema = tools[name]["inputSchema"]
+        expected = {arg.rstrip("!"): arg.endswith("!") for arg in reference[name]}
+        fields = schema.get("properties", {})
+        required = set(schema.get("required", []))
+        for key in sorted(set(expected) | set(fields) | required):
+            if key not in fields:
+                changes.append(f"missing {name}.{key}")
+            elif key not in expected:
+                changes.append(f"new {name}.{key}")
+            elif expected[key] != (key in required):
+                changes.append(f"required status changed for {name}.{key}")
+    return changes
+
+
+def verify(host, reference=None):
     # Refresh at most once, only for stale definitions on an authenticated connection.
     # In particular, never retry a refused login, a rate limit or a tool invocation.
     pending = list(EXPECTED)
     errors = []
+    differences = []
     for attempt in range(2):
         for key in pending.copy():
             try:
@@ -58,6 +83,8 @@ def verify(host):
                 pending.remove(key)
                 continue
             absent = missing(key, tools)
+            if reference is not None and key == "codebook":
+                differences = compare_catalog(reference, tools)
             if not absent:
                 print(f"PASS {key} OAuth and live definitions ({len(tools)} tools).")
                 pending.remove(key)
@@ -71,6 +98,12 @@ def verify(host):
         errors.append("Check deferred for " + ", ".join(pending) + " while another connection is unavailable.")
     if errors:
         raise Hold(" ".join(errors))
+    if reference is not None:
+        if differences:
+            raise Hold("CodeBook catalog differs from this release. " + ", ".join(differences[:20]) +
+                       (" (more differences omitted)" if len(differences) > 20 else ""))
+        print(f"PASS CodeBook catalog matched {len(reference)} tools and "
+              f"{sum(map(len, reference.values()))} arguments, including required fields.")
 
 
 def read(host, key, name, args):
@@ -111,6 +144,7 @@ def folders(host, factory, workflow):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ensure", action="store_true", help="Install or upgrade the official CodeBook plugin if needed")
+    parser.add_argument("--full-catalog", action="store_true", help="Compare all CodeBook tool and argument names with this release")
     parser.add_argument("--factory", help="Also compare connected folder IDs for this factory")
     parser.add_argument("--workflow", help="Limit the comparison to this workflow")
     args = parser.parse_args()
@@ -130,7 +164,13 @@ def main():
         try:
             # Only explicit folder reads need a thread. Startup never creates one.
             host.open(os.getcwd(), observe=bool(args.factory))
-            verify(host)
+            reference = None
+            if args.full_catalog:
+                snapshot = HERE.parent / "test/fixtures/connector-tools.json"
+                if not snapshot.is_file():
+                    raise Hold("Reopen the latest installed plugin to compare its CodeBook catalog.")
+                reference = json.loads(snapshot.read_text(encoding="utf-8"))
+            verify(host, reference)
             if args.factory:
                 folders(host, args.factory, args.workflow)
         finally:
