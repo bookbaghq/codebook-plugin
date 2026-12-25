@@ -3,6 +3,16 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.67.0 (2026-12-25)
+
+For the CodeBook with the tools `find_flags`, `create_flag`, `save_flag_code` and `retire_flag`. Release it after that CodeBook is live. With an older one those four are not offered, and its briefs still ask for the line in the pull request: agents follow the steps of the brief they get.
+
+- **The agent makes the feature flag first, then writes the code.** While a workflow uses feature flags, the agent that writes code downloads FlagBook's SDK when it is missing (never one it wrote itself), looks for a flag to use again, makes one with a name and a purpose, writes the change behind it, tests both ways and saves every place in the code that asks it. `complete_work` takes `no_flag_because` for a change nobody can notice.
+- **Nobody writes `Feature flag:` in a pull request any more.** FlagBook does not read pull requests. MadeBook's guardrail "Changes have a feature flag" looks for the flag in the changed files by itself.
+- **Work outside the factory is told nothing about flags.** It belongs to no workflow, so the note in a factory's checkout has no line about them any more.
+- **The switch is one for each workflow.** `change_factory_setting` with `feature_flags` names the `workflow`, and `factory_guide.feature_flags.workflows` says which have it on. The story that added the SDK, the state `installing` and `feature_flag_not_checked` are gone.
+- **An AgentSmith agent starts with the four new tools.**
+
 ## 0.66.0 (2026-12-24)
 
 For the CodeBook with plugins, which has the tool `factory_plugins`. Release it after that CodeBook is live. With an older one nothing breaks: its briefs name no `skills`, the three new tools are not offered, and while its switch for risk ratings is off, somebody answers MadeBook on the pull request.

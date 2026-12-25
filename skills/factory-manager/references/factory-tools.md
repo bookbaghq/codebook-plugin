@@ -74,7 +74,7 @@ A plugin is an app the factory's agents work with: MadeBook, Feature flags, Toke
 
 - `factory_plugins { factory }` reads each one: its `state`, when it runs (`runs_at`), its `connection` and its `files`. A file of kind `factory` goes to every agent, one of kind `manager` only to you.
 - `save_plugin { factory, plugin, files }` changes one, or adds one when you leave out `plugin`. What you leave out stays, but `files` replaces the whole list: read it first and send all of it. `skill_url` reads the skill from an address instead, once.
-- For `madebook`, `flagbook` and `tokenfox` only `on_workflow` and `runs_at` change here. Switch them on and off with `change_factory_setting`. TokenFox measures and has no `runs_at`.
+- For `madebook`, `flagbook` and `tokenfox` only `on_workflow` changes here, and for `madebook` `runs_at`. Switch them on and off with `change_factory_setting`; feature flags are switched for one workflow.
 - `remove_plugin { factory, plugin, confirm_name }` takes away one a person added, by its exact name.
 
 Saving and removing need the owner's yes, on the owner question path. Where a plugin's events go is set on the website, because it takes a secret.

@@ -64,24 +64,21 @@ run, artifact and pull request.
 
 ## Feature flags
 
-`factory_guide.feature_flags` says whether this factory puts every change behind a feature flag: `off`, `installing` or `on`. The switch is behind the **Feature flags** button on the workflow. The owner's yes to `change_factory_setting { setting: "feature_flags", value: "on" | "off" }` is the same switch. Suggest it when a person wants to merge without everybody seeing the change at once. Never switch it for them.
+`factory_guide.feature_flags.workflows` says for each workflow whether its changes go behind a feature flag. The switch is behind the **Feature flags** button on the workflow. The owner's yes to `change_factory_setting { factory, setting: "feature_flags", workflow, value: "on" | "off" }` is the same switch. Suggest it when a person wants to merge without everybody seeing the change at once. Never switch it for them.
 
-- **On looks for FlagBook's SDK in the repository first.** When it is missing the state is `installing` and CodeBook makes the story "Add FlagBook's SDK". Work that story like any other. It is on by itself once that is merged. `NO_CODE_STATION` means no station may write code: add one or allow one to, with the owner's yes. `REPOSITORY_UNREADABLE` means try again.
-- **While it is on**, every pull request of the repository says one of these in its description, also one made outside the factory: `Feature flag: new-checkout in src/checkout.js` · `Feature flag: none, because it only changes tests` · `Feature flag: remove new-checkout`. The builder writes it. The owner chooses when this runs, so the brief can lack `feature_flags` while the switch is on. FlagBook reads it, makes the flag and follows the pull request. No key, connection or column is needed, so never ask a person for one.
-- **`FEATURE_FLAG`** from `complete_work` means a pull request of the story has no such line, no reason, or a flag that is not in the file it names. Nothing was recorded. Have the builder put it right and finish again.
-- **`feature_flag_not_checked`** in a receipt means GitHub did not answer. Read the description yourself and say so in your report.
+- **On**, the brief of a run has the steps, and the agent that writes the code does all of them: it downloads FlagBook's SDK when the repository has none, looks for a flag to use again, makes one, writes the change behind it, tests both ways and saves where the flag is in the code. No story of its own, no column, no key and no pull request text is needed for it. **Off**, say nothing about flags.
+- **`FEATURE_FLAG`** from `complete_work` means the story has no flag whose code is saved, and no reason why it needs none. Nothing was recorded and the claim holds. Have the same agent do what the sentence says and finish again. Never make up a reason for it.
+- **`feature_flag`** in a receipt means FlagBook did not answer, so the flag was not saved. Say so in your report. When FlagBook answers again, call `save_flag_code { factory, story, flag, places, finished }` with what the agent wrote down, after `create_flag { factory, story, name, purpose }` when there is no flag yet.
+- **Work outside the factory** belongs to no workflow, so nothing asks for a flag there. When the person wants one, the same tools work without a run.
+- **`NOT_IN_FLAGBOOK`**, or an answer that the factory is not in FlagBook: a person adds it with the Feature flags button.
 - **A merged change is not released.** Tell the person it is merged and off in production, with its flag. Releasing it is theirs, in FlagBook.
 
 ## MadeBook feature flag
 
-MadeBook's **Changes have a feature flag** looks for the flag in the files a pull request changes. When it finds none, the review in the PR's `governance` lists `guardrail:feature_flag` under `failed`, `people` or `missing`. A change that does have a flag never stays stuck there:
+MadeBook's **Changes have a feature flag** is MadeBook's own guardrail and has nothing to do with the switch above. It looks for a flag by itself, in the code files a pull request changes. When it finds none, the review in the PR's `governance` lists `guardrail:feature_flag` under `failed`, `people` or `missing`.
 
-1. Ask the builder, or read the diff, for the flag's name and the file that asks it. The file may be one the change does not touch.
-2. Add this line to the pull request's description, with that name and that file: `Feature flag: new-checkout in src/checkout.js`. MadeBook opens the file at the newest commit and looks for the name, so it must be true. A wrong line fails and the check on the pull request says why.
-3. MadeBook checks again by itself, with no push. Read `governance` again.
-4. Tell the person the exact line you added. When you may not edit the pull request, give them the line to add.
-
-Without a flag, send the story back to its builder to put the change behind one, or leave a required human approval to a person. Never name a flag that does not guard the change.
+- **The change has no flag:** send the story back to its builder to put the change behind one, or leave a required human approval to a person.
+- **It has one, asked in a file the pull request does not change:** MadeBook cannot see it there. Open MadeBook's skill in the factory's memory (`factory_memory`) and do what it says for that case, with the true name and file. Tell the person what you did.
 
 ## MadeBook story risk
 

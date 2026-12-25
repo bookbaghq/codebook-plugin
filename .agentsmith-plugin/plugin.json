@@ -13,6 +13,7 @@
     "factory_memory", "save_memory", "suggest_memory", "lessons", "decide_lesson",
     "outcomes", "report_outcome", "change_factory_setting",
     "use_connection", "factory_plugins", "save_plugin", "remove_plugin",
+    "find_flags", "create_flag", "save_flag_code", "retire_flag",
     "claim_work", "get_instructions", "declare_work", "heartbeat_work", "run_note", "run_artifact", "run_tasks", "complete_work",
     "run_knowledge_index", "retrieve_run_knowledge", "prepare_run_here_git",
     "list_story_files", "read_story_file", "attach_story_file", "attach_story_files"
