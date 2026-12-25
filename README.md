@@ -22,7 +22,8 @@ An explicit choice covers the job and its follow-ups. Reading code and working a
 
 ### Current tools in Codex
 
-When a local Codex chat is missing a CodeBook tool, use the installed plugin directory containing this README. From that directory, run
+In ChatGPT, open CodeBook in app settings and choose **Refresh tools** if you have that option. The updated list can take a few minutes to appear. Refreshing keeps your account permissions.
+For a missing tool in a local Codex chat, use the installed plugin directory containing this README. From that directory, run
 
 ```sh
 python3 scripts/codex-tool.py list
@@ -30,6 +31,8 @@ python3 scripts/codex-tool.py schema needs_you
 printf '%s' '{"factory":"YOUR_FACTORY_ID"}' | python3 scripts/codex-tool.py call needs_you
 ```
 
+For a catalog comparison, run `python3 scripts/codex-tool.py schemas` once. This reads the full definitions in one session and avoids starting a new connection per tool.
+If the service asks you to wait, respect the retry interval. A connection that is still starting is checked up to four times before any call.
 Use the factory ID from `list_factories`. A call accepts one JSON object on standard input, including `{}` for a tool with no arguments.
 The helper starts an ephemeral Codex observer without a model turn. It checks the live CodeBook OAuth endpoint, reads the available tools and sends the requested call once. It cannot change the chat menu, approve a request or grant access.
 Treat results as private. A tool error exits with 1 and a setup or transport problem exits with 2.
