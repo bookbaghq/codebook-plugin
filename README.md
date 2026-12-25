@@ -500,15 +500,7 @@ Each product owns one thing, by the owner's decision of 25 Nov 2026:
 - MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it, and you choose there when it runs. While its guardrail **Compare story risk with code risk** is on, MadeBook asks for the rating on the story, and the manager answers through CodeBook [using this procedure](skills/factory-manager/references/review-and-recovery.md#madebook-story-risk).
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
-**Every change behind a feature flag.** Switch **Feature flags** on with its button on the workflow, or ask the manager to. If the repository does not have [FlagBook's SDK](https://flagbook.work/sdk) yet, a story adds it first. From then on agents wrap each change, choose the flag's name and say it in the pull request, and a station cannot pass without it, unless you choose that it does not run when an agent finishes. FlagBook makes the flag from the pull request, on in testing and off in production, and you release it there. There is no key to paste. The plugin tells every session in that checkout, so work outside the factory follows the same rule.
-
-**When a change is behind a feature flag**, the agent adds this line to the pull request's description and tells you it did. MadeBook opens the file and checks that the flag is in its code, so a change that has a flag never waits on MadeBook finding it.
-
-```text
-Feature flag: new-checkout in src/checkout.js
-```
-
-It is the flag's name as the code writes it, and the file that asks it.
+**Every change behind a feature flag.** Switch **Feature flags** on with its button on a workflow, or ask the manager to. From then on Codex, Claude Code or AgentSmith does this for each change there: it adds [FlagBook's SDK](https://flagbook.work/sdk) when the repository has none, looks for a flag it can use again, makes one before it writes the code, tests with the flag on and off, and saves where the flag is in the code (`find_flags`, `create_flag`, `save_flag_code`, `retire_flag`). A station that writes code cannot pass without it, or without a reason why nobody can notice the change. The flag is on in testing and off in production, and you release it in FlagBook. There is no key to paste. Off, agents are told nothing about flags.
 
 The manager skill and the factory-worker agent follow one short [knowledge contract](skills/factory-manager/references/knowledge-contract.md), the same for Claude Code and Codex. A worker starts from its run's frozen brief and makes no knowledge call when the brief answers. For one missing fact it reads one authorized reference in bounded pages and cites the version it read. When the run taught it something the next agent should know, it suggests a memory, and it says so plainly when this session offers no such tool. The package holds no project knowledge of its own, and Manager memory is never handed to a worker.
 

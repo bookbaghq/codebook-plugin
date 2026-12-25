@@ -28,7 +28,7 @@ import { folderAsk, folderNeed, folderQuestion, isOutsideAlways, noteAsked, repo
 export type CheckoutAnswer = {
   repository?: { name?: string; host?: string | null }
   factory_work?: boolean
-  factories?: { factory?: string; name?: string; feature_flags?: { state?: string; rule?: string; line?: string[] } }[]
+  factories?: { factory?: string; name?: string }[]
   instructions?: string | null
   message?: string
 }
@@ -43,8 +43,6 @@ export type Known = {
   instructions: string | null
   /** The ids of the factories working here, when CodeBook said. */
   factoryIds?: string[]
-  /** CodeBook's own words while the factory puts every change behind a feature flag. It holds for work outside the factory too. */
-  flags?: string
 }
 
 /** A folder that is a git checkout with an origin on a host. */
@@ -132,7 +130,6 @@ export async function checkoutOf($: EngineInterface, dir: string): Promise<Check
 function knownOf(key: string, at: number, data: CheckoutAnswer | null): Known | null {
   if (data === null || typeof data.factory_work !== 'boolean') return null
   const factories = (data.factories ?? []).map(one => one.name).filter((name): name is string => typeof name === 'string' && name !== '')
-  const flagged = (data.factories ?? []).map(one => one.feature_flags).find(one => one?.state === 'on' && typeof one.rule === 'string')
   const factoryIds = (data.factories ?? []).map(one => one.factory).filter((id): id is string => typeof id === 'string' && id !== '')
   return {
     key,
@@ -142,7 +139,6 @@ function knownOf(key: string, at: number, data: CheckoutAnswer | null): Known | 
     factories: [...new Set(factories)],
     instructions: typeof data.instructions === 'string' && data.instructions !== '' ? data.instructions : null,
     factoryIds: [...new Set(factoryIds)],
-    ...(flagged ? { flags: `Feature flags: ${flagged.rule} One of: ${(flagged.line ?? []).map(form => `\`${form}\``).join(' · ')}` } : {}),
   }
 }
 
@@ -323,12 +319,10 @@ const askAgain = `At the next new coding job, ask "${QUESTION}" again.`
 /**
  * What the model reads when the session is in a factory's checkout: CodeBook's own words, then what only Claude Code
  * adds. With no answer yet it gives only the routing question; after Yes it is the manager's
- * note for this job; after No, one line: this job works as usual. The feature flag rule is in each of them, because it
- * holds for every pull request of the repository.
+ * note for this job; after No, one line: this job works as usual.
  */
 export function contextText(checkout: Checkout, known: Known, answer: Answer | null = null, folder: string | null = null): string {
-  const flags = known.flags === undefined ? [] : [known.flags]
-  if (answer === 'no') return [`CodeBook: the person said No: this job works as usual, not through the factory. ${askAgain}`, ...flags].join('\n')
+  if (answer === 'no') return `CodeBook: the person said No: this job works as usual, not through the factory. ${askAgain}`
   const here = `CodeBook: this folder (${checkout.top}) is a checkout of ${known.repository}, which the CodeBook factory ${names(known)} works on.`
   // CodeBook's manager instructions wait for a Yes: before it, the note is the question alone.
   if (answer === null) return [
@@ -336,7 +330,6 @@ export function contextText(checkout: Checkout, known: Known, answer: Answer | n
     `For each new coding job (edit, PR or merge), your first question must be asked alone. Ask the person with the AskUserQuestion tool: question "${QUESTION}", header "Factory", options "Yes" and "No". If the tool is unavailable in interactive chat, ask there. Wait for the answer before scope, workflow, folder or story questions, manager calls or edits. Silence is not consent.`,
     'Honor an explicit choice without asking. No or "outside the factory" means work directly without a story or manager calls. Yes or an explicit factory request means use the codebook:factory-manager skill. Only unattended Claude Code (claude -p) defaults to factory work.',
     'Keep the choice across repositories, follow-ups and corrections for this job. Skip the question for reads, explanations and assigned station work. /factory outside turns off these prompts for this session.',
-    ...flags,
   ].join('\n')
   return [
     `${here} In this session you are that factory's manager for every request that changes code, opens a pull request or merges one: use the codebook:factory-manager skill for it, and do not make the change yourself. A question or a read needs no story.`,
@@ -349,7 +342,6 @@ export function contextText(checkout: Checkout, known: Known, answer: Answer | n
       '- A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.',
     ].join('\n'),
     STANDING_LINE,
-    ...flags,
     ...(folder === null ? [] : [folder]),
   ].join('\n\n')
 }
