@@ -6,7 +6,8 @@ import afterCall from '../.agentsmith-plugin/after-call.mjs'
 import beforeCall from '../.agentsmith-plugin/before-call.mjs'
 import beforeCommand from '../.agentsmith-plugin/before-command.mjs'
 import beforeEnd from '../.agentsmith-plugin/before-end.mjs'
-import { claims, helpers, since, together, stations } from '../.agentsmith-plugin/runs.mjs'
+import onShorter from '../.agentsmith-plugin/on-shorter.mjs'
+import { claims, guides, helpers, since, together, stations } from '../.agentsmith-plugin/runs.mjs'
 
 const at = path => new URL(`../${path}`, import.meta.url)
 const json = path => JSON.parse(readFileSync(at(path), 'utf8'))
@@ -30,24 +31,42 @@ const claim = (run, { id = 12, name = 'acme/payments', minutes = 30, ...more } =
 const command = (text, run) => beforeCommand({ tool_name: 'computer_run', tool_input: { command: text }, run })?.hookSpecificOutput.permissionDecisionReason ?? null
 const complete = (run, input = {}) => beforeCall({ tool_name: 'codebook__complete_work', tool_input: { run: 12, fence: 3, outcome: 'pass', summary: 'Done.', ...input }, run })?.hookSpecificOutput.updatedInput
 
-beforeEach(() => { claims.length = 0; helpers.clear(); stations.clear() })
+beforeEach(() => { claims.length = 0; helpers.clear(); stations.clear(); guides.clear() })
 
 test('the manifest names files, skills and tools that exist', () => {
   const manifest = json('.agentsmith-plugin/plugin.json')
   const known = json('test/fixtures/connector-tools.json')
-  assert.deepEqual(manifest.defaultTools.filter(name => !known[name]), [])
-  assert.equal(new Set(manifest.defaultTools).size, manifest.defaultTools.length)
+  assert.equal(manifest.defaultTools, undefined, 'the tools are the ones CodeBook lists, all of them')
   for (const skill of manifest.alwaysSkills) assert.ok(existsSync(at(`skills/${skill}/SKILL.md`)))
   assert.ok(existsSync(at(manifest.instructions)))
   for (const groups of Object.values(json('.agentsmith-plugin/hooks.json').hooks)) for (const { hooks } of groups) for (const { module } of hooks) assert.ok(existsSync(at(module)), module)
-  // Every tool the host note tells an agent to use is one it starts with.
-  for (const [, tool] of readFileSync(at('.agentsmith-plugin/host.md'), 'utf8').matchAll(/`codebook__([a-z_]+)`/g)) assert.ok(manifest.defaultTools.includes(tool), tool)
+  // Every tool the host note tells an agent to use is one CodeBook has.
+  for (const [, tool] of readFileSync(at('.agentsmith-plugin/host.md'), 'utf8').matchAll(/`codebook__([a-z_]+)`/g)) assert.ok(known[tool], tool)
 })
 
 test('a story starts here, and a place that was given is kept', () => {
   const start = input => beforeCall({ tool_name: 'codebook__start_story', tool_input: input, run: lead() })
-  assert.deepEqual(start({ title: 'Fix' }).hookSpecificOutput.updatedInput, { title: 'Fix', run_location: 'here' })
-  assert.equal(start({ title: 'Fix', run_location: 'here' }), null)
+  assert.deepEqual(start({ title: 'Fix' }).hookSpecificOutput.updatedInput, { title: 'Fix', run_location: 'here', since: 'none' })
+  assert.equal(start({ title: 'Fix', run_location: 'here', since: 'r1' }), null)
+})
+
+test('the workflow this agent was given goes with its calls, and each new story brings only what changed', () => {
+  const factory = { id: 'f1', name: 'Shop', workflow: { id: 'b2', name: 'Bugs' } }
+  const sent = (tool, input, { run = lead(), given = factory } = {}) => beforeCall({ tool_name: `codebook__${tool}`, tool_input: input, run, factory: given })?.hookSpecificOutput.updatedInput ?? input
+  const guide = (revision, more = {}) => ({ factory: { factory: 'f1' }, workflow: { workflow: 'b2' }, revision, ...more })
+  assert.deepEqual(sent('factory_guide', { factory: 'f1' }), { factory: 'f1', workflow: 'b2' })
+  assert.equal(answered('factory_guide', { factory: 'f1' }, guide('r1'), lead()), null)
+  assert.deepEqual(sent('next_work', {}), { factory: 'f1', workflow: 'b2', since: 'r1' })
+  assert.match(answered('next_work', {}, { work: null, guide: guide('r2', { changed: ['memory'] }) }, lead()), /factory changed since you last read it \(memory\)/)
+  assert.equal(sent('start_story', { factory: 'f1', title: 'x' }).since, 'r2')
+  // A helper works from its run's own brief, another factory is the person's word, and no workflow means none is sent.
+  assert.deepEqual(sent('next_work', {}, { run: helper() }), {})
+  assert.deepEqual(sent('next_work', { factory: 'f2' }), { factory: 'f2', since: 'none' })
+  assert.deepEqual(sent('propose_stories', { factory: 'f1' }, { given: { ...factory, workflow: null } }), { factory: 'f1' })
+  // What the model no longer has is asked for again, whole.
+  onShorter({ run: lead() })
+  assert.equal(sent('next_work', {}).since, 'none')
+  assert.doesNotMatch(answered('next_work', {}, { work: null, guide: guide('rules:000001 memory:000002 version:-', { changed: ['rules', 'memory'] }) }, lead()) ?? '', /factory changed/)
 })
 
 test('a station reports what its loop used since the claim, with the helpers it started', () => {

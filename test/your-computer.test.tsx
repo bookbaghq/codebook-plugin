@@ -6,11 +6,12 @@ import type { Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { forgetCheckouts } from '../hooks/checkout'
-import { checkoutPathOf, factorySettings, repoKey } from '../hooks/local'
-import type { Computer } from '../hooks/local'
-import { forgetShell } from '../hooks/resolve'
-import { NO_PLACE_SETTING } from '../hooks/your-computer'
+import { forgetLoaded } from '../hooks/phases/load'
+import { forgetRepositories } from '../hooks/phases/repository'
+import { checkoutPathOf, factorySettings, repoKey } from '../hooks/computer/local'
+import type { Computer } from '../hooks/computer/local'
+import { forgetShell } from '../hooks/guard/resolve'
+import { NO_PLACE_SETTING } from '../hooks/computer/your-computer'
 import { COMPUTER_FILE, computerDisk } from './fixtures/computer-disk'
 import type { ComputerDisk } from './fixtures/computer-disk'
 
@@ -50,7 +51,8 @@ type World = {
 }
 
 function world(on: On, start: Partial<World> = {}, initial: Record<string, unknown> | null = null): World {
-  forgetCheckouts()
+  forgetRepositories()
+  forgetLoaded()
   forgetShell()
   const w = { cwd: '/work/shop', said: {}, answers: {}, calls: [], asked: [], ...start } as World
   w.disk = computerDisk(on, initial)
@@ -322,7 +324,7 @@ test('list_my_work: the local limit is counted', async ($, on) => {
 test('start_story and confirm_stories without run_location always get "here", so CodeBook makes this person the runner', async ($, on) => {
   const w = world(on, {}, { version: 1, repositories: {}, factories: {} })
   const started = contextOf(await $.tool.call({ tool: OWN + 'start_story', factory: 'Shop', title: 'Refunds' } as never))
-  expect(w.calls.at(-1)).toEqual({ tool: 'start_story', args: { factory: 'Shop', title: 'Refunds', run_location: 'here' } })
+  expect(w.calls.at(-1)).toEqual({ tool: 'start_story', args: { factory: 'Shop', title: 'Refunds', run_location: 'here', since: 'none' } })
   expect(started).not.toContain('was added')
   await $.tool.call({ tool: OWN + 'confirm_stories', proposal: 'wo7' } as never)
   expect(w.calls.at(-1)?.args.run_location).toBe('here')

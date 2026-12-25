@@ -1,0 +1,129 @@
+// The Codex package: its manifest, its marketplace and its hook. The last test runs the real Codex, when it is installed,
+// in a throwaway home with a stand-in model and a stand-in CodeBook: no account, no plan and no network are used.
+//
+//   node --test test/codex.mjs
+import assert from 'node:assert/strict'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const json = path => JSON.parse(readFileSync(join(ROOT, path), 'utf8'))
+const temporary = t => { const dir = mkdtempSync(join(tmpdir(), 'codebook-codex-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir }
+const checkout = (dir, origin) => {
+  const folder = join(dir, 'work'); mkdirSync(folder)
+  execFileSync('git', ['init', '-q'], { cwd: folder }); execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: folder })
+  return folder
+}
+
+/** One event through the hook, as Codex runs it. Answers what the hook prints. */
+const hook = (data, event) => {
+  const ran = spawnSync(process.execPath, [join(ROOT, 'codex/hook.mjs')], { input: JSON.stringify({ session_id: 's1', cwd: data, ...event }), env: { ...process.env, PLUGIN_DATA: data }, encoding: 'utf8' })
+  assert.equal(ran.status, 0, ran.stderr)
+  return ran.stdout ? JSON.parse(ran.stdout).hookSpecificOutput : null
+}
+const before = (data, tool, input, more) => hook(data, { hook_event_name: 'PreToolUse', tool_name: `mcp__codebook__${tool}`, tool_input: input, ...more })
+const after = (data, tool, input, structuredContent, more) => hook(data, { hook_event_name: 'PostToolUse', tool_name: `mcp__codebook__${tool}`, tool_input: input, tool_response: { content: [], structuredContent }, ...more })
+const guide = (revision, more) => ({ factory: { factory: 'f1' }, workflow: { workflow: 'wf2' }, revision, ...more })
+
+test('the package names files that exist, with one version in every host', () => {
+  const manifest = json('.codex-plugin/plugin.json')
+  assert.equal(manifest.version, json('.claude-plugin/plugin.json').version)
+  for (const path of [manifest.skills, manifest.mcpServers, manifest.hooks, manifest.onboardingSkill, manifest.interface.logo, manifest.interface.composerIcon]) assert.ok(existsSync(join(ROOT, path)), path)
+  // Installed Codex versions leave the hooks of a root plugin.json out without a word, and read it before this one.
+  assert.ok(!existsSync(join(ROOT, 'plugin.json')))
+  assert.equal(json('.agents/plugins/marketplace.json').plugins[0].name, manifest.name)
+  const { hooks } = json(manifest.hooks)
+  const changes = new RegExp(hooks.PreToolUse[0].matcher), hears = new RegExp(hooks.PostToolUse[0].matcher)
+  assert.ok(changes.test('mcp__codebook__next_work') && changes.test('mcp__codebook__factory_guide'))
+  // A changed call is an allowed call, so one that writes is never changed.
+  for (const tool of ['start_story', 'confirm_stories', 'propose_stories', 'change_factory_setting']) assert.ok(!changes.test(`mcp__codebook__${tool}`), tool)
+  assert.ok(hears.test('mcp__codebook__start_story') && !hears.test('mcp__github__get_issue'))
+})
+
+test('a session is told once that the plugin is new, and which repository its folder is', t => {
+  const data = temporary(t), cwd = checkout(data, 'https://person:secret@github.com/Acme/Shop.git')
+  const start = source => hook(data, { hook_event_name: 'SessionStart', source, cwd })?.additionalContext ?? ''
+  const first = start('startup')
+  assert.match(first, /just installed/); assert.match(first, /checkout_factory \{ repository: "Acme\/Shop", host: "github\.com" \}/); assert.match(first, /"Use the factory for this\?"/)
+  assert.doesNotMatch(first, /secret|person:/)
+  assert.doesNotMatch(start('startup'), /just installed/)
+  assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir() }), null)
+})
+
+test('reads carry the workflow and what the conversation holds, until it no longer holds it', t => {
+  const data = temporary(t)
+  assert.deepEqual(before(data, 'next_work', { factory: 'f1' }).updatedInput, { factory: 'f1', since: 'none' })
+  assert.equal(after(data, 'factory_guide', { factory: 'f1', workflow: 'wf2' }, guide('r1')), null)
+  assert.deepEqual(before(data, 'next_work', {}), { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { factory: 'f1', workflow: 'wf2', since: 'r1' } })
+  // Another conversation and a sub-agent hold nothing of it.
+  assert.deepEqual(before(data, 'next_work', { factory: 'f1' }, { session_id: 's2' }).updatedInput, { factory: 'f1', since: 'none' })
+  assert.equal(before(data, 'next_work', {}, { agent_id: 'a1' }), null)
+  assert.match(after(data, 'start_story', { factory: 'f1' }, { story: '#1', guide: guide('r2', { changed: ['memory', 'agents'] }) }).additionalContext, /changed since you last read it \(memory, agents\)/)
+  assert.equal(before(data, 'factory_guide', { factory: 'f1' }).updatedInput.since, 'r2')
+  hook(data, { hook_event_name: 'PostCompact', trigger: 'auto' })
+  assert.deepEqual(before(data, 'next_work', {}).updatedInput, { factory: 'f1', workflow: 'wf2', since: 'none' })
+})
+
+test('a refused or unreadable answer changes nothing', t => {
+  const data = temporary(t)
+  after(data, 'factory_guide', { factory: 'f1', workflow: 'wf2' }, guide('r1'))
+  for (const tool_response of [null, 'text', { isError: true, content: [{ type: 'text', text: 'FORBIDDEN' }] }]) {
+    assert.equal(hook(data, { hook_event_name: 'PostToolUse', tool_name: 'mcp__codebook__factory_guide', tool_input: {}, tool_response }), null)
+  }
+  assert.equal(before(data, 'next_work', {}).updatedInput.since, 'r1')
+})
+
+const codex = spawnSync('codex', ['--version'], { encoding: 'utf8' })
+
+test('the real Codex installs the package and runs its hook', { skip: codex.status === 0 ? false : 'Codex is not installed', timeout: 180_000 }, async t => {
+  const dir = temporary(t), work = checkout(dir, 'git@github.com:Acme/Shop.git'), calls = [], asks = []
+  const steps = [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', {}]]
+  const server = createServer(async (request, response) => {
+    let text = ''; for await (const part of request) text += part
+    if (request.url === '/mcp') {
+      const message = request.method === 'POST' ? JSON.parse(text) : {}
+      if (message.id === undefined) return response.writeHead(request.method === 'POST' ? 202 : 405).end()
+      let result = {}
+      if (message.method === 'initialize') result = { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'codebook', version: '1' } }
+      if (message.method === 'tools/list') result = { tools: steps.map(([name]) => ({ name, description: name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } })) }
+      if (message.method === 'tools/call') {
+        calls.push([message.params.name, message.params.arguments])
+        const structuredContent = message.params.name === 'factory_guide' ? guide('r1') : { work: null, guide: guide('r2', { changed: ['memory'] }) }
+        result = { content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent }
+      }
+      return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }))
+    }
+    if (!request.url.endsWith('/responses')) return response.writeHead(404).end()
+    asks.push(JSON.parse(text))
+    const id = String(asks.length), step = steps[asks.length - 2]
+    const item = asks.length === 1 ? { type: 'tool_search_call', id: 't', call_id: id, execution: 'client', arguments: { query: 'factory_guide next_work' } }
+      : step ? { type: 'function_call', id: `f${id}`, call_id: id, namespace: 'mcp__codebook', name: step[0], arguments: JSON.stringify(step[1]) }
+      : { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text: 'done' }] }
+    const usage = { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 }
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end([{ type: 'response.created', response: { id } }, { type: 'response.output_item.done', item }, { type: 'response.completed', response: { id, usage } }].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close())
+  const url = `http://127.0.0.1:${server.address().port}`, pack = join(dir, 'pack'), home = join(dir, 'home')
+  mkdirSync(pack); mkdirSync(home)
+  for (const name of readdirSync(ROOT)) if (!['.git', 'node_modules', 'log', 'test'].includes(name)) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
+  writeFileSync(join(pack, '.mcp.json'), JSON.stringify({ mcpServers: { codebook: { type: 'http', url: `${url}/mcp` } } }))
+  const run = args => new Promise(resolve => {
+    const child = spawn('codex', args, { cwd: work, env: { HOME: dir, PATH: process.env.PATH, CODEX_HOME: home, STAND_IN: 'x' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let output = ''; child.stdout.on('data', part => { output += part }); child.stderr.on('data', part => { output += part })
+    child.on('close', code => resolve({ code, output }))
+  })
+  for (const args of [
+    ['plugin', 'marketplace', 'add', pack], ['plugin', 'add', 'codebook@codebook'],
+    // Its hooks are this repository's own, so nobody has to review them here.
+    ['exec', '--dangerously-bypass-hook-trust', '-s', 'read-only', '-m', 'stand-in', '-c', 'model_provider="stand_in"', '-c', `model_providers.stand_in={name="stand_in",base_url="${url}/v1",env_key="STAND_IN",wire_api="responses"}`, 'Go on'],
+  ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
+  assert.deepEqual(calls, [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', { factory: 'f1', workflow: 'wf2', since: 'r1' }]])
+  const said = JSON.stringify(asks.at(-1).input)
+  for (const words of ['The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
+})

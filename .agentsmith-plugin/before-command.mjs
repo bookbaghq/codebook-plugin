@@ -1,8 +1,8 @@
 // The repository guard, as far as it can be kept here. A loop that holds a run may push, open a pull request and comment
 // only in the repositories its brief lists, plainly, and never on the default branch; a loop that holds none stays out of
-// the repositories the held runs work on. hooks/guard.ts reads the command, as it does in Claude Code. A hook here has no
+// the repositories the held runs work on. hooks/guard/guard.ts reads the command, as it does in Claude Code. A hook here has no
 // computer, so it cannot ask git where a remote goes: a push names its address. It cannot see inside a script either.
-import { carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf } from '../hooks/guard.ts'
+import { carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf } from '../hooks/guard/guard.ts'
 import { claims, live } from './runs.mjs'
 
 /** Why the command may not run, or null. */

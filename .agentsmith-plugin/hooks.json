@@ -1,10 +1,11 @@
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "codebook__(start_story|confirm_stories|complete_work)", "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/before-call.mjs" }] },
+      { "matcher": "codebook__(factory_guide|next_work|propose_stories|start_story|confirm_stories|complete_work)", "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/before-call.mjs" }] },
       { "matcher": "computer_run|computer_process|run_command", "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/before-command.mjs" }] }
     ],
     "PostToolUse": [{ "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/after-call.mjs" }] }],
+    "PostCompact": [{ "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/on-shorter.mjs" }] }],
     "SubagentStop": [{ "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/before-end.mjs" }] }],
     "Stop": [{ "hooks": [{ "type": "module", "module": "./.agentsmith-plugin/before-end.mjs" }] }]
   }

@@ -1,10 +1,11 @@
 // After every tool call: CodeBook's claims are kept, and the notes the plugin adds to CodeBook's answers in Claude Code
 // are added here too. Only CodeBook's structured answers decide.
-import { claimOf, expiresOf } from '../hooks/guard.ts'
-import { governanceNote } from '../hooks/governance.ts'
-import { staleToolNote } from '../hooks/stale.ts'
-import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
-import { TOOLS, claimOfRun, claims, drop, helpers, stations } from './runs.mjs'
+import { claimOf, expiresOf } from '../hooks/guard/guard.ts'
+import { governanceNote } from '../hooks/shared/notes.mjs'
+import { staleToolNote } from '../hooks/shared/notes.mjs'
+import { changedLine, isCompleted, readIn } from '../hooks/shared/calls.mjs'
+import { hostGuidance } from '../hooks/shared/notes.mjs'
+import { TOOLS, claimOfRun, claims, drop, guides, helpers, stations } from './runs.mjs'
 
 const RENEWS = ['heartbeat_work', 'run_note', 'run_artifact', 'run_tasks', 'declare_work']
 
@@ -58,6 +59,11 @@ export default function afterCall({ tool_name: name, tool_input: input, tool_res
     if (response.is_error) notes.push(staleToolNote(tool, input, response.content))
     else if (answer) {
       keep(tool, input, answer, run)
+      const read = !run.helper && isCompleted(tool) ? readIn(answer) : null
+      if (read) {
+        guides.set(run.id, read)
+        notes.push(changedLine(answer))
+      }
       // The reporting that `native_usage_version` announces is Claude Code's and Codex's.
       const { native_usage_version: measured, ...said } = answer
       notes.push(hostGuidance(tool, said), governanceNote(tool, answer, !run.helper))

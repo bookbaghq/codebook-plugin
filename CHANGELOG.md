@@ -3,6 +3,20 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.0 (2026-12-25)
+
+For the CodeBook with the tool `codebook_skill` and with `since` on `factory_guide`, `next_work`, `start_story` and `confirm_stories`. Release it after that CodeBook and the AgentSmith that loads tools on demand are live.
+
+- **Every story starts from the factory as it is now.** The session sends the mark of the guide it read last, and gets only what changed: stations, agents and their skills, memory, lessons, settings, connections, tools. After a conversation was shortened it gets the whole guide again.
+- **You choose the workflow.** With several workflows the session asks "Which workflow is this for?" and sends your answer with every call. `/factory use <workflow>` chooses it too.
+- **How to use CodeBook comes from CodeBook**, in chapters the session opens when it needs them (`codebook_skill`). The plugin's own copy is gone, so it cannot grow old. The `factory-manager` skill is half as long.
+- **Two new skills.** `setup` signs in, finds the factory for the folder and asks where its code is: the first session after an installation offers it. `change-factory` changes stations, agents, instructions, contracts, handoffs, workflows and settings, with your yes.
+- **A package for Codex** with the same skills, the connector and a hook: `codex plugin marketplace add bookbaghq/codebook-plugin`.
+- **An AgentSmith agent has every tool of CodeBook**, with its factory and workflow filled in. The list of tools it starts with is gone.
+- **Clear parts.** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the six phases, the folders and what each program can do.
+- **Approve in the pane names the run you looked at** (`expected_run`), no longer the pull request's commit, which CodeBook does not take any more.
+- **Gone:** `/factory here`, `/factory cloud` and `/factory overnight`, which only said that there is nothing to choose, and the command that printed the knowledge contract as a skill file.
+
 ## 0.67.0 (2026-12-25)
 
 For the CodeBook with the tools `find_flags`, `create_flag`, `save_flag_code` and `retire_flag`. Release it after that CodeBook is live. With an older one those four are not offered, and its briefs still ask for the line in the pull request: agents follow the steps of the brief they get.

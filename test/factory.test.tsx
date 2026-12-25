@@ -1,10 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { DATA_NOW, STORE_DATA, splitRun, waitOf } from '../hooks/factory'
-import type { Status } from '../hooks/factory'
-import { CONTINUATION_STORE } from '../hooks/continuation'
-import { ONE_PLACE } from '../hooks/register'
+import { DATA_NOW, STORE_DATA, splitRun, waitOf } from '../hooks/pane/factory'
+import type { Status } from '../hooks/pane/factory'
+import { CONTINUATION_STORE } from '../hooks/pane/continuation'
 
 // The native test runtime provides timers. The plugin host's hook declarations omit them.
 declare function setTimeout(callback: () => void, delay: number): unknown
@@ -92,7 +91,7 @@ function status(at: At): Record<string, unknown> {
           on: 'person',
           run: 812,
           on_you: true,
-          pull_requests: [{ pull_request_id: 5, number: 212, head_sha: 'abc', html_url: 'https://github.com/acme/payments/pull/212' }],
+          pull_requests: [{ pull_request_id: 5, number: 212, html_url: 'https://github.com/acme/payments/pull/212' }],
           ...(merge.unsaid ? {} : { on_approve: { merge: 'now', by: 'codebook', sentence: MERGES } }),
           tools: ['approve_station', 'send_back'],
         },
@@ -423,30 +422,6 @@ test('report reads the deadline and a held operation, and no spending limit or b
   expect([...prompts, ...filled].length).toBe(0)
 })
 
-test('/factory here, /factory cloud, /factory overnight and --cloud answer in one line and change nothing', async ($, on) => {
-  const { calls, filled, kept } = engine(on, { now: 'build' })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  for (const words of ['here', 'cloud', 'Cloud']) {
-    const said = await $.command.run(typed(words))
-    expect(said.text).toBe(ONE_PLACE)
-    expect(String(said.text).split('\n').length).toBe(1)
-  }
-  const overnight = await $.command.run(typed('overnight Payments "Modernize exporter" --max-usd 25'))
-  expect(overnight.text).toContain(ONE_PLACE)
-  expect(overnight.text).toContain('/factory manage')
-  expect(String(overnight.text).split('\n').length).toBe(1)
-  const cloud = await $.command.run(typed('run Payments "Let customers refund a payment" --cloud'))
-  expect(cloud.text).toBe(ONE_PLACE)
-  // Nothing was offered, written to CodeBook or kept.
-  expect(filled.length).toBe(0)
-  expect(calls.some(c => ['set_run_location', 'start_story', 'propose_stories', 'confirm_stories', 'set_station_cloud'].includes(c.tool))).toBe(false)
-  expect(kept.has('mode')).toBe(false)
-  // A story is still started the one way, and --here is accepted as what every story does.
-  await $.command.run(typed('run Payments "Let customers refund a payment" --here'))
-  expect(filled[0]).toContain('Use the codebook:factory-manager skill to run this here, in the CodeBook factory "Payments": Let customers refund a payment')
-  expect(filled[0]).not.toContain('cloud')
-})
-
 test('a story typed in the pane is offered, not started', async ($, on) => {
   const { calls, filled } = engine(on, { now: 'build' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -461,7 +436,7 @@ test('a story typed in the pane is offered, not started', async ($, on) => {
   await ui.unmount()
 })
 
-test("Approve in the pane shows CodeBook's merge sentence and offers the approval with the pull request heads", async ($, on) => {
+test("Approve in the pane shows CodeBook's merge sentence and offers the approval of the run that was looked at", async ($, on) => {
   const { filled } = engine(on, { now: 'review' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await claudeStarts($)
@@ -471,7 +446,7 @@ test("Approve in the pane shows CodeBook's merge sentence and offers the approva
   expect(await ui.find({ type: 'Text', text: /CodeBook then merges pull request #212/ })).toBeDefined()
   await ui.press({ key: 'approve' })
   expect(filled.at(-1)).toContain('Approve the Review station')
-  expect(filled.at(-1)).toContain('[{"pull_request_id":5,"head_sha":"abc"}]')
+  expect(filled.at(-1)).toMatch(/approve_station and expected_run \d+\./)
   expect(filled.at(-1)).toContain(`CodeBook says: ${MERGES}`)
   await ui.unmount()
 })

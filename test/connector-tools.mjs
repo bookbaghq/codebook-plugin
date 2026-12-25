@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -11,7 +12,7 @@ const files = (dir, ending) => readdirSync(join(root, dir), { recursive: true })
   .filter(name => ending.test(name)).map(name => join(dir, name))
 
 /** The text inside the bracket that opens at `at`, split at its own commas (strings and nested brackets kept whole). */
-export function partsOf(text, at) {
+function partsOf(text, at) {
   const parts = ['']
   let depth = 0, quote = ''
   for (let i = at; i < text.length; i++) {
@@ -29,7 +30,7 @@ export function partsOf(text, at) {
 const keysOf = parts => parts.map(part => /^"?([a-z_]+)"?\s*\??\s*(?:[:=]|$)/.exec(part)?.[1]).filter(Boolean)
 
 /** Every call the shipped files make or print: `{ where, tool, args, whole }`; `whole` when all its arguments are in sight. */
-export function callsIn(path, text) {
+function callsIn(path, text) {
   const calls = []
   const line = at => `${path}:${text.slice(0, at).split('\n').length}`
   const add = (match, tool, open, whole) => {
@@ -47,29 +48,27 @@ export function callsIn(path, text) {
   return calls
 }
 
-export function registerConnectorToolTests(test) {
-  test('every CodeBook tool call the plugin makes or describes fits the connector', () => {
-    const tools = JSON.parse(read('test/fixtures/connector-tools.json'))
-    const shipped = [...files('hooks', /\.tsx?$/), ...files('scripts', /\.py$/), ...files('skills', /\.md$/), ...files('agents', /\.md$/), ...files('docs', /\.md$/), 'README.md']
-    const calls = shipped.flatMap(path => callsIn(path, read(path)))
-    const wrong = []
-    for (const { where, tool, args, whole } of calls) {
-      const known = tools[tool]
-      if (!known) { wrong.push(`${where} ${tool}: no such tool`); continue }
-      const names = known.map(name => name.replace('!', ''))
-      for (const arg of args) if (!names.includes(arg)) wrong.push(`${where} ${tool}: no argument ${arg}`)
-      if (whole) for (const name of known) if (name.endsWith('!') && !args.includes(name.slice(0, -1))) wrong.push(`${where} ${tool}: ${name.slice(0, -1)} is missing`)
-    }
-    assert.deepEqual(wrong, [])
-    // The scan reads all three kinds of file.
-    for (const kind of [/^hooks/, /^scripts/, /^skills/]) assert.ok(calls.filter(one => kind.test(one.where)).length >= 10, String(kind))
-    // A tool named with the connector's prefix (the permission list in the README, the pane's own reads).
-    for (const path of shipped) for (const [, name] of read(path).matchAll(/mcp__plugin_codebook_codebook__([a-z_]+)/g)) assert.ok(tools[name], `${path}: ${name}`)
-  })
+test('every CodeBook tool call the plugin makes or describes fits the connector', () => {
+  const tools = JSON.parse(read('test/fixtures/connector-tools.json'))
+  const shipped = [...files('hooks', /\.tsx?$/), ...files('scripts', /\.py$/), ...files('skills', /\.md$/), ...files('agents', /\.md$/), ...files('docs', /\.md$/), 'README.md']
+  const calls = shipped.flatMap(path => callsIn(path, read(path)))
+  const wrong = []
+  for (const { where, tool, args, whole } of calls) {
+    const known = tools[tool]
+    if (!known) { wrong.push(`${where} ${tool}: no such tool`); continue }
+    const names = known.map(name => name.replace('!', ''))
+    for (const arg of args) if (!names.includes(arg)) wrong.push(`${where} ${tool}: no argument ${arg}`)
+    if (whole) for (const name of known) if (name.endsWith('!') && !args.includes(name.slice(0, -1))) wrong.push(`${where} ${tool}: ${name.slice(0, -1)} is missing`)
+  }
+  assert.deepEqual(wrong, [])
+  // The scan reads all three kinds of file.
+  for (const kind of [/^hooks/, /^scripts/, /^skills/]) assert.ok(calls.filter(one => kind.test(one.where)).length >= 5, String(kind))
+  // A tool named with the connector's prefix (the permission list in the README, the pane's own reads).
+  for (const path of shipped) for (const [, name] of read(path).matchAll(/mcp__plugin_codebook_codebook__([a-z_]+)/g)) assert.ok(tools[name], `${path}: ${name}`)
+})
 
-  test('the tool scan sees a wrong name, a wrong argument and a missing one', () => {
-    assert.deepEqual(callsIn('a.ts', "await call<{ a?: number }>($, 'old_tool', { factory, ...(x && { y }), note: f(1, 2) })")[0], { where: 'a.ts:1', tool: 'old_tool', args: ['factory', 'note'], whole: false })
-    assert.deepEqual(callsIn('a.py', 'host.tool("needs_you", **scope, view="person")')[0], { where: 'a.py:1', tool: 'needs_you', args: ['view'], whole: false })
-    assert.deepEqual(callsIn('a.md', '`send_card { story,\n  why?, reason: "a, b" }`')[0], { where: 'a.md:1', tool: 'send_card', args: ['story', 'why', 'reason'], whole: false })
-  })
-}
+test('the tool scan sees a wrong name, a wrong argument and a missing one', () => {
+  assert.deepEqual(callsIn('a.ts', "await call<{ a?: number }>($, 'old_tool', { factory, ...(x && { y }), note: f(1, 2) })")[0], { where: 'a.ts:1', tool: 'old_tool', args: ['factory', 'note'], whole: false })
+  assert.deepEqual(callsIn('a.py', 'host.tool("needs_you", **scope, view="person")')[0], { where: 'a.py:1', tool: 'needs_you', args: ['view'], whole: false })
+  assert.deepEqual(callsIn('a.md', '`send_card { story,\n  why?, reason: "a, b" }`')[0], { where: 'a.md:1', tool: 'send_card', args: ['story', 'why', 'reason'], whole: false })
+})

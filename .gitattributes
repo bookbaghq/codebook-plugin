@@ -1,0 +1,2 @@
+# The same files on every computer. Windows would otherwise get other line endings, and the skills could not be read there.
+* text=auto eol=lf

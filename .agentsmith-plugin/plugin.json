@@ -1,21 +1,7 @@
 {
-  "alwaysSkills": ["factory-manager"],
+  "alwaysSkills": [
+    "factory-manager"
+  ],
   "instructions": "./.agentsmith-plugin/host.md",
-  "hooks": "./.agentsmith-plugin/hooks.json",
-  "defaultTools": [
-    "list_factories", "factory_guide", "factory_board", "factory_dashboard", "factory_events", "checkout_factory",
-    "story_status", "story_trail", "station_detail", "story_comment", "story_comments", "story_tasks", "update_tasks", "search_stories",
-    "needs_you", "ask_person", "answer_question", "request_person",
-    "propose_stories", "confirm_stories", "discard_proposal", "start_story", "wait_for_story", "approve_station", "send_back",
-    "move_card", "update_card", "reorder_backlog", "assign_work", "assign_station_worker", "add_workflow", "edit_station", "hand_off_story", "next_work", "list_my_work",
-    "work_orders", "create_work_order", "update_work_order", "update_order_item", "complete_milestone",
-    "agent", "list_agents", "agent_versions", "edit_agent", "corrections", "project_skills", "source_guides",
-    "factory_memory", "save_memory", "suggest_memory", "lessons", "decide_lesson",
-    "outcomes", "report_outcome", "change_factory_setting",
-    "use_connection", "factory_plugins", "save_plugin", "remove_plugin",
-    "find_flags", "create_flag", "save_flag_code", "retire_flag",
-    "claim_work", "get_instructions", "declare_work", "heartbeat_work", "run_note", "run_artifact", "run_tasks", "complete_work",
-    "run_knowledge_index", "retrieve_run_knowledge", "prepare_run_here_git",
-    "list_story_files", "read_story_file", "attach_story_file", "attach_story_files"
-  ]
+  "hooks": "./.agentsmith-plugin/hooks.json"
 }

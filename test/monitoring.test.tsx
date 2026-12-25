@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { checkpointMeter, finishMeter, completionMeter, endMeter, loopKey, notePrompt, noteRequest, noteRequestError, renewMeter, noteTool, startMeter } from '../hooks/monitoring'
+import { checkpointMeter, finishMeter, completionMeter, endMeter, loopKey, notePrompt, noteRequest, noteRequestError, renewMeter, noteTool, startMeter } from '../hooks/usage/monitoring'
 
 test('only a monitored claim receives its own usage, with no session-wide totals or raw content', async () => {
   const $ = { session: { id: async () => 'unit' } } as unknown as EngineInterface

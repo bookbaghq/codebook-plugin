@@ -447,7 +447,7 @@ RUNS_DEFAULT, RUNS_MAX = 3, 8
 
 
 def local_computer():
-    """What the person keeps for CodeBook on this computer only (the CodeBook plugin's hooks/local.ts writes it)."""
+    """What the person keeps for CodeBook on this computer only (the CodeBook plugin's hooks/computer/local.ts writes it)."""
     path = Path(os.environ.get("CODEBOOK_COMPUTER_FILE") or COMPUTER_FILE).expanduser()
     try:
         data = json.loads(path.read_text())
