@@ -52,7 +52,13 @@ test('a session is told once that the plugin is new, and which repository its fo
   assert.match(first, /just installed/); assert.match(first, /checkout_factory \{ repository: "Acme\/Shop", host: "github\.com" \}/); assert.match(first, /"Use the factory for this\?"/)
   assert.doesNotMatch(first, /secret|person:/)
   assert.doesNotMatch(start('startup'), /just installed/)
-  assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir() }), null)
+  for (const source of ['startup', 'resume']) {
+    const note = hook(data, { hook_event_name: 'SessionStart', source, cwd: tmpdir() }).additionalContext
+    assert.match(note, /check-codex-tools\.py" --ensure/)
+    assert.match(note, /--server skillbook/)
+    assert.doesNotMatch(note, /checkout_factory/)
+  }
+  assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir(), agent_id: 'worker' }), null)
 })
 
 test('Codex adds workflow and lesson guidance without authorizing a write', t => {
@@ -132,5 +138,5 @@ test('the real Codex installs the package and runs its hook', { skip: codex.stat
   ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
   assert.deepEqual(calls, [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', { factory: 'f1', workflow: 'wf2', since: 'r1' }]])
   const said = JSON.stringify(asks.at(-1).input)
-  for (const words of ['The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
+  for (const words of ['check-codex-tools.py', '--ensure', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
 })

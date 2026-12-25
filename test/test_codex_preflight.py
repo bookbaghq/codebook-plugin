@@ -1,0 +1,171 @@
+"""Offline tests for release checks, MCP discovery and optional folder comparison."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check-codex-tools.py"
+check = runpy.run_path(str(SCRIPT))
+release = check["codex_release"]
+Hold = check["Hold"]
+verify, folders = check["verify"], check["folders"]
+
+
+def status(key, **changes):
+    tools = {name: {"name": name, "inputSchema": {"properties": {k: {"type": v} for k, v in fields.items()}}}
+             for name, fields in check["EXPECTED"][key].items()}
+    return dict({"name": key, "serverInfo": {"name": key}, "authStatus": "oAuth", "runtimeStatus": "connected",
+                 "httpUrl": check["cli"]["SERVERS"][key][1], "tools": tools}, **changes)
+
+
+def host_for(*servers):
+    host = Mock(observer="read-only-check")
+    host.call.return_value = {"data": list(servers)}
+    return host
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_auth_and_tools_only(self):
+        host = host_for(status("codebook"), status("skillbook"))
+        verify(host)
+        self.assertEqual([m.args[0] for m in host.call.call_args_list], ["mcpServerStatus/list"] * 2)
+
+    def test_missing_or_wrong_argument_refreshes_once_then_rechecks(self):
+        for bad in [None, "string"]:
+            cb, sb = status("codebook"), status("skillbook")
+            prop = cb["tools"]["workflow_skills"]["inputSchema"]["properties"]
+            if bad:
+                prop["include_folders"]["type"] = bad
+            else:
+                del prop["include_folders"]
+            host = host_for()
+            page = {"data": [cb, sb]}
+            host.call.side_effect = [page, page, {}, {"data": [status("codebook"), sb]}]
+            verify(host)
+            self.assertEqual(host.call.call_args_list[2].args, ("config/mcpServer/reload", None))
+            self.assertEqual(host.call.call_count, 4)
+
+    def test_still_missing_is_reported_without_write(self):
+        cb, sb = status("codebook"), status("skillbook")
+        del sb["tools"]["move_skill_file"]
+        del cb["tools"]["connect_workflow_skills"]["inputSchema"]["properties"]["move_from"]
+        host = host_for(cb, sb)
+        with self.assertRaisesRegex(Hold, "connect_workflow_skills.move_from.*move_skill_file"):
+            verify(host)
+        methods = [m.args[0] for m in host.call.call_args_list]
+        self.assertEqual(methods.count("config/mcpServer/reload"), 1)
+        self.assertNotIn("mcpServer/tool/call", methods)
+
+    def test_bad_endpoint_identity_login_or_rate_limit_does_not_refresh_or_leak(self):
+        for changes in ({"httpUrl":"https://example.org"}, {"serverInfo":{"name":"codebook"}},
+                        {"authStatus":"unsupported"}, {"toolsError":"429 private-data"}):
+            host = host_for(status("codebook"), status("skillbook", **changes))
+            with self.assertRaises(Hold) as caught:
+                verify(host)
+            self.assertNotIn("private-data", str(caught.exception))
+            self.assertEqual([m.args[0] for m in host.call.call_args_list], ["mcpServerStatus/list"] * 2)
+
+    def test_skillbook_helper_routes_only_explicit_selection(self):
+        run = check["cli"]["dispatch"]
+        host = host_for(status("skillbook"))
+        tools, code = run(host, "list", None, None, "skillbook")
+        self.assertEqual(code, 0)
+        self.assertIn("list_skill_folders", tools)
+        with self.assertRaises(Hold):
+            run(host, "schema", "move_skills", None)
+        with self.assertRaises(Hold):
+            check["read"](host, "skillbook", "move_skills", {})
+        self.assertFalse(any(c.args[0] == "mcpServer/tool/call" for c in host.call.call_args_list))
+
+    def test_folder_check_reads_only_in_the_selected_warehouse(self):
+        for match in (True, False):
+            host = host_for()
+            cb = status("codebook")
+            cb["tools"]["list_factories"] = {"name":"list_factories"}
+            page = {"data": [cb, status("skillbook")]}
+            tree = [{"id":"folder1"}]
+            reads = [{"factories":[{"factory":"abc","warehouse":{"name":"team"}}]},
+                     {"workflows":[{"folder_id":"folder1","connected":True}], "folders":tree},
+                     {"factories":[{"id":"local","tree":tree}]},
+                     {"factory":{"tree":tree if match else []}}]
+            host.call.side_effect = [item for r in reads for item in (page, {"structuredContent":r})]
+            if match:
+                folders(host, "abc", "wf")
+            else:
+                with self.assertRaisesRegex(Hold, "different folder"):
+                    folders(host, "abc", "wf")
+            calls = [c.args[1] for c in host.call.call_args_list if c.args[0] == "mcpServer/tool/call"]
+            self.assertEqual([c["tool"] for c in calls],
+                             ["list_factories","workflow_skills","list_skill_folders","list_skill_folders"])
+            self.assertTrue(calls[1]["arguments"]["include_folders"])
+            self.assertEqual(calls[-1]["server"], "skillbook")
+            self.assertEqual(calls[-1]["arguments"], {"warehouse":"team","factory":"local"})
+
+
+class VersionTests(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        context = patch.dict(os.environ, CODEX_HOME=home.name)
+        context.start()
+        self.addCleanup(context.stop)
+        self.current = ("root", "0.68.10")
+        self.old = ("root", "0.68.9")
+
+    def check_actions(self, sequence, wanted, ensure=True, failure=False):
+        with patch.object(release, "published", return_value=self.current[1]), \
+             patch.object(release, "installation", side_effect=sequence), \
+             patch.object(release, "plugin") as plugin, contextlib.redirect_stdout(io.StringIO()):
+            if failure:
+                with self.assertRaises(release.ReleaseError):
+                    release.check(ensure)
+            else:
+                self.assertEqual(release.check(ensure), self.current[1])
+            self.assertEqual([c.args for c in plugin.call_args_list], wanted)
+
+    def test_current_offline_check_no_downgrade_or_write_by_default(self):
+        self.check_actions([self.current], [])
+        self.check_actions([("root","0.69.0")], [], failure=True)
+        self.check_actions([self.old], [], ensure=False, failure=True)
+        self.check_actions([(None,None)], [], ensure=False, failure=True)
+
+    def test_upgrade_rechecks_before_install_and_never_readds_an_updated_plugin(self):
+        update = ("marketplace", "upgrade", "codebook")
+        self.check_actions([self.old, self.old, self.current], [update])
+        self.check_actions([self.old, self.old, self.old, self.current], [update, ("add",release.PLUGIN)])
+        self.check_actions([self.old, self.old, self.old, self.old], [update, ("add",release.PLUGIN)], failure=True)
+
+    def test_another_session_already_updated_while_waiting(self):
+        self.check_actions([self.old, self.current], [])
+
+    def test_missing_install_uses_only_official_marketplace(self):
+        absent = (None,None)
+        self.check_actions([absent, absent, ("root",None), ("root",None), self.current],
+                           [("marketplace","add",release.REPO), ("marketplace","upgrade","codebook"),
+                            ("add",release.PLUGIN)])
+
+    def test_do_not_replace_pinned_custom_or_disabled(self):
+        origin = {"sourceType":"git", "source":release.ORIGIN}
+        disabled = {"pluginId":release.PLUGIN,"enabled":False,"version":"0.68.4"}
+        for source, branch in [(dict(origin,ref="pinned"),"main"),(dict(origin,source="other"),"main"),
+                               (origin,"release"),(origin,"main")]:
+            market = dict(name="codebook",root="root",marketplaceSource=source)
+            with patch.object(release, "plugin", side_effect=[{"marketplaces":[market]}, {"installed":[disabled]}]), \
+                 patch.object(release, "run", return_value=branch), self.assertRaises(release.ReleaseError):
+                release.check(True)
+
+    def test_independent_discovery_even_when_marketplace_is_offline(self):
+        with patch.object(release, "check", side_effect=release.ReleaseError("offline")), \
+             patch.dict(check["main"].__globals__, Host=Mock(return_value=host_for(status("codebook"),status("skillbook")))), \
+             patch("sys.argv", [str(SCRIPT)]), contextlib.redirect_stderr(io.StringIO()), \
+             contextlib.redirect_stdout(io.StringIO()) as result:
+            self.assertEqual(check["main"](),1)
+            self.assertIn("PASS skillbook",result.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

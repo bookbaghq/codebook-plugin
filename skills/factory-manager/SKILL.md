@@ -5,6 +5,8 @@ description: "Manage CodeBook factory work in this session: an existing Run here
 
 # CodeBook factory manager
 
+In local Codex, follow the [startup check](../setup/SKILL.md) once before continuing if this session has not yet checked CodeBook and SkillBook. Report the installed version and both results. Keep working on the assignment with the available tools.
+
 CodeBook keeps the factory. This session does the work. **How to use CodeBook comes from CodeBook itself**, in short chapters, so it is always as new as the factory. This skill says when to open which, and what is different in this program.
 
 When a local Codex chat lacks a tool, check the [live catalog](../../README.md#current-tools-in-codex) with this plugin's `scripts/codex-tool.py list`. Inspect `schema TOOL` before using `call TOOL` with JSON on stdin. Keep the same workflow and approvals. Stop on access refusals.

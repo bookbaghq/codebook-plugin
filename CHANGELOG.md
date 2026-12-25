@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.5 (2026-12-25)
+
+- Codex startup and resume instructions now ask the main session to check the official CodeBook release, update it when needed, and verify the CodeBook and SkillBook connections before work.
+- The bundled checker verifies live tool definitions, refreshes stale discovery once, and can compare connected workflow folders using reads. The local tool helper also supports SkillBook.
+- The checker preserves disabled plugins, custom marketplaces and existing OAuth permissions. It never submits an approval or changes a factory, story or skill.
+
 ## 0.68.4 (2026-12-25)
 
 Release after SkillBook supports workflow moves and CodeBook offers `include_folders` on `workflow_skills` and `move_from` on `connect_workflow_skills`.
