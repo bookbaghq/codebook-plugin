@@ -3,6 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.4 (2026-12-25)
+
+Release after SkillBook supports workflow moves and CodeBook offers `include_folders` on `workflow_skills` and `move_from` on `connect_workflow_skills`.
+
+- Codex, Claude Code and AgentSmith explain how to choose a SkillBook folder and move a connected workflow's skills with owner approval. The skills keep their history and the old folder disconnects.
+- The plugin distinguishes an agent's skill from Factory memory. It flags drafts and changes awaiting approval, then points to `agent_versions` to verify what new runs use after release.
+
 ## 0.68.3 (2026-12-25)
 
 - The local Codex helper waits briefly for a starting connection, distinguishes discovery failures from sign-in issues and never replays a tool call. Use `schemas` to fetch every definition in one session.

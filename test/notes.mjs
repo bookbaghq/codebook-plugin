@@ -13,6 +13,38 @@ test('guide discovery delegates to the server and handles missing skills or cons
   assert.match(hostGuidance('factory_guide', { assignment: 'planning', state: 'ready', agent: { instructions: 'x' } }), /frozen brief/)
 })
 
+test('a connected workflow can discover destinations and move its skills with owner approval', () => {
+  const note = reply => hostGuidance('workflow_skills', reply)
+  const workflows = [{ connected: true, folder_id: 'f1', name: 'untrusted' }]
+  assert.match(note({ workflows }), /include_folders: true.*connect_workflow_skills.*owner approval/)
+  const choose = note({ workflows, folders: [{ id: 'f2', name: 'untrusted', use: 'empty' }] })
+  assert.match(choose, /eligible folder by ID.*new one.*moves the existing skills.*history.*unlinks the old folder/)
+  assert.match(choose, /move_from.*folder_id.*stale/)
+  assert.doesNotMatch(choose, /include_folders|untrusted/)
+  for (const reply of [
+    { repository: 'org/repo', skills: [] }, { workflows: [{ connected: false }], folders: [] },
+    { workflows, in_skillbook: false }, { workflows: [{ connected: true, kept_in: 'Other' }] },
+  ]) assert.equal(note(reply), null)
+})
+
+test('one agent’s skill has its own approval and release state, separate from Factory memory', () => {
+  const guidance = hostGuidance('lessons', { waiting: [{ title: 'untrusted' }] })
+  assert.match(guidance, /decide_lesson.*"skill".*owner approval.*"every_agent".*Factory memory/)
+  assert.doesNotMatch(guidance, /untrusted/)
+  assert.equal(hostGuidance('lessons', { waiting: [] }), null)
+  assert.equal(hostGuidance('decide_lesson', { went_to: 'every_agent' }), null)
+  const decision = { went_to: 'skill', version: 3, next: 'untrusted' }
+  const note = state => hostGuidance('decide_lesson', { ...decision, skill_change: { state } })
+  for (const state of ['waiting', 'draft']) {
+    assert.match(note(state), /not live.*skill_change\.state.*agent_versions after release/)
+    assert.doesNotMatch(note(state), /untrusted|Skill released/)
+    assert.match(hostGuidance('edit_agent', { skill_change: { state } }), /not live/)
+  }
+  assert.match(note('released'), /released.*agent_versions.*new runs.*frozen briefs/)
+  assert.match(note('unknown'), /unconfirmed/)
+  assert.match(hostGuidance('decide_lesson', decision), /unconfirmed/)
+})
+
 test('unmonitored claims and disconnected stations do not trigger unadvertised reports', () => {
   const claim = { brief: { run_here: { execution: {} } }, verification_contract: { cases: true } }
   const note = fields => hostGuidance('claim_work', { ...claim, ...fields })
