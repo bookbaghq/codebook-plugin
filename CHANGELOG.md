@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.1 (2026-12-25)
+
+- The Factory pane now explains how to check for a duplicate claude.ai connector when Claude Code hides the plugin. Calls still require the private plugin connection.
+- Setup distinguishes missing tools from a sign-in prompt and shows where to check AgentSmith’s factory and external access.
+
 ## 0.68.0 (2026-12-25)
 
 For the CodeBook with the tool `codebook_skill` and with `since` on `factory_guide`, `next_work`, `start_story` and `confirm_stories`. Release it after that CodeBook and the AgentSmith that loads tools on demand are live.
