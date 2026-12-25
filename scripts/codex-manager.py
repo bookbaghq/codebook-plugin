@@ -2,7 +2,6 @@
 """Observe a CodeBook workflow and wake its dedicated, signed-in local Codex manager."""
 import argparse
 import contextlib
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -79,12 +78,14 @@ def save(path, data):
 
 @contextlib.contextmanager
 def locked(path):
+    import fcntl
     with path.open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
 
 def running(folder):
+    import fcntl
     with (folder / "owner.lock").open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -212,10 +213,10 @@ class Host:
             self.observer = self.call("thread/start", {"ephemeral": True, "cwd": cwd, "sandbox": "read-only",
                                                       "approvalPolicy": "on-request"})["thread"]["id"]
 
-    def tool(self, name, **args):
+    def tool(self, name, /, **args):
         return self.tool_in(self.observer, name, **args)
 
-    def tool_in(self, thread, name, **args):
+    def tool_in(self, thread, name, /, **args):
         result = self.call("mcpServer/tool/call", {"threadId": thread, "server": "codebook",
                                                   "tool": name, "arguments": args})
         data = result.get("structuredContent")
@@ -1583,6 +1584,7 @@ def supervise(folder):
 
 
 def start_observer(folder, action, config):
+    import fcntl
     # The child inherits the ownership lock before the caller releases the control lock.
     with (folder / "owner.lock").open("a+") as owner, (folder / "manager.log").open("a") as log:
         fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1800,6 +1802,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import fcntl
     if len(sys.argv) == 4 and sys.argv[1] in ("_observe", "_questions"):
         # Holding this inherited descriptor for the process lifetime is the ownership fence.
         fd = int(sys.argv[3])

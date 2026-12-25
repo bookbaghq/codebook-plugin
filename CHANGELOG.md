@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.3 (2026-12-25)
+
+- The local Codex helper waits briefly for a starting connection, distinguishes discovery failures from sign-in issues and never replays a tool call. Use `schemas` to fetch every definition in one session.
+- Arguments such as `name` are passed intact by the manager's Python client. Only the local supervisor needs POSIX file locks.
+
 ## 0.68.2 (2026-12-25)
 
 - The interactive Codex reporter recognizes large, clipped claim receipts that include `request_log`. It rechecks retained sessions once within the folders and dates already selected. Previously acknowledged readings stay acknowledged.

@@ -108,6 +108,7 @@ test('a restarted manager reconciles each undelivered story, stays quiet and fen
   let cursor = 1, a = false, b = true, reject = false
   let blockedRead: { entered: () => void; wait: Promise<void> } | undefined
   const session = 'resumed-manager', key = CONTINUATION_STORE + session
+  on('ui.toast', () => ({ value: undefined } as never))
   on('session.id', () => ({ value: session }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.open', () => ({ value: { isPlaced: true } }))

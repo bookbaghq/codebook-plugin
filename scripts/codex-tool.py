@@ -6,32 +6,49 @@ import os
 from pathlib import Path
 import runpy
 import sys
+import time
 
 manager = runpy.run_path(str(Path(__file__).with_name("codex-manager.py")))
 Host, Hold = manager["Host"], manager["Hold"]
 
 
-def catalog(host):
+def connection(host):
     params = {"threadId": host.observer, "limit": 100}
     seen = set()
     while True:
         page = host.call("mcpServerStatus/list", params)
         for server in page["data"]:
-            if server.get("name") != "codebook":
-                continue
-            if (server.get("httpUrl") != "https://app.codebook.work/mcp"
-                    or server.get("authStatus") != "oAuth" or server.get("runtimeStatus") != "connected"
-                    or (server.get("serverInfo") or {}).get("name") != "codebook"):
-                raise Hold("Check the CodeBook endpoint and OAuth sign-in in Codex.")
-            tools = server.get("tools")
-            if not tools or server.get("toolsError") or not isinstance(tools, dict):
-                raise Hold("Codex could not load CodeBook's tools.")
-            return tools
+            if server.get("name") == "codebook":
+                return server
         cursor = page.get("nextCursor")
         if not cursor or cursor in seen:
             raise Hold("Check that the CodeBook MCP server is enabled in Codex.")
         seen.add(cursor)
         params = dict(params, cursor=cursor)
+
+
+def catalog(host):
+    # Some Codex versions publish an OAuth server before its tools are ready.
+    # Poll only pending discovery, never failed authentication or a tool call.
+    for attempt in range(4):
+        server = connection(host)
+        if server.get("httpUrl") != "https://app.codebook.work/mcp" or server.get("authStatus") != "oAuth":
+            raise Hold("Check the CodeBook endpoint and OAuth sign-in in Codex.")
+        if server.get("toolsError"):
+            if "429" in str(server["toolsError"]):
+                raise Hold("CodeBook hit a request limit. Wait before checking again. No tool was called.")
+            raise Hold("Codex could not connect to the CodeBook tool catalog. No tool was called.")
+        if server.get("runtimeStatus") != "starting":
+            break
+        if attempt < 3:
+            time.sleep(0.5 * (attempt + 1))
+    else:
+        raise Hold("CodeBook is still starting. No tool was called.")
+    info, tools = server.get("serverInfo"), server.get("tools")
+    if (server.get("runtimeStatus") != "connected" or not isinstance(info, dict)
+            or info.get("name") != "codebook" or not isinstance(tools, dict) or not tools):
+        raise Hold("Codex could not verify the connected CodeBook server and its tools.")
+    return tools
 
 
 def unique(pairs):
@@ -56,6 +73,8 @@ def dispatch(host, action, name, args):
     tools = catalog(host)
     if action == "list":
         return sorted(tools), 0
+    if action == "schemas":
+        return tools, 0
     if name not in tools or tools[name].get("name") != name:
         raise Hold("That tool is absent from the signed-in CodeBook catalog.")
     if action == "schema":
@@ -73,6 +92,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("list", help="List names from the live signed-in connection")
+    sub.add_parser("schemas", help="Read all current definitions in one session")
     sub.add_parser("schema", help="Show one complete tool definition").add_argument("name")
     sub.add_parser("call", help="Read one JSON object from stdin and call once").add_argument("name")
     cmd = parser.parse_args()

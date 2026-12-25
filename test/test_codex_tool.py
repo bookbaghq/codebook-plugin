@@ -3,7 +3,7 @@ import io
 from pathlib import Path
 import runpy
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-tool.py"))
 dispatch, Hold = cli["dispatch"], cli["Hold"]
@@ -36,6 +36,43 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(host.call.call_count, 2)
         with self.assertRaises(Hold):
             dispatch(self.host(), "call", "stale", {})
+
+    def test_live_schemas_in_one_request(self):
+        host = self.host()
+        self.assertEqual(dispatch(host, "schemas", None, None), ({"create_flag": TOOL}, 0))
+        self.assertEqual(host.call.call_count, 2)
+
+    @patch("time.sleep")
+    def test_waits_only_for_discovery_and_writes_once(self, sleep):
+        host = Mock(observer="observer")
+        starting = dict(SERVER, serverInfo=None, runtimeStatus="starting", tools={})
+        host.call.side_effect = [{"data": [starting]}, {"data": [SERVER]}, {"structuredContent": {"created": True}}]
+        self.assertEqual(dispatch(host, "call", "create_flag", {"name": "example"}), ({"created": True}, 0))
+        self.assertEqual([x.args[0] for x in host.call.call_args_list],
+                         ["mcpServerStatus/list", "mcpServerStatus/list", "mcpServer/tool/call"])
+        sleep.assert_called_once()
+        host.call.reset_mock(side_effect=True)
+        host.call.return_value = {"data": [starting]}
+        with self.assertRaisesRegex(Hold, "starting"):
+            dispatch(host, "call", "create_flag", {})
+        self.assertLessEqual(host.call.call_count, 4)
+
+    def test_discovery_does_not_repeat_a_failed_handshake(self):
+        for error, expected in (("HTTP 429 SECRET", "limit"), ("handshake failed SECRET", "connect")):
+            host = self.host(toolsError=error, runtimeStatus="starting", serverInfo=None)
+            with self.assertRaisesRegex(Hold, expected) as caught:
+                dispatch(host, "call", "create_flag", {})
+            self.assertNotIn("SECRET", str(caught.exception))
+            self.assertEqual(host.call.call_count, 2)
+
+    def test_manager_keeps_tool_argument_names(self):
+        host = object.__new__(cli["Host"])
+        host.observer = "observer"
+        host.call = Mock(return_value={"structuredContent": {"ok": True}})
+        args = {"name": "example", "thread": "payload", "tool": "example"}
+        self.assertTrue(host.tool("example", **args)["ok"])
+        host.call.assert_called_once_with("mcpServer/tool/call", dict(threadId="observer", server="codebook",
+                                                                      tool="example", arguments=args))
 
     def test_argument_name_and_refused_response(self):
         for failed in (True, False):
