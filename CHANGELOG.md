@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.8 (2026-12-25)
+
+- The optional `--full-catalog` read checks every CodeBook tool name, argument name and required field against this release. Startup still checks the core tools only.
+- Flag lookup includes the story and run selectors. Plugin configuration no longer advertises the retired scheduling argument.
+
 ## 0.68.7 (2026-12-25)
 
 - Read-only requests now get guidance to respect the requested tools and leave pending lessons alone. The lesson guide covers preventive code changes, manager preferences, individual skills and shared factory facts.

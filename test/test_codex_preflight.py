@@ -28,6 +28,27 @@ def host_for(*servers):
     return host
 
 
+class CatalogTests(unittest.TestCase):
+    def test_checks_both_directions_and_presence_not_order(self):
+        expected = {"flag": ["name!", "run"], "old": []}
+        actual = {"extra": {}, "flag": {"inputSchema": {"properties": {"name": {}, "story": {}}}}}
+        self.assertEqual(check["compare_catalog"](expected, actual), [
+            "new tool extra", "required status changed for flag.name", "missing flag.run",
+            "new flag.story", "missing tool old"])
+        same = {"flag": {"inputSchema": {"required": ["name"], "properties": {"run": {}, "name": {}}}}}
+        self.assertEqual(check["compare_catalog"]({"flag": expected["flag"]}, same), [])
+
+    def test_optional_check_reuses_discovery_and_never_calls_a_tool(self):
+        host = host_for(status("codebook"), status("skillbook"))
+        reference = {key: list(fields) for key, fields in check["EXPECTED"]["codebook"].items()}
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(host, reference)
+        self.assertIn("PASS CodeBook catalog", output.getvalue())
+        with self.assertRaisesRegex(Hold, "missing tool obsolete"):
+            verify(host, {**reference, "obsolete": []})
+        self.assertEqual([c.args[0] for c in host.call.call_args_list], ["mcpServerStatus/list"] * 4)
+
+
 class DiscoveryTests(unittest.TestCase):
     def test_startup_uses_only_named_live_servers_without_starting_an_observer_thread(self):
         host = host_for(status("codebook", runtimeStatus=None), status("skillbook", runtimeStatus=None))
