@@ -55,11 +55,18 @@ test('a session is told once that the plugin is new, and which repository its fo
   assert.equal(hook(data, { hook_event_name: 'SessionStart', source: 'startup', cwd: tmpdir() }), null)
 })
 
-test('reads carry the workflow and what the conversation holds, until it no longer holds it', t => {
+test('a saved guide survives refused or unreadable answers, advances on success and resets on compaction', t => {
   const data = temporary(t)
   assert.deepEqual(before(data, 'next_work', { factory: 'f1' }).updatedInput, { factory: 'f1', since: 'none' })
   assert.equal(after(data, 'factory_guide', { factory: 'f1', workflow: 'wf2' }, guide('r1')), null)
-  assert.deepEqual(before(data, 'next_work', {}), { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { factory: 'f1', workflow: 'wf2', since: 'r1' } })
+  const saved = { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { factory: 'f1', workflow: 'wf2', since: 'r1' } }
+  assert.deepEqual(before(data, 'next_work', {}), saved)
+  for (const tool_response of [null, 'text', { isError: true, content: [{ type: 'text', text: 'FORBIDDEN' }] }]) {
+    const event = { hook_event_name: 'PostToolUse', tool_name: 'mcp__codebook__factory_guide', tool_input: {}, tool_response }
+    assert.equal(hook(data, event), null, JSON.stringify(tool_response))
+  }
+  assert.deepEqual(before(data, 'next_work', {}), saved, 'invalid answers must leave the last good guide intact')
+
   // Another conversation and a sub-agent hold nothing of it.
   assert.deepEqual(before(data, 'next_work', { factory: 'f1' }, { session_id: 's2' }).updatedInput, { factory: 'f1', since: 'none' })
   assert.equal(before(data, 'next_work', {}, { agent_id: 'a1' }), null)
@@ -67,15 +74,6 @@ test('reads carry the workflow and what the conversation holds, until it no long
   assert.equal(before(data, 'factory_guide', { factory: 'f1' }).updatedInput.since, 'r2')
   hook(data, { hook_event_name: 'PostCompact', trigger: 'auto' })
   assert.deepEqual(before(data, 'next_work', {}).updatedInput, { factory: 'f1', workflow: 'wf2', since: 'none' })
-})
-
-test('a refused or unreadable answer changes nothing', t => {
-  const data = temporary(t)
-  after(data, 'factory_guide', { factory: 'f1', workflow: 'wf2' }, guide('r1'))
-  for (const tool_response of [null, 'text', { isError: true, content: [{ type: 'text', text: 'FORBIDDEN' }] }]) {
-    assert.equal(hook(data, { hook_event_name: 'PostToolUse', tool_name: 'mcp__codebook__factory_guide', tool_input: {}, tool_response }), null)
-  }
-  assert.equal(before(data, 'next_work', {}).updatedInput.since, 'r1')
 })
 
 const codex = spawnSync('codex', ['--version'], { encoding: 'utf8' })

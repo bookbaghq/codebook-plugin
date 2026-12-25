@@ -51,7 +51,13 @@ function callsIn(path, text) {
 test('every CodeBook tool call the plugin makes or describes fits the connector', () => {
   const tools = JSON.parse(read('test/fixtures/connector-tools.json'))
   const shipped = [...files('hooks', /\.tsx?$/), ...files('scripts', /\.py$/), ...files('skills', /\.md$/), ...files('agents', /\.md$/), ...files('docs', /\.md$/), 'README.md']
-  const calls = shipped.flatMap(path => callsIn(path, read(path)))
+  const calls = []
+  for (const path of shipped) {
+    const text = read(path)
+    calls.push(...callsIn(path, text))
+    // Connector-prefixed tool names in the README permission list and the pane's own reads.
+    for (const [, name] of text.matchAll(/mcp__plugin_codebook_codebook__([a-z_]+)/g)) assert.ok(tools[name], `${path}: ${name}`)
+  }
   const wrong = []
   for (const { where, tool, args, whole } of calls) {
     const known = tools[tool]
@@ -63,8 +69,6 @@ test('every CodeBook tool call the plugin makes or describes fits the connector'
   assert.deepEqual(wrong, [])
   // The scan reads all three kinds of file.
   for (const kind of [/^hooks/, /^scripts/, /^skills/]) assert.ok(calls.filter(one => kind.test(one.where)).length >= 5, String(kind))
-  // A tool named with the connector's prefix (the permission list in the README, the pane's own reads).
-  for (const path of shipped) for (const [, name] of read(path).matchAll(/mcp__plugin_codebook_codebook__([a-z_]+)/g)) assert.ok(tools[name], `${path}: ${name}`)
 })
 
 test('the tool scan sees a wrong name, a wrong argument and a missing one', () => {
