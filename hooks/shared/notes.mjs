@@ -28,7 +28,7 @@ export function hostGuidance(tool, reply) {
       ' Use connect_workflow_skills with owner approval. Set move_from to the workflow’s current folder_id to guard against a stale selection. SkillBook moves the existing skills and their history and unlinks the old folder. Do not recreate the skills.'
   }
   if (tool === 'lessons' && Array.isArray(reply.waiting) && reply.waiting.length) {
-    return 'For a read-only check, explain the destinations and leave suggestions pending. For an authorized decision, use goes_to: "code" for a preventive check, test or fix and goes_to: "manager" for a private operating preference. Use decide_lesson with goes_to: "skill" for how one agent works, with owner approval. Use goes_to: "every_agent" for facts every station needs in Factory memory.'
+    return 'For a read-only check, explain the destinations and leave suggestions pending. For an authorized decision, use goes_to: "code" for a preventive check, test or fix and goes_to: "manager" for a private operating preference. Use decide_lesson with goes_to: "skill" for how one agent works, with owner approval. Use goes_to: "every_agent" for facts every station needs in Factory memory. Use goes_to: "nowhere" with a reason to dismiss a suggestion.'
   }
   if ((tool === 'decide_lesson' && reply.went_to === 'skill') || (tool === 'edit_agent' && reply.skill_change)) {
     const state = reply.skill_change?.state

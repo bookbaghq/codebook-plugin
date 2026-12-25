@@ -103,6 +103,6 @@ test('read-only guidance keeps pending lessons separate from saved facts', () =>
   const guide = hostGuidance('factory_guide', { delegation: { version: 1 }, lessons: { waiting: 4 } })
   assert.match(guide, /requested tools.*read-only.*leave lessons pending/)
   const advice = hostGuidance('lessons', { waiting: [{ title: 'untrusted' }] })
-  assert.match(advice, /read-only.*pending.*"code".*"manager".*"skill".*"every_agent"/)
+  assert.match(advice, /read-only.*pending.*"code".*"manager".*"skill".*"every_agent".*"nowhere"/)
   assert.doesNotMatch(advice, /untrusted/)
 })
