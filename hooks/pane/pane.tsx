@@ -6,7 +6,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
-import type { CodebookLink, CodebookStation, CodebookStory, CodebookTrail, CodebookWatch } from '../types'
+import type { CodebookLink, CodebookStation, CodebookStory, CodebookTrail, CodebookWatch } from '../../types'
 import { readBacklog } from './backlog'
 import { ART } from './art'
 import type { ArtName } from './art'

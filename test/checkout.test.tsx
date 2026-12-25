@@ -3,10 +3,12 @@ import type { Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { contextText, forgetCheckouts, remoteOf } from '../hooks/checkout'
-import { readCommand } from '../hooks/guard'
-import { DATA_NOW, STORE_DATA } from '../hooks/factory'
-import { forgetShell } from '../hooks/resolve'
+import { contextText, forgetLoaded } from '../hooks/phases/load'
+import { forgetRepositories, remoteOf } from '../hooks/phases/repository'
+import { readCommand } from '../hooks/guard/guard'
+import { WELCOME } from '../hooks/phases/setup'
+import { DATA_NOW, STORE_DATA } from '../hooks/pane/factory'
+import { forgetShell } from '../hooks/guard/resolve'
 import { isComputerFile } from './fixtures/computer-disk'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
@@ -44,13 +46,19 @@ type World = {
   below: 'allow' | 'ask' | 'deny'
   /** What the person picks (or types under Other) in an AskUserQuestion dialog; null dismisses it. */
   said: string | null
+  /** What a connector call of the model's answers instead of the usual, and the calls as they went out. */
+  reply: (tool: string, args: Answer) => Answer | null
+  sent: { tool: string; args: Answer }[]
+  toasts: string[]
 }
 
-function world(on: On, start: Partial<World> = {}): World {
-  forgetCheckouts()
+function world(on: On, start: Partial<World> = {}, kept: Record<string, unknown> = { [STORE_DATA]: DATA_NOW }): World {
+  forgetRepositories()
+  forgetLoaded()
   forgetShell()
-  const w = { cwd: '/work/shop', session: 'session-a', answers: (args: Answer) => (String(args.repository).toLowerCase() === 'acme/shop' ? factoryAnswer() : noFactory(String(args.repository))), connected: true, asked: [], gitRuns: [], ran: [], below: 'allow', said: 'Yes', ...start } as World
-  mock.store(on, { [STORE_DATA]: DATA_NOW })
+  const w = { cwd: '/work/shop', session: 'session-a', answers: (args: Answer) => (String(args.repository).toLowerCase() === 'acme/shop' ? factoryAnswer() : noFactory(String(args.repository))), connected: true, asked: [], gitRuns: [], ran: [], below: 'allow', said: 'Yes', reply: () => null, sent: [], toasts: [], ...start } as World
+  mock.store(on, kept)
+  on('ui.toast', (_, e) => { w.toasts.push(String((e as { text?: unknown }).text)); return { value: undefined } as never })
   w.clock = mock.clock(on, { now: 1_000_000 })
   on('session.cwd', () => ({ value: w.cwd }))
   on('session.id', () => ({ value: w.session }))
@@ -95,9 +103,11 @@ function world(on: On, start: Partial<World> = {}): World {
       if (w.said === null) return { deny: 'The user dismissed the question.' }
       return { result: { questions, answers: Object.fromEntries(questions.map(one => [one.question, w.said])) } as never, text: `answered ${w.said}` }
     }
-    const data = tool === OWN + 'claim_work' ? { run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repository: { name: 'acme/shop' } } } }
+    const { tool: _tool, agentId: _agent, tool_use_id: _id, ...args } = e as unknown as Answer
+    if (tool.startsWith(OWN)) w.sent.push({ tool: tool.slice(OWN.length), args })
+    const data = w.reply(tool.slice(OWN.length), args) ?? (tool === OWN + 'claim_work' ? { run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repository: { name: 'acme/shop' } } } }
       : tool === OWN + 'checkout_factory' ? factoryAnswer()
-        : { recorded: true, run: 811 }
+        : { recorded: true, run: 811 })
     return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
   })
   on('prompt.context', (_, e) => ({ blocks: e.blocks }))
@@ -313,7 +323,7 @@ test('/factory outside turns the factory off for this session only, and /factory
 
 test('the person\'s own "I work outside the factory here", kept on this computer, is respected: nothing is added and nothing is asked', async ($, on) => {
   const w = world(on)
-  // Kept on this computer (hooks/local.ts), never asked of CodeBook: /factory outside always wrote it.
+  // Kept on this computer (hooks/computer/local.ts), never asked of CodeBook: /factory outside always wrote it.
   const file: { text: string | null } = { text: JSON.stringify({ version: 1, repositories: { 'acme/shop': { outside: true } }, factories: {} }) }
   on('fs.read', (_, e) => (isComputerFile(e) && file.text !== null ? { value: file.text } : { deny: 'ENOENT' }) as never)
   expect(await blockOf($)).toBeNull()
@@ -374,7 +384,7 @@ test('what the model itself asked CodeBook is kept, so the plugin does not ask a
 
 test('the note says what only Claude Code does, and falls back to the tool when CodeBook sent no text', async () => {
   const checkout = { top: '/work/shop', host: 'github.com', name: 'Acme/Shop', key: 'github.com/acme/shop' }
-  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, factories: ['Shop', 'Billing'], instructions: null }, 'yes')
+  const bare = contextText(checkout, { key: checkout.key, at: 1, repository: 'acme/shop', factoryWork: true, factories: ['Shop', 'Billing'].map(name => ({ factory: name, name, workflows: [] })), instructions: null }, 'yes')
   expect(bare).toContain('the CodeBook factory "Shop", "Billing" works on')
   expect(bare).toContain('Call the CodeBook connector\'s checkout_factory tool (repository "Acme/Shop", host "github.com")')
   expect(bare).toContain('A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.')
@@ -539,4 +549,110 @@ test('a session\'s factory answer is swept after thirty days like its other chec
   w.session = 'session-a'
   expect(await status($)).toContain('Not asked yet: the next new coding job here asks "Use the factory for this?".')
   expect((await check($, 'git push origin main')).decision).toBe('ask')
+})
+
+// ── which workflow, and only what changed (phases/choose.ts, load.ts, calls.ts) ──
+
+const BUGS = { workflow: 'b2', name: 'Bugs' }, DELIVERY = { workflow: 'b1', name: 'Delivery' }
+const shop = (...workflows: { workflow: string; name: string }[]) => ({ answers: () => factoryAnswer({ factories: [{ factory: 'f1', name: 'Shop', workflows }] }) })
+const guide = (args: Answer, revision: string, extra: Answer = {}): Answer => ({ factory: { factory: 'f1', name: 'Shop' }, workflow: args.workflow === 'b2' ? BUGS : DELIVERY, revision, ...extra })
+const answered = ($: Engine, question: string) => $.tool.call({ tool: 'AskUserQuestion', questions: [{ question, header: 'x', options: [], multiSelect: false }] } as never) as Promise<{ context?: string[] }>
+const send = ($: Engine, tool: string, args: Answer = {}) => $.tool.call({ tool: OWN + tool, ...args } as never) as Promise<{ context?: string[] }>
+const start = ($: Engine) => $.session.start({ cwd: '/work/shop', surface: 'terminal', isInteractive: true })
+
+test('one workflow needs no question: it goes with the calls that begin a story, and the model may name another', async ($, on) => {
+  const w = world(on, shop(DELIVERY))
+  await start($)
+  const note = (await answered($, 'Use the factory for this?')).context?.join('\n') ?? ''
+  expect(note).toContain('This session works in the workflow "Delivery" (b1) of factory f1.')
+  expect(note).not.toContain('Which workflow is this for?')
+  await send($, 'next_work')
+  expect(w.sent.at(-1)).toEqual({ tool: 'next_work', args: { factory: 'f1', workflow: 'b1', since: 'none' } })
+  await send($, 'next_work', { factory: 'f1', workflow: 'b2', since: 'mine' })
+  expect(w.sent.at(-1)).toEqual({ tool: 'next_work', args: { factory: 'f1', workflow: 'b2', since: 'mine' } })
+  // Another factory's call, and a call that lists the work of every workflow, go as they were written.
+  await send($, 'propose_stories', { factory: 'f2' })
+  expect(w.sent.at(-1)).toEqual({ tool: 'propose_stories', args: { factory: 'f2' } })
+  await send($, 'list_my_work')
+  expect(w.sent.at(-1)).toEqual({ tool: 'list_my_work', args: {} })
+})
+
+test('several workflows: the person is asked once, the answer goes with every call, and it holds for the next job', async ($, on) => {
+  const w = world(on, shop(DELIVERY, BUGS))
+  await start($)
+  const note = (await answered($, 'Use the factory for this?')).context?.join('\n') ?? ''
+  expect(note).toContain('"Delivery" (b1), "Bugs" (b2)')
+  expect(note).toContain('question "Which workflow is this for?"')
+  await send($, 'next_work')
+  expect(w.sent.at(-1)!.args).toEqual({ since: 'none' })
+  w.said = 'Something else'
+  expect((await answered($, 'Which workflow is this for?')).context).toBeUndefined()
+  w.said = 'Bugs'
+  expect((await answered($, 'Which workflow is this for?')).context?.[0]).toContain('works in the workflow "Bugs" (b2)')
+  await send($, 'start_story', { factory: 'f1', title: 'x' })
+  expect(w.sent.at(-1)!.args).toEqual({ factory: 'f1', title: 'x', run_location: 'here', workflow: 'b2', since: 'none' })
+  w.said = 'Yes'
+  expect((await answered($, 'Use the factory for this?')).context?.join('\n')).toContain('works in the workflow "Bugs" (b2)')
+})
+
+test('/factory use lists the workflows and chooses one; a guide read for another one chooses that', async ($, on) => {
+  const w = world(on, { ...shop(DELIVERY, BUGS), reply: (tool, args) => (tool === 'factory_guide' ? guide(args, 'r1') : null) })
+  await start($)
+  const typed = async (args: string) => String((await $.command.run({ command: 'factory', args } as never) as { text?: unknown }).text)
+  expect(await typed('use')).toContain('  Bugs (b2)')
+  expect(await typed('use nothing')).toContain('There is no workflow "nothing" here.')
+  expect(await typed('use bugs')).toBe('This session works in the workflow "Bugs" now.')
+  expect(await typed('use')).toContain('▸ Bugs (b2)')
+  await send($, 'factory_guide', { factory: 'f1', workflow: 'b1' })
+  expect(await typed('use')).toContain('▸ Delivery (b1)')
+  await send($, 'next_work')
+  expect(w.sent.at(-1)!.args).toEqual({ factory: 'f1', workflow: 'b1', since: 'r1' })
+})
+
+test('every new story asks only for what changed; a compacted conversation is given everything again', async ($, on) => {
+  let revision = 'r1'
+  const w = world(on, { ...shop(DELIVERY), reply: (tool, args) => {
+    if (tool === 'factory_guide') return guide(args, revision, args.since ? { changed: ['agents'], agents: [] } : {})
+    return tool === 'next_work' ? { work: null, guide: guide(args, revision, { changed: args.since === revision ? [] : ['memory', 'workflow'] }) } : null
+  } })
+  await start($)
+  await answered($, 'Use the factory for this?')
+  await send($, 'factory_guide', { factory: 'f1' })
+  expect(w.sent.at(-1)!.args).toEqual({ factory: 'f1', workflow: 'b1' })
+  const same = await send($, 'next_work')
+  expect(w.sent.at(-1)!.args).toEqual({ factory: 'f1', workflow: 'b1', since: 'r1' })
+  expect((same.context ?? []).join('\n')).not.toContain('The factory changed')
+  revision = 'r2'
+  const changed = await send($, 'next_work')
+  expect((changed.context ?? []).join('\n')).toContain('The factory changed since you last read it (memory, workflow).')
+  await send($, 'start_story', { factory: 'f1', title: 'x' })
+  expect(w.sent.at(-1)!.args.since).toBe('r2')
+  // One agent's skill, or a station's settings, is not the guide: nothing is added and nothing is remembered from it.
+  await send($, 'factory_guide', { factory: 'f1', station: 'Build' })
+  expect(w.sent.at(-1)!.args).toEqual({ factory: 'f1', station: 'Build' })
+  await blockOf($)
+  await send($, 'next_work')
+  expect(w.sent.at(-1)!.args.since).toBe('none')
+})
+
+test('a sub-agent works from its frozen brief: nothing of the session is added to its calls', async ($, on) => {
+  const w = world(on, shop(DELIVERY))
+  await start($)
+  await answered($, 'Use the factory for this?')
+  await send($, 'next_work', { agentId: 'worker-1' })
+  expect(w.sent.at(-1)!.args).toEqual({})
+})
+
+test('the first session on a computer says once how to set up; the next ones, and unattended ones, say nothing', async ($, on) => {
+  const w = world(on, {}, {})
+  await start($)
+  expect(w.toasts).toEqual([WELCOME])
+  await start($)
+  expect(w.toasts.length).toBe(1)
+})
+
+test('an unattended first session says nothing about setting up', async ($, on) => {
+  const w = world(on, {}, {})
+  await $.session.start({ cwd: '/work/shop', surface: 'print', isInteractive: false } as never)
+  expect(w.toasts).toEqual([])
 })

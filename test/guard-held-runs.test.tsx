@@ -5,8 +5,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { readCommand, scriptPushes, stillHeldOf, targetsOf } from '../hooks/guard'
-import { forgetShell } from '../hooks/resolve'
+import { readCommand, scriptPushes, stillHeldOf, targetsOf } from '../hooks/guard/guard'
+import { forgetShell } from '../hooks/guard/resolve'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const T0 = Date.parse('2026-11-29T06:00:00.000Z')

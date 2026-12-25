@@ -1,5 +1,5 @@
 // Test the host boundary. Workflow choices are exercised by CodeBook's HTTP tests.
-import { hostGuidance } from '../skills/factory-manager/scripts/host-guidance.mjs'
+import { hostGuidance } from '../hooks/phases/notes.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'

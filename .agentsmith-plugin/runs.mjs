@@ -1,7 +1,7 @@
 // The CodeBook runs claimed in this AgentSmith run. AgentSmith opens the hooks once for each run and keeps them in one
 // place until it ends, so this module remembers. A loop is the agent itself or one of its helpers, by its `run.id`; a
 // helper's id is its agent's with `_h<n>` behind it. A claim belongs to the loop that made it.
-import { liveClaims } from '../hooks/guard.ts'
+import { liveClaims } from '../hooks/guard/guard.ts'
 
 export const TOOLS = 'codebook__'
 export const claims = []

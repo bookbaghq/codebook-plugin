@@ -121,7 +121,7 @@ export type CodebookClaim = {
   defaults?: Record<string, string>
 }
 
-/** A repository's build folder on this computer, as the plugin keeps it in ~/.codebook/your-computer.json (hooks/local.ts). */
+/** A repository's build folder on this computer, as the plugin keeps it in ~/.codebook/your-computer.json (hooks/computer/local.ts). */
 export type CodebookCheckout = {
   /** `owner/name`. */
   repository: string

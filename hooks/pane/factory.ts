@@ -13,8 +13,8 @@ import type {
   CodebookStory,
   CodebookTrail,
   CodebookWatch,
-} from '../types'
-import { call } from './connector'
+} from '../../types'
+import { call } from '../connector/connector'
 import { adoptContinuation, continuationCurrent, continuationGeneration, observeContinuation, stopContinuation, watchContinuation } from './continuation'
 
 // Change a tag when that value's fields change: it declines what an earlier version stored.

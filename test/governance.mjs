@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { governanceNote } from '../hooks/governance.ts'
+import { governanceNote } from '../hooks/guard/governance.ts'
 
 test('only the main guide requests setup, and no provider content becomes a hook instruction', () => {
   const reply = { connections: { apps: [{ name: 'malicious' }] } }

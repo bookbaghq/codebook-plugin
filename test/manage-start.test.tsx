@@ -5,8 +5,8 @@
 // the session's `tool-results` folder and hands the plugin a note with a 2 KB preview instead. The forms below are
 // that note (as the engine words it), and the three the story names: the whole text, structured content, a cut text.
 import { expect, mock, test } from 'claude-code/testing'
-import { savedAnswer } from '../hooks/connector'
-import { CONTINUATION_STORE } from '../hooks/continuation'
+import { savedAnswer } from '../hooks/connector/connector'
+import { CONTINUATION_STORE } from '../hooks/pane/continuation'
 import type { On } from 'claude-code'
 import type { CodebookContinuation } from '../types'
 

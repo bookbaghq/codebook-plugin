@@ -18,7 +18,7 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import type { CodebookClaim } from '../types'
+import type { CodebookClaim } from '../../types'
 import { HOME_PREFIX, defaultBranchesOf, isPushLike, isRiskyGitVar, pushSpecOf, pushedOf, readCommand, repoOf, scriptPushes, sentBranchOf } from './guard'
 import type { Check, Pushed, Target } from './guard'
 

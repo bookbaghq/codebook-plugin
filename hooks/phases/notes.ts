@@ -1,6 +1,25 @@
-// Consume CodeBook's decisions without selecting an agent or granting permissions.
-export function hostGuidance(tool, reply) {
-  if (!reply || typeof reply !== 'object') return null
+// What an answer of CodeBook's asks of the host, in one line. Only its structured decisions count: no agent is chosen here
+// and no permission given. Shared with AgentSmith.
+
+type Reply = {
+  delegation?: { version?: number }
+  lessons?: { waiting?: number }
+  assignment?: unknown
+  state?: string
+  agent?: { instructions?: unknown }
+  recorded?: boolean
+  verification_queued?: boolean
+  cases_queued?: boolean
+  brief?: { run_here?: { execution?: unknown } }
+  agent_monitoring?: boolean
+  reporting_version?: number
+  native_usage_version?: number
+  verification_contract?: { harness?: boolean; cases?: boolean }
+}
+
+export function hostGuidance(tool: string, data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null
+  const reply = data as Reply
   if (tool === 'factory_guide') {
     if (reply.delegation?.version === 1) {
       const pending = Number(reply.lessons?.waiting) || 0

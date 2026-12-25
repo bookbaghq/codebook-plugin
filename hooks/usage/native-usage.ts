@@ -1,7 +1,7 @@
 // The plugin store outlives both a loop and its lease. A queued reading authorizes only
 // report_native_usage. Keep this separate from the live loop's private checkpoint.
 import type { EngineInterface } from 'claude-code'
-import { call } from './connector'
+import { call } from '../connector/connector'
 
 export type Counts = { input: number; output: number; cache_read: number; cache_write: number }
 export type Price = { usd: number; source: 'provider' | 'metered' | 'estimated' }

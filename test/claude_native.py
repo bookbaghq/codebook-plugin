@@ -97,7 +97,7 @@ def exercise(interrupt=None):
         home = Path(name).resolve()
         url = f'http://127.0.0.1:{server.server_port}'
         plugin = home / 'plugin'
-        for part in ['hooks', 'agents', 'types', '.claude-plugin', 'skills/factory-manager/scripts']:
+        for part in ['hooks', 'agents', 'types', '.claude-plugin']:
             shutil.copytree(PLUGIN / part, plugin / part)
         (plugin / '.mcp.json').write_text(json.dumps(dict(mcpServers=dict(codebook=dict(type='http', url=url+'/mcp')))))
         server.calls, server.requests = [], 0

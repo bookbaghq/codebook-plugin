@@ -1,9 +1,9 @@
-import { estimateRequest } from '../hooks/usage-prices'
+import { estimateRequest } from '../hooks/usage/usage-prices'
 import type { EngineInterface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { resumedReading } from '../hooks/resume-usage'
-import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, checkpointMeter } from '../hooks/monitoring'
-import { saveUsage, flushUsage, usageStatus } from '../hooks/native-usage'
+import { resumedReading } from '../hooks/usage/resume-usage'
+import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, checkpointMeter } from '../hooks/usage/monitoring'
+import { saveUsage, flushUsage, usageStatus } from '../hooks/usage/native-usage'
 
 const tool = 'mcp__plugin_codebook_codebook__'
 const now = 1797328800000

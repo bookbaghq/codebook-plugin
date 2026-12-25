@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { staleToolNote } from '../hooks/stale'
+import { staleToolNote } from '../hooks/connector/stale'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 

@@ -2,8 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { allowedOf, carriesKey, claimOf, expiresOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf, sentBranchOf, targetsOf } from '../hooks/guard'
-import { forgetShell } from '../hooks/resolve'
+import { allowedOf, carriesKey, claimOf, expiresOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf, sentBranchOf, targetsOf } from '../hooks/guard/guard'
+import { forgetShell } from '../hooks/guard/resolve'
 import { isComputerFile } from './fixtures/computer-disk'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
@@ -125,7 +125,7 @@ function answer(w: World, argv: readonly string[]) {
 
 /**
  * The world, a held claim's brief for `repo`, and the commands that ran. `local`: the build folder saved for `repo` on
- * this computer (~/.codebook/your-computer.json, hooks/local.ts), which CodeBook no longer sends in the brief.
+ * this computer (~/.codebook/your-computer.json, hooks/computer/local.ts), which CodeBook no longer sends in the brief.
  */
 function world(on: On, w: World, repo = 'bookbaghq/codebook-plugin-sandbox', local: { path: string; mode: string } | null = null) {
   const ran: string[] = []

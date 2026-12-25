@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
-import type { CodebookBacklogPage } from '../types'
-import { call } from './connector'
+import type { CodebookBacklogPage } from '../../types'
+import { call } from '../connector/connector'
 
 export const backlogUsage = '/factory backlog <factory> [--workflow "<name or ID>"] [--offset <number>]'
 

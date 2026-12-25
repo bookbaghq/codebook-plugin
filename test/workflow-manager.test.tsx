@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { CONTINUATION_STORE } from '../hooks/continuation'
-import { DATA_NOW, STORE_DATA } from '../hooks/factory'
+import { CONTINUATION_STORE } from '../hooks/pane/continuation'
+import { DATA_NOW, STORE_DATA } from '../hooks/pane/factory'
 import { register } from '../hooks/register'
 import type { EngineInterface } from 'claude-code'
-import type { Status } from '../hooks/factory'
+import type { Status } from '../hooks/pane/factory'
 import type { CodebookContinuation } from '../types'
 
 const typed = (args: string) => ({

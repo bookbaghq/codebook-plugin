@@ -13,8 +13,8 @@
 
 import type { EngineInterface } from 'claude-code'
 
-import type { CodebookCheckout } from '../types'
-import { repoOf } from './guard'
+import type { CodebookCheckout } from '../../types'
+import { repoOf } from '../guard/guard'
 
 export const COMPUTER_FILE = '.codebook/your-computer.json'
 export const RUNS_DEFAULT = 3

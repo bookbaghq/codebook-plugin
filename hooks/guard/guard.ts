@@ -3,7 +3,7 @@
 // pull requests it would make and name the repository each one reaches; register.tsx decides. What they cannot read
 // with confidence they answer `null`, and the guard refuses rather than guesses.
 
-import type { CodebookClaim } from '../types'
+import type { CodebookClaim } from '../../types'
 
 /**
  * One push or pull request a command would make, and how to find the repository it reaches. A push's `remote` is null

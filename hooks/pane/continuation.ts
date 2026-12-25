@@ -1,9 +1,9 @@
 // Observe owned work: followed stories, the workflow this session manages and the work orders it confirmed.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { CodebookContinuation, CodebookWorkflowWatch } from '../types'
+import type { CodebookContinuation, CodebookWorkflowWatch } from '../../types'
 import type { Status } from './factory'
-import { call } from './connector'
+import { call } from '../connector/connector'
 
 export const CONTINUATION_STORE = 'continuation-1:'
 const empty = (generation = 0): CodebookContinuation => ({ generation, stories: {}, orders: {}, feeds: {}, pending: {}, nextFactory: 0, nextOrder: 0, checkedAt: 0 })

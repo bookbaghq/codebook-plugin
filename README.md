@@ -69,7 +69,7 @@ the plugin estimates each supported request at standard API rates. The station m
 Each helper uses its own rate. TokenFox shows these amounts as estimates and excludes them from billed spend.
 The estimates use [OpenAI pricing](https://developers.openai.com/api/docs/pricing) and
 [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing), checked December 16 and December 21, 2026.
-See the exact [Codex models](scripts/native_usage.py) and [Claude models](hooks/usage-prices.ts).
+See the exact [Codex models](scripts/native_usage.py) and [Claude models](hooks/usage/usage-prices.ts).
 Claude distinguishes reported one-hour cache writes and assumes five minutes for unspecified writes.
 An isolated Claude agent cost change can price a model outside that list.
 Missing counters, incompatible sources or unsupported rates can leave the cost unknown.
@@ -593,7 +593,7 @@ The check uses Claude Code declarations from its plugin-authoring skill or a `cl
 `CLAUDE_CODE_TYPES`. It reports which declarations it used, including when it falls back to the newest cached version,
 or where it looked if none were found.
 
-`scripts/art.sh <folder of PNGs>` rebuilds `hooks/art.ts` from the illustrations.
+`scripts/art.sh <folder of PNGs>` rebuilds `hooks/pane/art.ts` from the illustrations.
 
 ## License
 

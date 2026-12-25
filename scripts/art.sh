@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds hooks/art.ts from a folder of the CodeBook illustrations (480 px PNGs with transparency).
+# Rebuilds hooks/pane/art.ts from a folder of the CodeBook illustrations (480 px PNGs with transparency).
 # Usage: scripts/art.sh <folder with factory.png plan.png ...>
 # Needs cwebp (brew install webp).
 set -eu
@@ -21,6 +21,6 @@ done
   echo "} as const"
   echo
   echo "export type ArtName = keyof typeof ART"
-} > "$here/hooks/art.ts"
+} > "$here/hooks/pane/art.ts"
 rm -r "$tmp"
-echo "wrote hooks/art.ts"
+echo "wrote hooks/pane/art.ts"

@@ -3,7 +3,7 @@
 // follow a tool-provided path, use session costs or trust a chat message as a receipt.
 import type { EngineInterface } from 'claude-code'
 import { type Counts, type Reading, saveUsage } from './native-usage'
-import { expiresOf } from './guard'
+import { expiresOf } from '../guard/guard'
 
 const own = 'mcp__plugin_codebook_codebook__'
 const worker = 'codebook:factory-worker'
