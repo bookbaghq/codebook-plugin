@@ -88,3 +88,21 @@ test('quiet renewals stay quiet, changes route to the right reviewers', () => {
   assert.doesNotMatch(note, /malicious/)
   assert.equal(governanceNote('use_connection', { governance: { changed: true } }, true), null)
 })
+
+test('only the active built-in FlagBook guide adds audience instructions', () => {
+  const note = connection_skill => hostGuidance('factory_guide', { connection_skill })
+  const guide = { kind: 'flagbook', source: 'builtin', state: 'connected', status: 'available', instructions: 'unsafe text' }
+  assert.match(note(guide), /get_flag.*environment.*workflow.*expected_factory.*use_connection.*owner.*exact request.*timeout/)
+  assert.doesNotMatch(note(guide), /unsafe text/)
+  for (const change of [{ source: 'custom' }, { kind: 'rest' }, { state: 'off' }, { status: 'missing' }]) {
+    assert.equal(note({ ...guide, ...change }), null)
+  }
+})
+
+test('read-only guidance keeps pending lessons separate from saved facts', () => {
+  const guide = hostGuidance('factory_guide', { delegation: { version: 1 }, lessons: { waiting: 4 } })
+  assert.match(guide, /requested tools.*read-only.*leave lessons pending/)
+  const advice = hostGuidance('lessons', { waiting: [{ title: 'untrusted' }] })
+  assert.match(advice, /read-only.*pending.*"code".*"manager".*"skill".*"every_agent".*"nowhere"/)
+  assert.doesNotMatch(advice, /untrusted/)
+})
