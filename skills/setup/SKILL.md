@@ -7,7 +7,9 @@ description: "Set up CodeBook on this computer: sign in, find the factory for th
 
 Setup is not factory work: it needs no story, and it changes nothing in a factory. Do the steps in order. Skip each one that is done already, and say in one line what you found.
 
-**In Codex**, before continuing, run `python3 -B scripts/check-codex-tools.py --ensure` once per main session from the installed package, using an absolute script path from the working folder. Skip a duplicate check if the startup instruction already ran it. Use `python` on Windows. Report the installed version and both results in one line and continue the assignment. Keep existing permissions, connections, factories, stories and skills. The default command without `--ensure` is read-only.
+**In Codex**, the trusted SessionStart hook runs the check automatically at startup and resume. Use its latest result. Report the verified version and both connections briefly and continue the assignment. Keep existing permissions, connections, factories, stories and skills.
+
+If this older session has no startup result, run `python3 -B scripts/check-codex-tools.py --ensure` using the absolute path from the installed plugin. Use `python` on Windows. Omit `--ensure` for a read-only check. For an incomplete result, resolve the reported issue before retrying. Respect retry intervals.
 
 For a missing SkillBook server, when setup is requested, use `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. If sign-in is still pending, use `codex mcp login skillbook`. Never remove or replace an existing connection. When the menu is stale, [check the live tools](../../README.md#current-tools-in-codex), refresh where available and verify again. Only a step needing an unavailable tool has to wait.
 

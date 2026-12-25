@@ -5,7 +5,7 @@ description: "Manage CodeBook factory work in this session: an existing Run here
 
 # CodeBook factory manager
 
-In local Codex, follow the [startup check](../setup/SKILL.md) once before continuing if this session has not yet checked CodeBook and SkillBook. Report the installed version and both results. Keep working on the assignment with the available tools.
+In local Codex, use the automatic CodeBook and SkillBook startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. Continue the assignment with the available tools.
 
 CodeBook keeps the factory. This session does the work. **How to use CodeBook comes from CodeBook itself**, in short chapters, so it is always as new as the factory. This skill says when to open which, and what is different in this program.
 

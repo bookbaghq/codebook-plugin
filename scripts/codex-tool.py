@@ -19,7 +19,11 @@ SERVERS = {
 
 
 def connection(host, key="codebook"):
-    params = {"threadId": host.observer, "limit": 100}
+    # Startup checks use direct server discovery. An observer thread would start its own session hook.
+    if getattr(host, "observer", None):
+        params = {"threadId": host.observer, "limit": 100}
+    else:
+        params = {"serverName": key, "limit": 100}
     seen = set()
     while True:
         page = host.call("mcpServerStatus/list", params)
@@ -52,7 +56,11 @@ def catalog(host, key="codebook"):
     else:
         raise Hold(f"{label} is still starting. No tool was called.")
     info, tools = server.get("serverInfo"), server.get("tools")
-    if (server.get("runtimeStatus") != "connected" or not isinstance(info, dict)
+    # A live response without a thread has no thread runtime state. Still require the expected
+    # HTTPS endpoint, OAuth, server identity and nonempty live tool definitions.
+    connected = server.get("runtimeStatus") == "connected" or (
+        not getattr(host, "observer", None) and server.get("runtimeStatus") is None)
+    if (not connected or not isinstance(info, dict)
             or info.get("name") != key or not isinstance(tools, dict) or not tools):
         raise Hold(f"Codex could not verify the connected {label} server and its tools.")
     return tools

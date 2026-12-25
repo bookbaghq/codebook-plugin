@@ -6,21 +6,14 @@
 // - PostToolUse: what the conversation holds from now on, and the notes that stand beside CodeBook's answers.
 // - PostCompact: it no longer holds the guide.
 //
-// It keeps ids and revisions in the plugin's own data folder, calls nothing over the network, and says nothing on failure.
+// Only SessionStart runs the bounded release and OAuth checks. Other events stay local.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { checkAtStart } from './preflight.mjs'
 import { QUESTION, WORKFLOW_QUESTION, remoteOf } from '../hooks/shared/asking.mjs'
 import { changedLine, completed, isCompleted, readIn } from '../hooks/shared/calls.mjs'
 import { governanceNote, hostGuidance, refusalText, staleToolNote } from '../hooks/shared/notes.mjs'
-
-// A Codex observer can itself start a session. Give the main conversation the command instead
-// of starting a second app server inside the hook, which would recurse and exceed its timeout.
-const checker = fileURLToPath(new URL('../scripts/check-codex-tools.py', import.meta.url))
-const python = process.platform === 'win32' ? 'python' : 'python3'
-const preflight = `Before continuing CodeBook or SkillBook work in this session, run once from the working folder: ${python} -B ${JSON.stringify(checker)} --ensure
-This checks the latest official CodeBook plugin, installs or upgrades it if needed, and verifies both live OAuth tool catalogs. Report the installed version and results briefly, then continue the assignment. If a chat tool or argument is missing, compare the live definition with scripts/codex-tool.py schema (use --server skillbook for SkillBook) from the installed plugin. Refresh tools where available and verify again. Use the live catalog when the chat menu is stale. Keep connections and permissions. Never replay a write. See the setup skill for missing sign-in or registration.`
 
 const MONTH_MS = 30 * 24 * 3600 * 1000
 
@@ -44,7 +37,7 @@ function answer(event, data) {
     for (const name of readdirSync(folder)) if (Date.now() - statSync(join(folder, name)).mtimeMs > MONTH_MS) rmSync(join(folder, name))
     const remote = remoteOf(originOf(event.cwd) ?? '')
     return say(
-      !event.agent_id && preflight,
+      checkAtStart(event),
       first && 'The CodeBook plugin was just installed. Offer once to set it up with its `setup` skill, and go on with what the person asked.',
       remote && `CodeBook: this folder is a checkout of ${remote.name}. When the person asks you to build or change something here, or you think the factory fits, first call CodeBook's checkout_factory { repository: "${remote.name}", host: "${remote.host}" }, once in this conversation. With factory_work true ask "${QUESTION}" alone, with Yes and No, once per job, and wait. Only Yes, or an explicit request for the factory, starts factory work: then use the factory-manager skill. When the factory has several workflows, ask "${WORKFLOW_QUESTION}" next. A question or a read needs none of this, and neither does an assigned station.`,
     )

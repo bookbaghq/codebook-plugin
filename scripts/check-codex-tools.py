@@ -128,7 +128,8 @@ def main():
     try:
         host = Host(os.getcwd())
         try:
-            host.open(os.getcwd())
+            # Only explicit folder reads need a thread. Startup never creates one.
+            host.open(os.getcwd(), observe=bool(args.factory))
             verify(host)
             if args.factory:
                 folders(host, args.factory, args.workflow)

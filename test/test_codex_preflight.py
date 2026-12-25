@@ -29,6 +29,28 @@ def host_for(*servers):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_startup_uses_only_named_live_servers_without_starting_an_observer_thread(self):
+        host = host_for(status("codebook", runtimeStatus=None), status("skillbook", runtimeStatus=None))
+        host.observer = None
+        with patch.dict(check["main"].__globals__, Host=Mock(return_value=host)), \
+             patch.object(release, "check") as version, patch("sys.argv", [str(SCRIPT), "--ensure"]):
+            self.assertEqual(check["main"](), 0)
+        version.assert_called_once_with(True)
+        host.open.assert_called_once_with(os.getcwd(), observe=False)
+        self.assertEqual([c.args for c in host.call.call_args_list],
+                         [("mcpServerStatus/list", {"serverName": key, "limit": 100}) for key in check["EXPECTED"]])
+        host.close.assert_called_once()
+
+    def test_absent_runtime_state_requires_direct_discovery_and_verified_identity(self):
+        for observer, changes in [("thread",{}), (None,{"authStatus":"unsupported"}),
+                                  (None,{"serverInfo":None}), (None,{"runtimeStatus":"failed"})]:
+            server = status("codebook", runtimeStatus=None)
+            server.update(changes)
+            host = host_for(server, status("skillbook"))
+            host.observer = observer
+            with self.assertRaises(Hold):
+                verify(host)
+
     def test_auth_and_tools_only(self):
         host = host_for(status("codebook"), status("skillbook"))
         verify(host)
