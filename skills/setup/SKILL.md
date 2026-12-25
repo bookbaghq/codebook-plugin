@@ -7,6 +7,10 @@ description: "Set up CodeBook on this computer: sign in, find the factory for th
 
 Setup is not factory work: it needs no story, and it changes nothing in a factory. Do the steps in order. Skip each one that is done already, and say in one line what you found.
 
+**In Codex**, before continuing, run `python3 -B scripts/check-codex-tools.py --ensure` once per main session from the installed package, using an absolute script path from the working folder. Skip a duplicate check if the startup instruction already ran it. Use `python` on Windows. Report the installed version and both results in one line and continue the assignment. Keep existing permissions, connections, factories, stories and skills. The default command without `--ensure` is read-only.
+
+For a missing SkillBook server, when setup is requested, use `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. If sign-in is still pending, use `codex mcp login skillbook`. Never remove or replace an existing connection. When the menu is stale, [check the live tools](../../README.md#current-tools-in-codex), refresh where available and verify again. Only a step needing an unavailable tool has to wait.
+
 1. **Sign in.** Call `list_factories`. Check which connector is available first. If it needs authentication, use the host’s sign-in flow.
    - In Claude Code open `/mcp` and check for **plugin:codebook:codebook**. If only the claude.ai connection is visible, follow the [duplicate connector steps](../../README.md#claude-code-shows-only-the-claudeai-connector). If the private plugin asks for sign-in, choose **Authenticate**.
    - Codex: `codex mcp login codebook` in a terminal, or **Authenticate** beside the plugin in the app. Then a new conversation.

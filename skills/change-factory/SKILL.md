@@ -5,6 +5,8 @@ description: "Change how a CodeBook factory works: its workflows, columns, stati
 
 # Change the factory
 
+In local Codex, follow the [startup check](../setup/SKILL.md) once before continuing if this session has not yet checked CodeBook and SkillBook. Report the installed version and both results. Keep working on the assignment with the available tools.
+
 How to change a factory comes from CodeBook, so it is always as new as the factory.
 
 1. Know which factory and which workflow. With several workflows ask **"Which workflow is this for?"**, unless the person said it.

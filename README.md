@@ -20,7 +20,26 @@ Choose **No** to work directly. Choose **Yes** to start the factory workflow.
 When the factory has several workflows, the next question is **Which workflow is this for?** Your answer holds for the session.
 An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.
 
+### Checking CodeBook and SkillBook in Codex
+
+With the CodeBook hook enabled, a main session gets a startup or resume instruction to run the check once before CodeBook or SkillBook work. The hook supplies the installed script path. The session runs the command, reports the installed version and both connections, and continues its assignment. The hook itself stays offline. A plugin that has never been installed cannot start its own hook. Use [the Codex install steps](#in-codex) or run the checker from a trusted checkout.
+
+From your working folder, use the path to the installed plugin or checkout in place of PLUGIN_ROOT. Use `python` on Windows.
+
+```sh
+python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py"
+python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --ensure
+python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --factory FACTORY_ID --workflow WORKFLOW_ID
+```
+
+The first command reads the official Git marketplace release and the live OAuth catalogs. The second can install or upgrade only CodeBook from its official marketplace. It rechecks the installed version, keeps disabled or pinned installs as they are, and never downgrades. The third also compares connected workflow folder IDs across both services. No check moves a skill, writes a story, grants access or accepts a question. A failure to check the release leaves catalog verification available. Exit 1 indicates a release issue and exit 2 a connection, schema or folder issue.
+
+The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `move_from`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. SkillBook serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection. If it is missing, set it up once with `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. Complete sign-in if prompted. Use `codex mcp login skillbook` only if it still needs authentication. Leave working connections in place.
+
 ### Current tools in Codex
+
+The checker reloads the temporary Codex connection once if an authenticated catalog lacks expected tools or arguments. It never retries a tool call. If your chat menu is behind the verified catalog, use the installed helper with the live definition. It also accepts `--server skillbook` before the subcommand, for example `python3 -B scripts/codex-tool.py --server skillbook schema move_skill_file`. Existing approval requirements still apply.
+
 
 In ChatGPT, open CodeBook in app settings and choose **Refresh tools** if you have that option. The updated list can take a few minutes to appear. Refreshing keeps your account permissions.
 For a missing tool in a local Codex chat, use the installed plugin directory containing this README. From that directory, run

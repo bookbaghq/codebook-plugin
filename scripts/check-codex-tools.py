@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Verify Codex's live CodeBook and SkillBook tools. No workflow or skill writes."""
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+
+# Load before an upgrade can replace the versioned plugin directory.
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import codex_release
+
+cli = runpy.run_path(str(HERE / "codex-tool.py"))
+Host, Hold, catalog = cli["Host"], cli["Hold"], cli["catalog"]
+
+EXPECTED = {
+    "codebook": {
+        "workflow_skills": {"include_folders": "boolean"},
+        "connect_workflow_skills": {"move_from": "string", "owner_approval": "integer"},
+        "suggest_memory": {}, "lessons": {}, "decide_lesson": {},
+        "agent_versions": {}, "edit_agent": {}, "factory_memory": {},
+    },
+    "skillbook": {
+        "list_skill_folders": {"factory": "string"},
+        "move_skills": {"skills": "array"},
+        "move_skill_file": {"path": "string", "into": "string"},
+    },
+}
+
+
+def missing(key, tools):
+    problems = []
+    for name, fields in EXPECTED[key].items():
+        tool = tools.get(name) or {}
+        if tool.get("name") != name:
+            problems.append(name)
+            continue
+        properties = tool.get("inputSchema", {}).get("properties", {})
+        for field, kind in fields.items():
+            if properties.get(field, {}).get("type") != kind:
+                problems.append(f"{name}.{field}")
+    return problems
+
+
+def verify(host):
+    # Refresh at most once, only for stale definitions on an authenticated connection.
+    # In particular, never retry a refused login, a rate limit or a tool invocation.
+    pending = list(EXPECTED)
+    errors = []
+    for attempt in range(2):
+        for key in pending.copy():
+            try:
+                tools = catalog(host, key)
+            except Hold as exc:
+                errors.append(str(exc))
+                pending.remove(key)
+                continue
+            absent = missing(key, tools)
+            if not absent:
+                print(f"PASS {key} OAuth and live definitions ({len(tools)} tools).")
+                pending.remove(key)
+            elif attempt:
+                errors.append(f"{key} missing or incompatible: {', '.join(absent)}.")
+        if not pending or attempt or errors:
+            break
+        print("Refreshing the check's MCP catalogs once.")
+        host.call("config/mcpServer/reload", None)
+    if pending and not attempt:
+        errors.append("Check deferred for " + ", ".join(pending) + " while another connection is unavailable.")
+    if errors:
+        raise Hold(" ".join(errors))
+
+
+def read(host, key, name, args):
+    if (key, name) not in {("codebook", "list_factories"), ("codebook", "workflow_skills"),
+                          ("skillbook", "list_skill_folders")}:
+        raise Hold("Only folder discovery is allowed.")
+    value, status = cli["dispatch"](host, "call", name, args, key)
+    if status:
+        raise Hold(f"{key}.{name} refused the read. Check the account and warehouse.")
+    if not isinstance(value, dict):
+        value = json.loads(next(part["text"] for part in value if part.get("type") == "text"))
+    return value
+
+
+def folders(host, factory, workflow):
+    factories = read(host, "codebook", "list_factories", {})["factories"]
+    matches = [f for f in factories if factory in (f.get("factory"), f.get("name"))]
+    if len(matches) != 1:
+        raise Hold("Use the exact ID of one available CodeBook factory.")
+    scope = {"warehouse": matches[0]["warehouse"]["name"]}
+    params = {"factory": matches[0]["factory"], "include_folders": True}
+    if workflow:
+        params["workflow"] = workflow
+    reply = read(host, "codebook", "workflow_skills", params)
+    ids = {w.get("folder_id") for w in reply["workflows"] if w.get("connected")}
+    if not ids or None in ids or not ids <= {f["id"] for f in reply.get("folders", [])}:
+        raise Hold("The selected workflow needs a connected folder in this factory.")
+    data = read(host, "skillbook", "list_skill_folders", scope)
+    places = [f for f in data["factories"] if ids.intersection(i["id"] for i in f["tree"])]
+    if len(places) != 1:
+        raise Hold("Check that CodeBook and SkillBook use the same warehouse.")
+    tree = read(host, "skillbook", "list_skill_folders", {**scope, "factory": places[0]["id"]})["factory"]["tree"]
+    if not ids <= {f["id"] for f in tree}:
+        raise Hold("The two services returned different folder IDs.")
+    print("PASS CodeBook and SkillBook returned the same connected folder IDs.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ensure", action="store_true", help="Install or upgrade the official CodeBook plugin if needed")
+    parser.add_argument("--factory", help="Also compare connected folder IDs for this factory")
+    parser.add_argument("--workflow", help="Limit the comparison to this workflow")
+    args = parser.parse_args()
+    if args.workflow and not args.factory:
+        parser.error("Supply --factory with --workflow.")
+    status = 0
+    try:
+        codex_release.check(args.ensure)
+    except codex_release.ReleaseError as exc:
+        print(exc, file=sys.stderr)
+        status = 1
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        print("Could not verify the installed and published versions.", file=sys.stderr)
+        status = 1
+    try:
+        host = Host(os.getcwd())
+        try:
+            host.open(os.getcwd())
+            verify(host)
+            if args.factory:
+                folders(host, args.factory, args.workflow)
+        finally:
+            host.close()
+    except Hold as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError, IndexError, TypeError, StopIteration):
+        print("Could not verify the Codex connections and response shapes.", file=sys.stderr)
+        return 2
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
