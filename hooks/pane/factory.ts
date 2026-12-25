@@ -169,7 +169,7 @@ export type Status = {
         claimed?: boolean
         claimed_by_you?: boolean
         lease?: Lease | null
-        pull_requests?: { pull_request_id: number; head_sha: string; number?: number; html_url?: string }[]
+        pull_requests?: { pull_request_id: number; number?: number; html_url?: string }[]
         on_approve?: { merge?: string; sentence?: string } | null
         /** A request_person wait: the agent's question (phase 1 contract item 6). */
         asked_at?: string
@@ -523,7 +523,6 @@ export async function refresh($: EngineInterface, generation?: number): Promise<
     leaseExpired: w?.lease?.expired === true,
     pullRequests: (w?.pull_requests ?? []).map(pr => ({
       pull_request_id: pr.pull_request_id,
-      head_sha: pr.head_sha,
       number: pr.number ?? null,
       html_url: pr.html_url ?? null,
     })),
@@ -816,14 +815,14 @@ export async function approve($: EngineInterface): Promise<void> {
   const s = await read($, story)
   if (a === null || s === null) return
   const station = s.stations.find(one => one.isCurrent)?.name ?? 'current'
-  const heads = s.pullRequests.map(pr => ({ pull_request_id: pr.pull_request_id, head_sha: pr.head_sha }))
   await offer(
     $,
     `Approve the ${station} station of ${storyRef(a)} with approve_station` +
-      (heads.length > 0 ? `, binding the pull request heads ${JSON.stringify(heads)}.` : '.') +
+      // The run that was looked at: when there is a newer one by then, CodeBook asks for a new look.
+      (s.waitingRun !== null ? ` and expected_run ${s.waitingRun}.` : '.') +
       (s.onApprove !== null
         ? ` (CodeBook says: ${s.onApprove})`
-        : heads.length > 0
+        : s.pullRequests.length > 0
           ? ' (Approving may merge the pull request: this factory can merge on approval.)'
           : ''),
     'The approval',

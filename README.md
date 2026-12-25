@@ -15,7 +15,7 @@ For a dedicated Codex manager on your signed-in ChatGPT plan, see the [local Cod
 How the package is put together, and what each program can do, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 In a connected checkout, the first question for each new coding job is **Use the factory for this?**
-Claude Code and interactive Codex wait for your answer before asking about scope, the workflow or a build folder.
+Claude Code, Codex and AgentSmith wait for your answer before asking about scope, the workflow or a build folder.
 Choose **No** to work directly. Choose **Yes** to start the factory workflow.
 When the factory has several workflows, the next question is **Which workflow is this for?** Your answer holds for the session.
 An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.

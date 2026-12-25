@@ -91,7 +91,7 @@ function status(at: At): Record<string, unknown> {
           on: 'person',
           run: 812,
           on_you: true,
-          pull_requests: [{ pull_request_id: 5, number: 212, head_sha: 'abc', html_url: 'https://github.com/acme/payments/pull/212' }],
+          pull_requests: [{ pull_request_id: 5, number: 212, html_url: 'https://github.com/acme/payments/pull/212' }],
           ...(merge.unsaid ? {} : { on_approve: { merge: 'now', by: 'codebook', sentence: MERGES } }),
           tools: ['approve_station', 'send_back'],
         },
@@ -436,7 +436,7 @@ test('a story typed in the pane is offered, not started', async ($, on) => {
   await ui.unmount()
 })
 
-test("Approve in the pane shows CodeBook's merge sentence and offers the approval with the pull request heads", async ($, on) => {
+test("Approve in the pane shows CodeBook's merge sentence and offers the approval of the run that was looked at", async ($, on) => {
   const { filled } = engine(on, { now: 'review' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await claudeStarts($)
@@ -446,7 +446,7 @@ test("Approve in the pane shows CodeBook's merge sentence and offers the approva
   expect(await ui.find({ type: 'Text', text: /CodeBook then merges pull request #212/ })).toBeDefined()
   await ui.press({ key: 'approve' })
   expect(filled.at(-1)).toContain('Approve the Review station')
-  expect(filled.at(-1)).toContain('[{"pull_request_id":5,"head_sha":"abc"}]')
+  expect(filled.at(-1)).toMatch(/approve_station and expected_run \d+\./)
   expect(filled.at(-1)).toContain(`CodeBook says: ${MERGES}`)
   await ui.unmount()
 })

@@ -14,6 +14,7 @@ For the CodeBook with the tool `codebook_skill` and with `since` on `factory_gui
 - **A package for Codex** with the same skills, the connector and a hook: `codex plugin marketplace add bookbaghq/codebook-plugin`.
 - **An AgentSmith agent has every tool of CodeBook**, with its factory and workflow filled in. The list of tools it starts with is gone.
 - **Clear parts.** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the six phases, the folders and what each program can do.
+- **Approve in the pane names the run you looked at** (`expected_run`), no longer the pull request's commit, which CodeBook does not take any more.
 - **Gone:** `/factory here`, `/factory cloud` and `/factory overnight`, which only said that there is nothing to choose, and the command that printed the knowledge contract as a skill file.
 
 ## 0.67.0 (2026-12-25)
