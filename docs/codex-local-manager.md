@@ -174,6 +174,13 @@ connector ID. A hosted connector reply must carry CodeBook's server identity. Af
 turn, a later turn must present a matching successful
 fenced operation before counting resumes. An intervening conversation stays out.
 
+For monitored Codex claims the last measured request after a confirmed completion includes
+tool names and counts of calls, failures and denials. Only tools observed within this claim
+are counted, up to 32 distinct names. The reporter excludes arguments, commands, outputs and
+secret-like names. In-progress or interrupted readings contain no tool totals. Retrying
+the same receipt does not add the counts again. In TokenFox, check the factory’s **Data**
+page for paused collection if a completed session has no tools.
+
 The reporter retries from its existing private journal after an outage. A newer cumulative reading
 replaces the previous reading for the same run and fence. CodeBook credits the difference even if a
 network timeout hid its first acknowledgement. The local supervisor can also replay a confirmed

@@ -587,6 +587,45 @@ class MeterTests(unittest.TestCase):
                       activity=dict(agent="codex", model=MODEL, turns=1, requests={"count": 3}, tokens={"reasoning": 3}))
         self.assertEqual(sent, [first, first, latest])
 
+    def test_native_tools_arrive_once_only_on_confirmed_completion(self):
+        for desktop in (False, True):
+            claim = call(4, desktop=desktop, native=True)
+            done = call(4, False, desktop=desktop)
+            denied = event("item_completed", item=dict(type="DynamicToolCall", tool="review",
+                           status="denied", arguments={"source": "NEVER_SEND"}))
+            secret = event("item_completed", item=dict(type="DynamicToolCall", tool="not a safe name", status="failed"))
+            unsafe = event("item_completed", item=dict(type="DynamicToolCall", tool="evb_" + "x" * 16))
+            rows = self.rows[:4] + [claim, tick(2), self.rows[6], denied, secret, unsafe, tick(3)]
+            partial, = self.read(rows)
+            self.assertNotIn("tools", partial["activity"])
+            self.assertEqual(self.read(rows + [done]), [partial])
+            final, = self.read(rows + [done, tick(4)])
+            self.assertEqual(self.read(rows + [done, tick(4), tick(5), event("task_complete")]), [final])
+            counts = final["activity"]["tools"]
+            self.assertEqual(sum(x["calls"] for x in counts), 4)
+            self.assertEqual(counts[1:3], [dict(name="shell", calls=1, failures=1, denied=0),
+                                          dict(name="review", calls=1, failures=0, denied=1)])
+            self.assertTrue(counts[0]["name"].endswith("claim_work"))
+            self.assertTrue(counts[-1]["name"].endswith("complete_work"))
+            self.assertNotIn("NEVER_SEND", json.dumps(final))
+            self.assertNotIn("not a safe name", json.dumps(final))
+            self.assertNotIn("evb_", json.dumps(final))
+            self.assertNotIn("mcp_servers", final["activity"])
+
+    def test_native_tools_exclude_unrelated_turns_and_new_fences(self):
+        rows = self.rows[:8]
+        rows[4] = call(4, native=True)
+        outside = event("item_completed", item=dict(type="WebSearch", status="completed"))
+        resume = [event("turn_aborted"), event("task_started"), self.rows[2], outside, tick(4), call(4, False), tick(5)]
+        replacement = call(4, native=True)
+        replacement["payload"]["item"]["result"]["structuredContent"]["lease"]["fence"] = 6
+        before, final, new = self.read(rows + resume + [replacement, tick(6)])
+        self.assertNotIn("tools", before["activity"])
+        self.assertNotIn("tools", new["activity"])
+        self.assertEqual([tool["name"].split(".")[-1] for tool in final["activity"]["tools"]],
+                         ["claim_work", "shell", "complete_work"])
+        self.assertEqual(final["activity"]["requests"], {"count": 3})
+
     def test_resumed_attempt_supersedes_its_receipt_and_keeps_replacement_separate(self):
         rows = self.rows[:8]
         rows[4] = call(4, native=True)

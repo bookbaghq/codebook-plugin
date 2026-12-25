@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.10 (2026-12-25)
+
+- Completed monitored Codex claims now include observed tool totals in the final measured request. Partial readings stay free of tool counts. The reporter excludes calls from unrelated turns and omits tool arguments and results.
+
 ## 0.68.9 (2026-12-25)
 
 - Open Codex chats that missed startup check the installed release and both signed-in tool catalogs on their next prompt once Codex loads the trusted hooks. A successful check skips repeat work for that release in that chat. A real session start or resume always checks again.

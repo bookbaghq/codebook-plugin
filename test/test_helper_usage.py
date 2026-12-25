@@ -77,7 +77,9 @@ class HelperTests(unittest.TestCase):
         report, = self.reports(TIME//1000 + 499)
         self.assertEqual(report["usage"], dict(input_tokens=48, output_tokens=12, cached_tokens=36, total_tokens=60))
         self.assertEqual(report["activity"], dict(agent="codex", model=MODEL, turns=1, requests={"count": 6},
-                         tokens={"reasoning": 6}, cost_usd=.0004428, cost_source="estimated"))
+                         tokens={"reasoning": 6}, cost_usd=.0004428, cost_source="estimated",
+                         tools=[dict(name="mcp__codex_apps__codebook." + op, calls=1, failures=0, denied=0)
+                                for op in ("claim_work", "complete_work")]))
         self.assertNotIn(CHILD, json.dumps(report))
         self.assertNotIn("NEVER_SEND", json.dumps(report))
         attempts = []

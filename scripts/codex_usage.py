@@ -201,7 +201,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                     yield reading(until)
                     starts = {child: (begin, min(stop, until)) for child, (begin, stop) in starts.items()}
                     # A subsequent turn needs a new fenced receipt before counting again.
-                    resumed = (active, snapshot, model, expires)
+                    resumed = (active, snapshot, model, expires, items)
                 snapshot = active = None
             if kind == "task_started":
                 if turn:
@@ -256,7 +256,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                             fence = args.get("fence")
                             valid = valid and confirms_completion(args, data, claim_story)
                     if op != "claim_work" and valid and resumed and not active and not overlap:
-                        prior, saved, old_model, until = resumed
+                        prior, saved, old_model, until, saved_items = resumed
                         at = native_usage.unix_ms(row.get("timestamp"))
                         if (prior == {"run": run, "fence": fence} and model == old_model and previous
                                 and at and at <= until and (op == "complete_work" or lease_end)):
@@ -270,7 +270,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                             if cost:
                                 # Keep the earlier segment's total, skip intervening chat charges.
                                 cost.previous, cost.first = previous_price, False
-                            items, requests, finished = [], saved["activity"]["requests"]["count"], False
+                            items, requests, finished = saved_items, saved["activity"]["requests"]["count"], False
                             resumed = None
                     if op in command_receipts.RENEWALS:
                         if (valid and expires and active == {"run": run, "fence": fence} and lease_end
@@ -336,6 +336,16 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                     inp, out, cached, total, reasoning = (n - b for n, b in zip(previous, base))
                     if (at / 1000 if expires else completed) >= since and 0 <= total <= 2147483647:
                         activity = {"agent": "codex", "turns": 1} if expires else native_usage.station_activity({"items": items})
+                        # Open readings can be sent repeatedly. Only the final measured
+                        # request carries the bounded tool totals for this lease.
+                        if expires and finished:
+                            tools = native_usage.station_activity({"items": items})["tools"]
+                            # Match CodeBook's identifier guard. One secret-like tool
+                            # name must not invalidate the whole usage receipt.
+                            tools = [t for t in tools if not re.search(
+                                r"(?:evb_|fmc_|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}", t["name"], re.I)]
+                            if tools:
+                                activity["tools"] = tools
                         activity.update(model=model, requests={"count": requests}, tokens={"reasoning": reasoning})
                         if cost:
                             cost.attach(activity)
