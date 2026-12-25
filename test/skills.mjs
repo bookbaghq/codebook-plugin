@@ -13,7 +13,7 @@ import { LOADS } from '../hooks/shared/calls.mjs'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = path => readFileSync(join(root, path), 'utf8')
 const files = (...dirs) => dirs.flatMap(dir => readdirSync(join(root, dir), { recursive: true }).map(name => join(dir, String(name))))
-const skills = readdirSync(join(root, 'skills')), manager = read('skills/factory-manager/SKILL.md'), worker = read('agents/factory-worker.md')
+const skills = readdirSync(join(root, 'skills')), manager = read('skills/factory-manager/SKILL.md')
 
 test('every skill has the name of its folder, a description that fits, and room to be read', () => {
   assert.deepEqual(skills.sort(), ['change-factory', 'factory-manager', 'setup'])
@@ -26,15 +26,6 @@ test('every skill has the name of its folder, a description that fits, and room 
   }
 })
 
-test('every link in the shipped texts leads to a file', () => {
-  for (const path of ['README.md', ...files('skills', 'agents', 'docs')].filter(path => path.endsWith('.md'))) {
-    for (const [, target] of read(path).matchAll(/\]\(([^)\s]+)\)/g)) {
-      if (/^(?:[a-z]+:|#)/i.test(target)) continue
-      assert.ok(existsSync(resolve(root, dirname(path), target.split('#')[0])), `${path}: ${target}`)
-    }
-  }
-})
-
 test('the manager asks the two questions, looks again with every story, and opens the chapters', () => {
   for (const words of [QUESTION, WORKFLOW_QUESTION, ...LOADS, 'codebook_skill', '`since`', 'answer_question', 'codebook:factory-worker', 'start_helper']) assert.ok(manager.includes(words), words)
   for (const chapter of ['stories', 'work', 'review', 'memory', 'events', 'plugins', 'change']) assert.ok(manager.includes(`| \`${chapter}\` |`), chapter)
@@ -44,10 +35,12 @@ test('the manager asks the two questions, looks again with every story, and open
 })
 
 test('a worker obeys the live response to a decision request', () => {
-  for (const path of ['agents/factory-worker.md', 'scripts/codex-manager.py']) {
-    for (const words of ['brief.factory_decisions', 'asked: false', 'decided_by: "manager"', 'Only a confirmed personal wait', 'story_status', 'needs_you']) assert.ok(read(path).includes(words), `${path} lacks ${words}`)
+  const shared = ['brief.factory_decisions', 'asked: false', 'decided_by: "manager"', 'Only a confirmed personal wait', 'story_status', 'needs_you']
+  const worker = [...shared, 'brief.run_here', 'lease fence', 'in chat', 'Ticks never prove a criterion']
+  for (const [path, required] of [['agents/factory-worker.md', worker], ['scripts/codex-manager.py', shared]]) {
+    const text = read(path)
+    for (const words of required) assert.ok(text.includes(words), `${path} lacks ${words}`)
   }
-  for (const words of ['brief.run_here', 'lease fence', 'in chat', 'Ticks never prove a criterion']) assert.ok(worker.includes(words), words)
 })
 
 test('the second reviewer only reads and reports on one commit', () => {
@@ -78,10 +71,23 @@ const REMOVED = ['preview_criterion_signoff', 'approve_criterion_signoff', 'sett
   'manager_brief', 'manager_memory', 'save_manager_memory', 'set_manager_memory', 'delete_manager_memory', 'list_workspaces',
   'list_workspace_flows', 'set_workspace_flow']
 
-test('no shipped file names something CodeBook removed', () => {
-  const shipped = files('hooks', 'skills', 'agents', 'scripts', 'docs', 'types', 'codex', '.agentsmith-plugin', '.codex-plugin').filter(path => /\.(?:tsx?|md|py|m?js|json|sh)$/.test(path)).concat(['README.md', '.claude-plugin/plugin.json'])
+test('shipped files contain valid local links and no removed CodeBook names', () => {
+  const shipped = files('hooks', 'skills', 'agents', 'scripts', 'docs', 'types', 'codex', '.agentsmith-plugin', '.codex-plugin')
+    .filter(path => /\.(?:tsx?|md|py|m?js|json|sh)$/.test(path)).concat(['README.md', '.claude-plugin/plugin.json'])
   assert.ok(shipped.length > 30, 'the scan found the shipped files')
-  const named = shipped.flatMap(path => { const text = read(path); return REMOVED.filter(gone => new RegExp(`(?<![A-Za-z_])${gone.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`).test(text)).map(gone => `${path}: ${gone}`) })
+  const patterns = REMOVED.map(gone => [gone, new RegExp(`(?<![A-Za-z_])${gone.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`)])
+  const named = []
+  for (const path of shipped) {
+    const text = read(path)
+    for (const [gone, pattern] of patterns) {
+      if (text.includes(gone) && pattern.test(text)) named.push(`${path}: ${gone}`)
+    }
+    if (path !== 'README.md' && !/^(?:skills|agents|docs)[\\/].*\.md$/.test(path)) continue
+    for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^(?:[a-z]+:|#)/i.test(target)) continue
+      assert.ok(existsSync(resolve(root, dirname(path), target.split('#')[0])), `${path}: ${target}`)
+    }
+  }
   assert.deepEqual(named, [])
 })
 
