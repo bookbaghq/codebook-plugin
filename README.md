@@ -76,6 +76,8 @@ another agent or a refused claim are excluded. The Codex manager reports confirm
 the supervised turn, including cached and available reasoning tokens, and observed tool activity.
 **What installation sets up.** Claude loads this plugin’s hooks and the manager skill in a new session. Installing the plugin does not authorize a factory, grant repository access, install a background reporter or start a paid sandbox. CodeBook provides the project, planning, Git, verification, retest and improvement assignments. The manager asks for the current skill on demand. A claimed worker keeps its frozen version. The host runs the work and CodeBook sends measured reports to TokenFox only when sharing is enabled.
 
+With 0.68.15, a monitored Codex claim can advertise `activity_measurements` version 1. The local reporter checks each switch separately. It includes up to the first 200 measured tool durations in order and counts observed context compactions for that claim. Only tool names and milliseconds accompany the timing samples. Tool arguments, results and summary text stay local. Interrupted attempts reuse the same receipt. Older claims keep their existing reports.
+
 For interactive Codex sessions and desktop subagents, enable the [interactive usage reporter](docs/codex-local-manager.md#interactive-codex-usage)
 once per computer. It measures requests from a monitored claim through its matching completion or interruption.
 The reporter can read compressed Desktop archives and exclude copied parent history in spawned workers.

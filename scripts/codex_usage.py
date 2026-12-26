@@ -23,8 +23,51 @@ CONNECTOR = "asdk_app_6ae7a331462c819191be7734d0491085"
 # Codex can clip a large MCP result between the serialized receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
-MONITORING = re.compile(r',\s*"(?:activity_cost_source|agent_monitoring|native_usage_version|request_log|reporting_version|verification_contract)"\s*:')
+MONITORING = re.compile(r',\s*"(?:activity_measurements|activity_cost_source|agent_monitoring|native_usage_version|request_log|reporting_version|verification_contract)"\s*:')
 CASES = dict(version=1, cases=True, max_checks=50, max_cases=500)
+
+
+def measurement_switches(raw):
+    fields = {"compactions", "active_seconds", "edit_accepted", "edit_rejected", "tool_timings", "request_timings"}
+    if (isinstance(raw, dict) and set(raw) == fields | {"version"}
+            and type(raw["version"]) is int and raw["version"] == 1
+            and all(type(raw[name]) is bool for name in fields)):
+        return raw
+    return {}
+
+
+def tool_duration(raw):
+    # Only Codex's measured Duration, never a time between unrelated events.
+    if not isinstance(raw, dict):
+        return None
+    sec, ns = raw.get("secs"), raw.get("nanos")
+    if type(sec) is not int or type(ns) is not int or sec < 0 or not 0 <= ns < 1_000_000_000:
+        return None
+    ms = sec * 1000 + ns // 1_000_000
+    return ms if ms <= 1_000_000_000 else None
+
+
+def observed_activity(items, switches):
+    tools = native_usage.observed_tools(items)
+    activity = {"tools": tools} if tools else {}
+    if switches.get("compactions"):
+        count = sum(item.get("type") == "contextCompaction" for item in items)
+        if count:
+            activity["compactions"] = count
+    if switches.get("tool_timings") and tools:
+        names = {tool["name"] for tool in tools}
+        timings = []
+        for item in items:
+            if item.get("duration_ms") is None:
+                continue
+            safe = native_usage.observed_tools([item])
+            if safe and safe[0]["name"] in names:
+                timings.append({"name": safe[0]["name"], "duration_ms": item["duration_ms"]})
+                if len(timings) == 200:
+                    break
+        if timings:
+            activity["tool_timings"] = timings
+    return activity
 
 
 def unique_fields(pairs):
@@ -75,6 +118,11 @@ def clipped_claim(text, *, direct=False):
     allowed = {"agent_monitoring": True, "reporting_version": 2}
     if "native_usage_version" in fields:
         allowed["native_usage_version"] = 1
+        if "activity_measurements" in fields:
+            switches = measurement_switches(fields["activity_measurements"])
+            if not switches:
+                return {}
+            allowed["activity_measurements"] = switches
         if "request_log" in fields:
             allowed["request_log"] = True
     if "activity_cost_source" in fields:
@@ -148,9 +196,9 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
         if expires:
             # Tool results and model measurements are independent. A completed tool
             # may be the last durable event before an abort or a truncated record.
-            tools = native_usage.observed_tools(items)
-            if tools:
-                report = dict(snapshot, activity=dict(snapshot["activity"], tools=tools))
+            observed = observed_activity(items, switches)
+            if observed:
+                report = dict(snapshot, activity=dict(snapshot["activity"], **observed))
         if not starts or not expires:
             return report
         return codex_helpers.combined(report, thread, starts, min(end or expires, expires), resolve_helper)
@@ -161,6 +209,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
     previous = (0,) * len(METERS)
     previous_price = cost = None
     fresh = True
+    switches = {}
     claim_story = None
     turn = model = active = None
     overlap = False
@@ -181,7 +230,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                 continue
             if '"item_completed"' in line and not any(t in line for t in (
                     '"McpToolCall"', '"CommandExecution"', '"FileChange"', '"WebSearch"', '"CollabAgentToolCall"',
-                    '"ImageView"', '"DynamicToolCall"', '"SubAgentActivity"')):
+                    '"ImageView"', '"DynamicToolCall"', '"ContextCompaction"', '"SubAgentActivity"')):
                 continue
             row = json.loads(line)
             p = row.get("payload") or {}
@@ -289,6 +338,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                             continue
                         active = {"run": run, "fence": fence}
                         claim_story, expires = story, lease_end
+                        switches = measurement_switches(data.get("activity_measurements")) if lease_end and not boundary else {}
                         started, starts = native_usage.unix_ms(row.get("timestamp")), {}
                         supports_cost = (boundary[4:] == (True,) if boundary
                                          else data.get("activity_cost_source") is True)
@@ -306,7 +356,10 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                         codex_helpers.spawn(starts, item, thread, started)
                     at = native_usage.unix_ms(row.get("timestamp"))
                     if not expires or (at and started and started <= at <= expires):
-                        items.append(native_usage.tool_event(item))
+                        event = native_usage.tool_event(item)
+                        if switches.get("tool_timings"):
+                            event["duration_ms"] = tool_duration(item.get("duration"))
+                        items.append(event)
             elif kind == "token_count":
                 info = p.get("info") or {}
                 cumulative = info.get("total_token_usage") or {}
@@ -455,6 +508,8 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
             # Legacy acknowledgements stay closed at the same timestamp. Pending
             # payloads may still be enriched without replaying acknowledged history.
             db.execute("ALTER TABLE receipt ADD COLUMN tool_calls INTEGER")
+        if not any(r[1] == "compactions" for r in db.execute("PRAGMA table_info(receipt)")):
+            db.execute("ALTER TABLE receipt ADD COLUMN compactions INTEGER DEFAULT 0")
         db.commit()
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
@@ -468,15 +523,18 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
         for report in reports:
-            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at,requests,tool_calls) VALUES(?,?,?,?,?,?,?,?) "
+            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at,requests,tool_calls,compactions) VALUES(?,?,?,?,?,?,?,?,?) "
                        "ON CONFLICT(scope,run,fence) DO UPDATE SET pending=excluded.pending, "
-                       "measured_at=excluded.measured_at, requests=excluded.requests, tool_calls=excluded.tool_calls, attempts=0, retry=0 "
+                       "measured_at=excluded.measured_at, requests=excluded.requests, tool_calls=excluded.tool_calls, "
+                       "compactions=excluded.compactions, attempts=0, retry=0 "
                        "WHERE excluded.measured_at > receipt.measured_at OR "
                        "(excluded.measured_at > 0 AND excluded.measured_at = receipt.measured_at "
                        "AND (excluded.requests > receipt.requests OR (excluded.requests = receipt.requests AND "
-                       "excluded.tool_calls > COALESCE(receipt.tool_calls, CASE WHEN receipt.pending IS NOT NULL THEN 0 END))))",
+                       "excluded.tool_calls > COALESCE(receipt.tool_calls, CASE WHEN receipt.pending IS NOT NULL THEN 0 END) "
+                       "OR (excluded.tool_calls = receipt.tool_calls AND excluded.compactions > receipt.compactions))))",
                        (fingerprint, report["run"], report["fence"], now, json.dumps(report), report.get("measured_at", 0),
-                        report["activity"]["requests"]["count"], sum(t["calls"] for t in report["activity"].get("tools", []))))
+                        report["activity"]["requests"]["count"], sum(t["calls"] for t in report["activity"].get("tools", [])),
+                        report["activity"].get("compactions", 0)))
         db.execute("INSERT INTO cursor(scope,checked) VALUES(?,?) ON CONFLICT(scope) DO UPDATE "
                    "SET checked=excluded.checked WHERE excluded.checked > cursor.checked", (cursor, now))
         # Reserve delivery from the end of the scan, even if it took a minute.

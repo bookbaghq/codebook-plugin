@@ -43,12 +43,14 @@ def priced(n, amount, source="metered"):
     return row
 
 
-def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False, native=False, compact=False):
+def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False, native=False, compact=False, measurements=None):
     name = "claim_work" if claim else "complete_work"
     result = dict(run=run, where="here")
     args = dict(run=run)
     if claim:
         result = dict(run=run, story="item", where="here", lease=dict(fence=5, expires_at=STAMP), brief="NEVER_SEND")
+        if measurements is not None:
+            result.update(activity_measurements=measurements)
         if cost:
             result.update(activity_cost_source=True, native_usage_version=1)
         result.update(agent_monitoring=True, reporting_version=2)
@@ -91,6 +93,68 @@ class MeterTests(unittest.TestCase):
     def read(self, rows):
         self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return list(meter.reports(self.file, THREAD))
+
+    def test_measured_tool_samples_are_bounded_scoped_and_content_free(self):
+        switches = dict(version=1, compactions=True, active_seconds=True, edit_accepted=True,
+                        edit_rejected=True, tool_timings=True, request_timings=True)
+        for clipped in (False, True):
+            rows = self.rows[:8]
+            rows[4] = call(4, native=True, clipped=clipped, measurements=switches)
+            rows[6]["payload"]["item"]["duration"] = {"secs": 1, "nanos": 345678901}
+            compact = event("item_completed", item=dict(type="ContextCompaction", summary="NEVER_SEND"))
+            wrong = dict(compact, payload=dict(compact["payload"], thread_id="unrelated"))
+            reply, = self.read(rows + [wrong, compact, event("turn_aborted")])
+            self.assertEqual(reply["activity"]["tool_timings"], [{"name": "shell", "duration_ms": 1345}])
+            self.assertEqual(reply["activity"]["compactions"], 1)
+            self.assertNotIn("NEVER_SEND", json.dumps(reply))
+            self.assertNotIn("active_seconds", reply["activity"])
+            self.assertNotIn("edit_accepted", reply["activity"])
+            reply, = self.read(rows + [rows[6]] * 210)
+            self.assertEqual(reply["activity"]["tool_timings"], [{"name": "shell", "duration_ms": 1345}] * 200)
+            self.assertNotIn("compactions", reply["activity"])
+            rows[4] = call(4, native=True, clipped=clipped, measurements=dict(switches, tool_timings=False))
+            reply, = self.read(rows + [compact])
+            self.assertNotIn("tool_timings", reply["activity"])
+            self.assertEqual(reply["activity"]["compactions"], 1)
+            rows[4] = call(4, native=True, clipped=clipped)
+            reply, = self.read(rows + [compact])
+            self.assertNotIn("tool_timings", reply["activity"])
+            self.assertNotIn("compactions", reply["activity"])
+
+    @patch("codex_usage.time.time", return_value=1797328800)
+    def test_compaction_after_an_acknowledged_checkpoint_is_sent_once(self, clock):
+        rows = self.rows[:6]
+        switches = dict(version=1, compactions=True, active_seconds=False, edit_accepted=False,
+                        edit_rejected=False, tool_timings=False, request_timings=False)
+        rows[4] = call(4, native=True, measurements=switches)
+        self.read(rows)
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), clock.return_value))
+        sent = []
+
+        def send(batch, acknowledge):
+            for report in batch:
+                sent.append(report)
+                acknowledge(report, False)
+
+        for extra in ([], [event("item_completed", item=dict(type="ContextCompaction")), event("turn_aborted")], []):
+            rows.extend(extra)
+            self.read(rows)
+            meter.sync(self.home, [self.root], 1, [], self.home / "state", send=send)
+            clock.return_value += 60
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0]["usage"], sent[1]["usage"])
+        self.assertNotIn("compactions", sent[0]["activity"])
+        self.assertEqual(sent[1]["activity"]["compactions"], 1)
+
+    def test_duration_and_capabilities_require_typed_values(self):
+        self.assertEqual(meter.tool_duration(dict(secs=0, nanos=0)), 0)
+        for bad in [None, 1, {}, dict(secs=0, nanos=-1), dict(secs=0, nanos=10**9),
+                    dict(secs=1, nanos=True), dict(secs=False, nanos=3), dict(secs=10**8, nanos=4)]:
+            self.assertIsNone(meter.tool_duration(bad))
+        for invalid in [None, {}, {"version": True}, {"version": 1, "tool_timings": True}]:
+            self.assertEqual(meter.measurement_switches(invalid), {})
 
     def test_negotiated_usd_interval_excludes_setup_follows_claim_through_completion_and_ignores_replays(self):
         baseline = priced(1, 2)

@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.15 (2026-12-26)
+
+- Codex can report measured tool durations and context compactions for monitored station claims that enable each measurement. A compaction arriving after the final token reading survives an interruption and retry.
+
 ## 0.68.14 (2026-12-25)
 
 - The Codex reporter now recognizes compact Desktop claim receipts when a long work brief is clipped. It still checks the lease, monitoring fields and CodeBook server identity before counting activity.
