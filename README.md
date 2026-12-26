@@ -131,6 +131,13 @@ The plugin never finishes a station for a stopped worker. A retry reuses the sam
 counts. CodeBook credits only the increase for that attempt. A replacement gets a separate claim.
 No counter needs to be submitted by hand.
 
+From **0.68.11**, monitored Codex and Claude Code checkpoints also carry observed tool
+names, calls, failures and denials. The local retry store keeps these bounded counters
+without tool arguments, results or command text. Each claim covers up to 32 distinct
+names. Only completed tool events that the host recorded can be recovered. Missing
+counts do not establish that a worker ran no tools. For self-hosted installations, update
+CodeBook to a version with cumulative tool support before installing this plugin.
+
 After a merge, [check the story and its PR in TokenFox](docs/verify-tokenfox-story-and-pr.md) to compare agent usage and spot missing readings.
 
 - **Claude Code** keeps the latest confirmed counters in the plugin store. A restarted host can

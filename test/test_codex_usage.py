@@ -529,6 +529,10 @@ class MeterTests(unittest.TestCase):
         sync(self.root)
         self.assertEqual(sent, [report])
 
+    def interrupted_tools(self, desktop=True):
+        name = "mcp__codex_apps__codebook.claim_work" if desktop else "mcp__codebook__claim_work"
+        return [dict(name=name, calls=1, failures=0, denied=0), dict(name="shell", calls=1, failures=1, denied=0)]
+
     def test_interrupted_command_and_clipped_station_retry_only_confirmed_requests(self):
         rows = self.rows[:8]
         for desktop in (False, True):
@@ -537,7 +541,7 @@ class MeterTests(unittest.TestCase):
             report, = self.read(rows)
             self.assertEqual(report["usage"], dict(input_tokens=16, output_tokens=4, cached_tokens=12, total_tokens=20))
             self.assertEqual(report["activity"], dict(agent="codex", model=MODEL, requests={"count": 2}, turns=1,
-                                                       tokens={"reasoning": 2}))
+                                                       tokens={"reasoning": 2}, tools=self.interrupted_tools(desktop)))
             self.assertEqual(self.read(rows + [event("turn_aborted"), event("task_started"), tick(4)]), [report])
             self.assertEqual(self.read(rows + [event("token_count", info=None)]), [])
             late = tick(4)
@@ -548,6 +552,7 @@ class MeterTests(unittest.TestCase):
         rows[4] = event("item_completed", item=dict(type="CommandExecution", id=command, status="completed", exit_code=0))
         self.read(rows)
         markers = {command_receipts.digest(command): ("claim_work", 4, 5, report["measured_at"] + 5000)}
+        report["activity"]["tools"] = [dict(name="shell", calls=2, failures=1, denied=0)]
         self.assertEqual(list(meter.reports(self.file, THREAD, markers=markers)), [report])
 
     @patch("codex_usage.time.time", return_value=1797328800)
@@ -585,9 +590,11 @@ class MeterTests(unittest.TestCase):
         latest = dict(run=4, fence=5, measured_at=1797296524000,
                       usage=dict(input_tokens=24, cached_tokens=18, output_tokens=6, total_tokens=30),
                       activity=dict(agent="codex", model=MODEL, turns=1, requests={"count": 3}, tokens={"reasoning": 3}))
+        for reading in (first, latest):
+            reading["activity"]["tools"] = self.interrupted_tools()
         self.assertEqual(sent, [first, first, latest])
 
-    def test_native_tools_arrive_once_only_on_confirmed_completion(self):
+    def test_native_tools_at_each_checkpoint_and_completion(self):
         for desktop in (False, True):
             claim = call(4, desktop=desktop, native=True)
             done = call(4, False, desktop=desktop)
@@ -597,11 +604,15 @@ class MeterTests(unittest.TestCase):
             unsafe = event("item_completed", item=dict(type="DynamicToolCall", tool="evb_" + "x" * 16))
             rows = self.rows[:4] + [claim, tick(2), self.rows[6], denied, secret, unsafe, tick(3)]
             partial, = self.read(rows)
-            self.assertNotIn("tools", partial["activity"])
-            self.assertEqual(self.read(rows + [done]), [partial])
+            self.assertEqual(partial["activity"]["tools"][:2], self.interrupted_tools(desktop))
+            self.assertEqual(len(partial["activity"]["tools"]), 3)
+            self.assertEqual(self.read(rows + [event("turn_aborted")]), [partial])
+            stopped, = self.read(rows + [done])
+            self.assertEqual(stopped["usage"], partial["usage"])
             final, = self.read(rows + [done, tick(4)])
             self.assertEqual(self.read(rows + [done, tick(4), tick(5), event("task_complete")]), [final])
             counts = final["activity"]["tools"]
+            self.assertEqual(stopped["activity"]["tools"], counts)
             self.assertEqual(sum(x["calls"] for x in counts), 4)
             self.assertEqual(counts[1:3], [dict(name="shell", calls=1, failures=1, denied=0),
                                           dict(name="review", calls=1, failures=0, denied=1)])
@@ -620,11 +631,89 @@ class MeterTests(unittest.TestCase):
         replacement = call(4, native=True)
         replacement["payload"]["item"]["result"]["structuredContent"]["lease"]["fence"] = 6
         before, final, new = self.read(rows + resume + [replacement, tick(6)])
-        self.assertNotIn("tools", before["activity"])
-        self.assertNotIn("tools", new["activity"])
+        self.assertEqual(before["activity"]["tools"], self.interrupted_tools())
+        self.assertEqual(new["activity"]["tools"], self.interrupted_tools()[:1])
         self.assertEqual([tool["name"].split(".")[-1] for tool in final["activity"]["tools"]],
                          ["claim_work", "shell", "complete_work"])
         self.assertEqual(final["activity"]["requests"], {"count": 3})
+
+    @patch("codex_usage.time.time", return_value=1797328800)
+    def test_tool_after_last_token_survives_abort_retry_and_restart(self, clock):
+        rows = self.rows[:6]
+        rows[4] = call(4, native=True)
+        self.read(rows)
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
+            db.execute("CREATE TABLE threads(id,rollout_path,cwd,updated_at)")
+            db.execute("INSERT INTO threads VALUES(?,?,?,?)", (THREAD, str(self.file), str(self.root), 1797328800))
+        sent = []
+        def sync(online=True):
+            def deliver(batch, ack):
+                for report in batch:
+                    sent.append(report)
+                    if online:
+                        ack(report, False)
+            return meter.sync(self.home, [self.root], 1, [], self.home / "state", send=deliver)
+        self.assertEqual(sync(), 0)
+        rows += [self.rows[6], event("turn_aborted")]
+        self.read(rows)
+        self.assertEqual(sync(False), 1)
+        self.assertEqual(sent[1]["usage"], sent[0]["usage"])
+        self.assertEqual(sent[1]["measured_at"], sent[0]["measured_at"])
+        self.assertEqual(sent[1]["activity"]["tools"], self.interrupted_tools())
+        self.file.unlink()
+        clock.return_value += 90
+        self.assertEqual(sync(), 0)
+        self.assertEqual(sent[1], sent[2])
+        self.read(rows)
+        self.assertEqual(sync(), 0)
+        self.assertEqual(len(sent), 3)
+
+    @patch("codex_usage.time.time", return_value=1797328800)
+    def test_upgrade_keeps_acknowledged_history_closed_and_enriches_pending(self, clock):
+        rows = self.rows[:8]
+        rows[4] = call(4, native=True)
+        record, = self.read(rows)
+        old = copy.deepcopy(record)
+        del old["activity"]["tools"]
+        for acknowledged in (False, True):
+            directory = self.home / str(acknowledged)
+            directory.mkdir()
+            with closing(sqlite3.connect(directory / "receipts.sqlite")) as db, db:
+                db.execute("CREATE TABLE receipt(scope TEXT,run INTEGER,fence INTEGER,created INTEGER,pending TEXT,"
+                           "attempts INTEGER DEFAULT 0,retry INTEGER DEFAULT 0, measured_at INTEGER,requests INTEGER,"
+                           "PRIMARY KEY(scope,run,fence))")
+                scope = meter.hashlib.sha256(json.dumps([[str(self.root)], 1, []]).encode()).hexdigest()
+                db.execute("INSERT INTO receipt VALUES(?,4,5,?,?,0,0,?,2)",
+                           (scope, int(clock()), None if acknowledged else json.dumps(old), old["measured_at"]))
+            sent = []
+            def deliver(batch, ack):
+                sent.extend(batch)
+                for report in batch:
+                    ack(report, False)
+            with patch.object(meter, "discover", return_value=[record]):
+                for _ in range(2):
+                    self.assertEqual(meter.sync(self.home, [self.root], 1, [], directory, send=deliver), 0)
+            self.assertEqual(sent, [] if acknowledged else [record])
+
+    def test_supervisor_uses_existing_counts_without_adding_rollout_again(self):
+        rows = self.rows[:4] + [self.rows[6], tick(2), event("turn_aborted")]
+        self.read(rows)
+        tools = self.interrupted_tools()[1:]
+        activity = dict(agent="codex", tools=copy.deepcopy(tools))
+        usage = meter.native_usage.turn_usage(self.file, THREAD, "turn", activity, True,
+                                             attempt={"expires": meter.native_usage.unix_ms(STAMP) + 5000})
+        self.assertIsNotNone(usage)
+        self.assertEqual(activity["tools"], tools)
+
+    def test_no_tools_outside_lease_or_from_another_thread(self):
+        rows = self.rows[:6]
+        rows[4] = call(4, native=True)
+        other = event("item_completed", item=dict(type="WebSearch"))
+        other["payload"]["thread_id"] = "other"
+        late = dict(self.rows[6], timestamp="2026-12-15T03:00:00Z")
+        before = dict(self.rows[6], timestamp="2026-12-15T00:00:00Z")
+        report, = self.read(rows + [other, before, late, event("turn_aborted")])
+        self.assertEqual(report["activity"]["tools"], self.interrupted_tools()[:1])
 
     def test_resumed_attempt_supersedes_its_receipt_and_keeps_replacement_separate(self):
         rows = self.rows[:8]
@@ -690,7 +779,7 @@ class MeterTests(unittest.TestCase):
         manager = manager_type(self.home, {"cwd": str(self.root)}, None)
         manager.recover_usage()
         entry, = manager.state["usage_pending"].values()
-        self.read(self.rows[:3] + [priced(1, 0.25), priced(2, 0.45)])
+        self.read(self.rows[:3] + [priced(1, 0.25), priced(2, 0.45), self.rows[6], event("turn_aborted")])
         host = Mock()
         host.call.return_value = {"thread": {"id": THREAD, "path": str(self.file)}}
         host.tool.side_effect = [OSError(), dict(recorded=True, run=4)]
@@ -701,6 +790,7 @@ class MeterTests(unittest.TestCase):
             manager.deliver_usage(retry)
         first, second = host.tool.call_args_list
         self.assertEqual(first, second)
+        self.assertEqual(first.kwargs["activity"]["tools"], self.interrupted_tools()[1:])
         self.assertEqual(first.args, ("report_native_usage",))
         self.assertEqual(first.kwargs["measured_at"], meter.native_usage.unix_ms(STAMP))
         self.assertEqual(first.kwargs["usage"]["total_tokens"], 20)

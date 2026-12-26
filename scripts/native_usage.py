@@ -194,6 +194,7 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
     """An opted-in supervisor has an independent, persisted claim before turn/start.
     For that worker only, EOF or interruption can seal the last confirmed reading."""
     starts = {}
+    recovered_items = []
     started = ended = None
     measured_at = None
     expires = attempt.get("expires") if attempt else None
@@ -248,6 +249,9 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                 if (row.get("type") == "event_msg" and payload.get("thread_id") == thread
                         and payload.get("turn_id") == turn):
                     codex_helpers.spawn(starts, item, thread, started)
+                    at = unix_ms(row.get("timestamp"))
+                    if reporting_v2 and expires and started and at and started <= at <= expires:
+                        recovered_items.append(tool_event(item))
                 if (row.get("type") == "event_msg" and payload.get("thread_id") == thread
                         and payload.get("turn_id") == turn and item.get("type") == "McpToolCall"
                         and item.get("server") == "codebook" and item.get("status") == "completed"
@@ -351,6 +355,12 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
             or result["total_tokens"] != result["input_tokens"] + result["output_tokens"]):
         return None
     if activity is not None:
+        # A restarted supervisor may have the durable turn id but no live items.
+        # Never add a second copy of tools already counted from the host turn.
+        if recovered_items and not activity.get("tools"):
+            tools = observed_tools(recovered_items)
+            if tools:
+                activity["tools"] = tools
         failed = activity.get("requests", {}).get("errors", 0)
         if cost and not failed and (attempt or completed):
             cost.attach(activity)
@@ -379,6 +389,20 @@ def completion_fence(turn, run):
                 and isinstance(args, dict) and args.get("run") == run and type(args.get("fence")) is int):
             return args["fence"]
     return None
+
+
+def tool_event(item):
+    kind = item.get("type", "")
+    # Convert rollout casing to app-server casing for the existing activity allowlist.
+    return {"type": kind[:1].lower() + kind[1:], "tool": item.get("tool"), "server": item.get("server"),
+            "status": item.get("status"), "exitCode": item.get("exit_code"), "success": item.get("success"),
+            "error": bool(item.get("error") or (isinstance(item.get("result"), dict) and item["result"].get("isError")))}
+
+
+def observed_tools(items):
+    """Match CodeBook's identifier guard without dropping the rest of the reading."""
+    return [t for t in station_activity({"items": items})["tools"] if not re.search(
+        r"(?:evb_|fmc_|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}", t["name"], re.I)]
 
 
 def station_activity(turn, reporting_v2=False, reply_decisions=None):

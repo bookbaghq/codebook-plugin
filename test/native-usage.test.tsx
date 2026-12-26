@@ -2,7 +2,7 @@ import { estimateRequest } from '../hooks/usage/usage-prices'
 import type { EngineInterface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { resumedReading } from '../hooks/usage/resume-usage'
-import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, checkpointMeter } from '../hooks/usage/monitoring'
+import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, noteTool, checkpointTool, checkpointMeter } from '../hooks/usage/monitoring'
 import { saveUsage, flushUsage, usageStatus } from '../hooks/usage/native-usage'
 
 const tool = 'mcp__plugin_codebook_codebook__'
@@ -60,6 +60,31 @@ test('the native host replays exactly the confirmed reading and keeps the store 
     usage: { input_tokens: 20, cached_tokens: 10, output_tokens: 3, total_tokens: 23 },
     activity: { agent, model: 'model', requests: { count: 1 }, tokens },
   } }])
+})
+
+test('an interrupted native tool result survives restart without another request or a repeated count', async () => {
+  const reports: Report[] = []
+  const { $ } = engine(r => { reports.push(r); return { recorded: true, run: 4 } })
+  await startMeter($, undefined, 4, 7, monitored, now + 300000)
+  const key = await loopKey($)
+  noteRequest(key, usage, 'turn')
+  await checkpointMeter($, key)
+  await flushUsage($)
+  noteTool(key, 'Read', false, false)
+  noteTool(key, 'Bash', true, false)
+  noteTool(key, 'Bash', false, true)
+  noteTool(key, 'sk-' + 'x'.repeat(32), false, false)
+  await checkpointTool($, key)
+  endMeter(key, 4)
+  const expected = [{ name: 'Read', calls: 1, failures: 0, denied: 0 }, { name: 'Bash', calls: 2, failures: 1, denied: 1 }]
+  expect((await completionMeter($, undefined, { run: 4, fence: 7 }))?.activity.tools).toEqual(expected)
+  await checkpointMeter($, key)
+  await flushUsage($)
+  await flushUsage($)
+  expect(reports.length).toBe(2)
+  expect(reports[1]?.usage).toEqual(reports[0]?.usage)
+  expect(reports[1]?.activity).toEqual({ agent, model: 'model', requests: { count: 1 }, tokens, tools: expected })
+  endMeter(key, 4)
 })
 
 test('a resumed worker replays the exact cumulative price and keeps tokens after a price source change', async () => {
@@ -121,7 +146,7 @@ test('the dispatch of both boundary tools can precede the final step reading', a
   expect(reports.at(-1)).toEqual({
     run: 4, fence: 7, measured_at: now + 2,
     usage: { input_tokens: 60, cached_tokens: 30, output_tokens: 9, total_tokens: 69 },
-    activity: { agent, model: 'model', requests: { count: 3 }, tokens: { input: 12, output: 9, cache_read: 30, cache_write: 18 } },
+    activity: { agent, model: 'model', tools: [{ name: tool + 'complete_work', calls: 1, failures: 0, denied: 0 }], requests: { count: 3 }, tokens: { input: 12, output: 9, cache_read: 30, cache_write: 18 } },
   })
 })
 
@@ -185,12 +210,14 @@ test('one run handed from Claude Code to Codex to a replacement counts three dis
   await finishStep($, key)
 
   // Exact sync payloads from test_interrupted_codex_handoff_retries_then_sends_its_latest_total.
+  const tools = [{ name: 'mcp__codex_apps__codebook.claim_work', calls: 1, failures: 0, denied: 0 },
+    { name: 'shell', calls: 1, failures: 1, denied: 0 }]
   const codex = { run: 4, fence: 5, measured_at: 1797296523001,
     usage: { input_tokens: 16, cached_tokens: 12, output_tokens: 4, total_tokens: 20 },
-    activity: { agent: 'codex', model: 'example-model', turns: 1, requests: { count: 2 }, tokens: { reasoning: 2 } } }
+    activity: { agent: 'codex', model: 'example-model', turns: 1, tools, requests: { count: 2 }, tokens: { reasoning: 2 } } }
   const latest = { run: 4, fence: 5, measured_at: 1797296524000,
     usage: { input_tokens: 24, cached_tokens: 18, output_tokens: 6, total_tokens: 30 },
-    activity: { agent: 'codex', model: 'example-model', turns: 1, requests: { count: 3 }, tokens: { reasoning: 3 } } }
+    activity: { agent: 'codex', model: 'example-model', turns: 1, tools, requests: { count: 3 }, tokens: { reasoning: 3 } } }
   receive(codex)
   receive(codex)
 
@@ -358,7 +385,7 @@ for (const request_log of [undefined, true]) test('native helper and nested help
   expect(last).toEqual({
     run: 4, fence: 7, measured_at: now + 3,
     usage: { input_tokens: 80, cached_tokens: 40, output_tokens: 12, total_tokens: 92 },
-    activity: { agent, model: 'claude-opus-5-5', requests: { count: 4 },
+    activity: { agent, model: 'claude-opus-5-5', tools: [{ name: tool + 'complete_work', calls: 1, failures: 0, denied: 0 }], requests: { count: 4 },
       tokens: { input: 16, output: 12, cache_read: 40, cache_write: 24 }, cost_usd: .000324, cost_source: 'estimated', ...(request_log && { request_log: log }) },
   })
   await step(1, 'nested')
