@@ -43,7 +43,7 @@ def priced(n, amount, source="metered"):
     return row
 
 
-def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False, native=False):
+def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False, native=False, compact=False):
     name = "claim_work" if claim else "complete_work"
     result = dict(run=run, where="here")
     args = dict(run=run)
@@ -61,7 +61,7 @@ def call(run, claim=True, desktop=True, clipped=False, contract=None, cost=False
     if contract is not None:
         result['verification_contract'] = contract
     if clipped:
-        envelope = {"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
+        envelope = {"content": [{"type": "text", "text": json.dumps(result, separators=(",", ":")) if compact else json.dumps(result, indent=2)}],
                     "structuredContent": result, "isError": False}
         if desktop:
             envelope["_meta"] = {"io.modelcontextprotocol/serverInfo": {
@@ -184,6 +184,32 @@ class MeterTests(unittest.TestCase):
             change(completion['arguments'], completion['result']['structuredContent'],
                    altered[4]['payload']['item']['result']['structuredContent'])
             self.assertEqual(self.read(altered), [])
+
+    def test_compact_clipped_desktop_receipt_keeps_only_authenticated_counters(self):
+        rows = self.rows.copy()
+        options = dict(clipped=True, native=True, cost=True,
+                       contract=dict(meter.CASES, harness=True, evidence=True))
+        rows[4] = call(4, **options)
+        expected, = self.read(rows)
+        rows[4] = call(4, compact=True, **options)
+        part = rows[4]["payload"]["item"]["result"]["content"][0]
+        original = part["text"]
+        self.assertEqual(self.read(rows), [expected])
+        self.assertNotIn("NEVER_SEND", json.dumps(expected))
+        rows[4] = call(4, compact=True, desktop=False, **options)
+        self.assertEqual(self.read(rows), [])
+        rows[4] = call(4, compact=True, **options)
+        part = rows[4]["payload"]["item"]["result"]["content"][0]
+        for altered in (original.replace('"title":"CodeBook"', '"title":"Another"'),
+                        original.replace('"agent_monitoring":true', '"agent_monitoring":false'),
+                        original.replace(r'\"brief\":', r'\"notes\":'),
+                        original.replace(r'\"run\":4', r'\"run\":4,\"run\":4'),
+                        original.replace('"isError":false', '"isError":true'),
+                        original.replace('"reporting_version":2', '"reporting_version":true'),
+                        original.replace('…200 chars truncated…', '…1 chars truncated……2 chars truncated…')):
+            self.assertNotEqual(original, altered)
+            part["text"] = altered
+            self.assertEqual(self.read(rows), [])
 
     def test_clipped_receipt_requires_unambiguous_monitoring_and_server_identity(self):
         rows = self.rows.copy()

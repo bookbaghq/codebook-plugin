@@ -1,6 +1,6 @@
 {
   "name": "codebook",
-  "version": "0.68.13",
+  "version": "0.68.14",
   "description": "Work your CodeBook factories from Codex: the CodeBook connector, a session that knows when its folder belongs to a factory, and skills to manage the factory's work and to change how the factory works.",
   "author": { "name": "Bookbag", "url": "https://github.com/bookbaghq" },
   "homepage": "https://app.codebook.work",

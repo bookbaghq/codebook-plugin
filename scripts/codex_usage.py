@@ -20,7 +20,7 @@ from command_receipts import confirms_completion
 
 
 CONNECTOR = "asdk_app_6ae7a331462c819191be7734d0491085"
-# Codex can clip a large MCP result between the pretty-printed receipt
+# Codex can clip a large MCP result between the serialized receipt
 # and structuredContent. Only the intact top-level lease and final monitoring
 # fields of that specific envelope count. Never search the embedded work brief.
 MONITORING = re.compile(r',\s*"(?:activity_cost_source|agent_monitoring|native_usage_version|request_log|reporting_version|verification_contract)"\s*:')
@@ -39,9 +39,13 @@ def clipped_claim(text, *, direct=False):
     split = re.split("…[0-9]+ chars truncated…", text)
     if len(split) != 2 or not text.startswith(start + "{"):
         return {}
-    # Close the intact top-level header before the pretty-printed brief. Reopen
-    # the structured receipt only at its final, unescaped monitoring fields.
-    prefix, boundary, _ = split[0][len(start):].partition(r',\n  \"brief\":')
+    # Desktop may serialize the inner JSON compactly or with indentation.
+    # Select one exact delimiter from the opening bytes, then validate the
+    # entire header. Never retry on a later match inside a brief.
+    body = split[0][len(start):]
+    compact = body.startswith(r'{\"')
+    delimiter = r',\"brief\":' if compact else r',\n  \"brief\":'
+    prefix, boundary, _ = body.partition(delimiter)
     tail = MONITORING.search(split[1])
     if not boundary or not tail:
         return {}
@@ -63,7 +67,7 @@ def clipped_claim(text, *, direct=False):
     else:
         # Direct CLI replies lack the Desktop connector's serverInfo. Only the
         # successful native claim event itself can establish the server here.
-        if (not direct or set(envelope) != {"structuredContent", "isError"}
+        if (compact or not direct or set(envelope) != {"structuredContent", "isError"}
                 or "native_usage_version" not in fields or header.get("where") != "here"
                 or set(header) - {"governance", "run", "story", "where", "lease", "deadline_at"}):
             return {}
