@@ -119,14 +119,6 @@ def operation(item):
             return name[len("codebook."):]
 
 
-def tool_event(item):
-    kind = item.get("type", "")
-    # Convert rollout casing to app-server casing for the existing activity allowlist.
-    return {"type": kind[:1].lower() + kind[1:], "tool": item.get("tool"), "server": item.get("server"),
-            "status": item.get("status"), "exitCode": item.get("exit_code"), "success": item.get("success"),
-            "error": bool(item.get("error") or (isinstance(item.get("result"), dict) and item["result"].get("isError")))}
-
-
 def fork_start(meta):
     if not meta.get("forked_from_id"):
         return None
@@ -148,9 +140,16 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
     started = None
 
     def reading(end=None):
+        report = snapshot
+        if expires:
+            # Tool results and model measurements are independent. A completed tool
+            # may be the last durable event before an abort or a truncated record.
+            tools = native_usage.observed_tools(items)
+            if tools:
+                report = dict(snapshot, activity=dict(snapshot["activity"], tools=tools))
         if not starts or not expires:
-            return snapshot
-        return codex_helpers.combined(snapshot, thread, starts, min(end or expires, expires), resolve_helper)
+            return report
+        return codex_helpers.combined(report, thread, starts, min(end or expires, expires), resolve_helper)
 
     snapshot = None
     expires = None
@@ -301,7 +300,9 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                 if active:
                     if expires and not finished:
                         codex_helpers.spawn(starts, item, thread, started)
-                    items.append(tool_event(item))
+                    at = native_usage.unix_ms(row.get("timestamp"))
+                    if not expires or (at and started and started <= at <= expires):
+                        items.append(native_usage.tool_event(item))
             elif kind == "token_count":
                 info = p.get("info") or {}
                 cumulative = info.get("total_token_usage") or {}
@@ -336,16 +337,6 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                     inp, out, cached, total, reasoning = (n - b for n, b in zip(previous, base))
                     if (at / 1000 if expires else completed) >= since and 0 <= total <= 2147483647:
                         activity = {"agent": "codex", "turns": 1} if expires else native_usage.station_activity({"items": items})
-                        # Open readings can be sent repeatedly. Only the final measured
-                        # request carries the bounded tool totals for this lease.
-                        if expires and finished:
-                            tools = native_usage.station_activity({"items": items})["tools"]
-                            # Match CodeBook's identifier guard. One secret-like tool
-                            # name must not invalidate the whole usage receipt.
-                            tools = [t for t in tools if not re.search(
-                                r"(?:evb_|fmc_|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}", t["name"], re.I)]
-                            if tools:
-                                activity["tools"] = tools
                         activity.update(model=model, requests={"count": requests}, tokens={"reasoning": reasoning})
                         if cost:
                             cost.attach(activity)
@@ -444,8 +435,8 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         return 0
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     fingerprint = hashlib.sha256(json.dumps([list(map(str, roots)), since, runs]).encode()).hexdigest()
-    # Keep only a request-count watermark after acknowledgement. A helper's
-    # index can catch up after the parent's last timestamp has already shipped.
+    # After acknowledgement keep only progress counters. Tool completions
+    # and helper requests may arrive without another parent token reading.
     db = sqlite3.connect(directory / "receipts.sqlite")
     try:
         db.execute("CREATE TABLE IF NOT EXISTS cursor (scope TEXT PRIMARY KEY, checked INTEGER)")
@@ -456,6 +447,10 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
             db.execute("ALTER TABLE receipt ADD COLUMN measured_at INTEGER DEFAULT 0")
         if not any(r[1] == "requests" for r in db.execute("PRAGMA table_info(receipt)")):
             db.execute("ALTER TABLE receipt ADD COLUMN requests INTEGER")
+        if not any(r[1] == "tool_calls" for r in db.execute("PRAGMA table_info(receipt)")):
+            # Legacy acknowledgements stay closed at the same timestamp. Pending
+            # payloads may still be enriched without replaying acknowledged history.
+            db.execute("ALTER TABLE receipt ADD COLUMN tool_calls INTEGER")
         db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
@@ -463,14 +458,15 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
         for report in discover(home, roots, cutoff, changed, runs, directory):
-            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at,requests) VALUES(?,?,?,?,?,?,?) "
+            db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at,requests,tool_calls) VALUES(?,?,?,?,?,?,?,?) "
                        "ON CONFLICT(scope,run,fence) DO UPDATE SET pending=excluded.pending, "
-                       "measured_at=excluded.measured_at, requests=excluded.requests, attempts=0, retry=0 "
+                       "measured_at=excluded.measured_at, requests=excluded.requests, tool_calls=excluded.tool_calls, attempts=0, retry=0 "
                        "WHERE excluded.measured_at > receipt.measured_at OR "
                        "(excluded.measured_at > 0 AND excluded.measured_at = receipt.measured_at "
-                       "AND excluded.requests > receipt.requests)",
+                       "AND (excluded.requests > receipt.requests OR (excluded.requests = receipt.requests AND "
+                       "excluded.tool_calls > COALESCE(receipt.tool_calls, CASE WHEN receipt.pending IS NOT NULL THEN 0 END))))",
                        (fingerprint, report["run"], report["fence"], now, json.dumps(report), report.get("measured_at", 0),
-                        report["activity"]["requests"]["count"]))
+                        report["activity"]["requests"]["count"], sum(t["calls"] for t in report["activity"].get("tools", []))))
         db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (cursor, now))
         due = db.execute("SELECT pending FROM receipt WHERE scope=? AND pending IS NOT NULL AND retry<=? "
                          "ORDER BY retry LIMIT 12", (fingerprint, now)).fetchall()

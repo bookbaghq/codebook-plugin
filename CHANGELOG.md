@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.11 (2026-12-25)
+
+- Codex and Claude Code now include observed tool counts in monitored checkpoints. Codex supervisor recovery also reads saved tool results when the live turn is unavailable. A tool result after the last model request can be retried without changing token totals. Use with a CodeBook server that reconciles cumulative tools.
+
 ## 0.68.10 (2026-12-25)
 
 - Completed monitored Codex claims now include observed tool totals in the final measured request. Partial readings stay free of tool counts. The reporter excludes calls from unrelated turns and omits tool arguments and results.

@@ -34,7 +34,7 @@ import { askAtStart } from './phases/repository'
 import { isFirstUse, welcome } from './phases/setup'
 import { sweep } from './phases/sweep'
 import { OWN_TOOLS, argsFor, beforeClaim, keepAnswer, notesFor, payloadOf } from './phases/work'
-import { agentEstimate, beginStep, bindHelper, finishStep, helperStep, loopKey, modelStep, notePrompt, noteRequestError, noteTool, spawningOwner } from './usage/monitoring'
+import { agentEstimate, beginStep, bindHelper, checkpointTool, finishStep, helperStep, loopKey, modelStep, notePrompt, noteRequestError, noteTool, spawningOwner } from './usage/monitoring'
 import { flushUsage, settleUsage, unverifiedConnector } from './usage/native-usage'
 import { recoverPrintWorker } from './usage/resume-usage'
 
@@ -148,7 +148,9 @@ export const register: Register = on => {
     let ran = await next(args === said ? e : (args as unknown as typeof e))
     try {
       const skill = e.tool === 'Skill' ? (e as { skill?: unknown }).skill : undefined
-      noteTool(await loopKey($, e.agentId), tool, !!ran.isError, ran.deny !== undefined, skill)
+      const key = await loopKey($, e.agentId)
+      noteTool(key, tool, !!ran.isError, ran.deny !== undefined, skill)
+      await checkpointTool($, key)
     } catch { /* optional meter */ }
     if (!own || ran.deny !== undefined) {
       if (ran.deny === undefined && !ran.isError && /^mcp__.*codebook.*__claim_work$/i.test(tool)) unverifiedConnector()

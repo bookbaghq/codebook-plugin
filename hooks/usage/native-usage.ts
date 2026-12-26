@@ -14,9 +14,10 @@ export function price(usd: unknown, source: unknown): Price | undefined {
 
 // One confirmed model request. `thread` is main, or the id of the helper that made it.
 export type Request = Counts & { at: number; thread: string; model?: string; cost_usd?: number }
+export type ToolCount = { name: string; calls: number; failures: number; denied: number }
 export type Reading = {
   run: number; fence: number; measured_at: number; tokens: Counts; requests: number; model?: string; price?: Price
-  request_log?: Request[]
+  request_log?: Request[]; tools?: ToolCount[]
 }
 type Queued = Reading & { created: number; retry: number; attempts: number }
 const prefix = 'codebook-native-v1:'
@@ -44,8 +45,21 @@ export function requestLog(log?: Request[]): Request[] | undefined {
   return kept
 }
 
-// Project even a reloaded reading through the allowlist. No raw host records, arguments,
-// credentials, session IDs or tool names enter the retry queue or the request.
+// Persist only tool counters for monitored native claims. Project a reloaded
+// entry again so unknown fields cannot enter the connector request.
+export function toolCounts(value?: ToolCount[]): ToolCount[] {
+  const kept: ToolCount[] = []
+  if (!Array.isArray(value)) return kept
+  for (const t of value.slice(0, 32)) {
+    if (!t || typeof t.name !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(t.name) ||
+        /(?:evb_|fmc_|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}/i.test(t.name) ||
+        !positive(t.calls) || !count(t.failures) || !count(t.denied) || t.failures + t.denied > t.calls ||
+        kept.some(other => other.name === t.name)) continue
+    kept.push({ name: t.name, calls: t.calls, failures: t.failures, denied: t.denied })
+  }
+  return kept
+}
+
 function reading(r?: Reading): Reading | undefined {
   if (!r?.tokens || !positive(r.run) || !positive(r.fence) || !positive(r.measured_at) || !positive(r.requests)) return
   const { input, output, cache_read, cache_write } = r.tokens
@@ -53,9 +67,10 @@ function reading(r?: Reading): Reading | undefined {
   const model = modelId(r.model) ? r.model : undefined
   const cost = price(r.price?.usd, r.price?.source)
   const log = requestLog(r.request_log)
+  const tools = toolCounts(r.tools)
   return { run: r.run, fence: r.fence, measured_at: r.measured_at, requests: r.requests,
     tokens: { input, output, cache_read, cache_write }, ...(model && { model }), ...(cost && { price: cost }),
-    ...(log?.length && { request_log: log }) }
+    ...(tools.length && { tools }), ...(log?.length && { request_log: log }) }
 }
 
 // Every request logged up to this time was in a reading CodeBook acknowledged.
@@ -142,6 +157,7 @@ async function drain($: EngineInterface) {
         run, fence, measured_at,
         usage: { input_tokens: input, cached_tokens: tokens.cache_read, output_tokens: tokens.output, total_tokens: input + tokens.output },
         activity: { agent: 'claude_code', ...(model && { model }), requests: { count: requests }, tokens,
+          ...(r.tools?.length && { tools: r.tools }),
           ...(r.price && { cost_usd: r.price.usd, cost_source: r.price.source }),
           ...(r.request_log && { request_log: r.request_log }) },
       })

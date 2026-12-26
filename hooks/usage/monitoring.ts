@@ -3,11 +3,11 @@
 import type { EngineInterface, TurnUsage } from 'claude-code'
 
 import { estimateRequest } from './usage-prices'
-import { type Counts, type Price, type Request, price, amount, plainName, requestLog, receivedUntil, saveUsage, discardUsage, settleUsage } from './native-usage'
+import { toolCounts, type Counts, type Price, type Request, price, amount, plainName, requestLog, receivedUntil, saveUsage, discardUsage, settleUsage } from './native-usage'
 type Tool = { name: string; calls: number; failures: number; denied: number }
 type Meter = {
   run: number; fence: number; expiresAt?: number; tokens?: Counts; requests: number; errors: number; tools: Tool[]
-  supportsHarness: boolean; native?: boolean; measured?: number; confirmed?: number
+  savedCalls?: number; supportsHarness: boolean; native?: boolean; measured?: number; confirmed?: number
   supportsCost: boolean; price?: Price; incompleteCost?: boolean
   usd?: number; model?: string; turns: number; lastTurn?: string; prompts: number
   scans?: string[][]; refusals?: number
@@ -111,7 +111,7 @@ async function restoreMeter($: EngineInterface, key: string) {
   checked.add(key)
   try {
     const data = await $.store.get(PREFIX + key) as Pick<Meter, 'run' | 'fence' | 'expiresAt' | 'tokens' |
-      'native' | 'measured' | 'confirmed' |
+      'native' | 'measured' | 'confirmed' | 'tools' |
       'turns' | 'requests' | 'errors' | 'supportsHarness' | 'lastTurn' | 'model' | 'supportsCost' |
       'price' | 'incompleteCost' | 'supportsLog' | 'log' | 'logged'> & { v2: boolean; helpers?: [string, { turn?: string; index?: number }][] } | undefined
     if (!data || active.has(key)) return
@@ -126,13 +126,14 @@ async function restoreMeter($: EngineInterface, key: string) {
       ? { input: t.input, output: t.output, cache_read: t.cache_read, cache_write: t.cache_write } : undefined
     if (active.size >= 64) evictMeter()
     const saved = price(data.price?.usd, data.price?.source)
+    const tools = data.native === true ? toolCounts(data.tools) : []
     active.set(key, { run, fence, expiresAt, turns, requests, errors, tokens,
       helpers: new Map(data.helpers), native: data.native === true, measured: data.measured, confirmed: data.confirmed, supportsHarness: supportsHarness === true,
       supportsCost: data.supportsCost === true, price: saved,
       incompleteCost: data.incompleteCost === true || errors > 0 || (requests > 0 && !saved),
       supportsLog: data.supportsLog === true, log: requestLog(data.log), logged: data.logged,
       ...(v2 === true ? { scans: [] } : {}), model: typeof model === 'string' ? model : undefined,
-      lastTurn: typeof lastTurn === 'string' ? lastTurn : undefined, tools: [], prompts: 0, skills: new Map() })
+      lastTurn: typeof lastTurn === 'string' ? lastTurn : undefined, tools, savedCalls: tools.reduce((n, t) => n + t.calls, 0), prompts: 0, skills: new Map() })
   } catch { /* Host storage is optional. */ }
 }
 
@@ -166,7 +167,9 @@ async function writeMeter($: EngineInterface, key: string, inFlight: boolean) {
   const { incompleteCost, price: cost } = m
   try {
     if (m.native && inFlight) return // Never erase the last confirmed request on an interrupt.
-    if (m.native && requests && requests !== m.confirmed) {
+    const tools = m.native ? toolCounts(m.tools) : []
+    const calls = tools.reduce((n, t) => n + t.calls, 0)
+    if (m.native && requests && (requests !== m.confirmed || calls > (m.savedCalls ?? 0))) {
       if (tokens) {
         await trimLog($, m)
         const time = await $.clock.now()
@@ -174,14 +177,15 @@ async function writeMeter($: EngineInterface, key: string, inFlight: boolean) {
         const measured = Math.max(time, (m.measured ?? 0) + 1, m.logged ?? 0)
         const log = m.log && [...m.log]
         if (log) m.logged = measured
-        await saveUsage($, { run, fence, requests, measured_at: measured, model, tokens, ...(log && { request_log: log }),
+        await saveUsage($, { run, fence, requests, measured_at: measured, model, tokens, tools, ...(log && { request_log: log }),
           ...(m.supportsCost && !incompleteCost && cost && { price: cost }) })
         m.measured = measured
       } else if (m.measured) await discardUsage($, run, fence, m.measured)
       m.confirmed = requests
+      m.savedCalls = calls
     }
     await $.store.set(PREFIX + key, { run, fence, expiresAt, turns, requests, errors, supportsHarness,
-      ...(m.native && { native: true, measured: m.measured, confirmed: m.confirmed, ...(helpers && { helpers }) }),
+      ...(m.native && { native: true, measured: m.measured, confirmed: m.confirmed, ...(tools.length && { tools }), ...(helpers && { helpers }) }),
       ...(m.supportsLog && { supportsLog: true, logged: m.logged, ...(m.log && { log: m.log }) }),
       ...(m.supportsCost && { supportsCost: true, ...(inFlight || incompleteCost ? { incompleteCost: true } : { price: cost }) }),
       v2: !!m.scans, ...(model && { model }), ...(lastTurn && { lastTurn }), ...(!inFlight && tokens && { tokens: { ...tokens } }) })
@@ -392,6 +396,12 @@ export function noteRequest(key: string, usage: TurnUsage | null, turnId: string
   // Two loops can finish in the same millisecond. Every entry gets a time of its own.
   m.logged = Math.max(at, (m.logged ?? 0) + 1)
   m.log.push({ at: m.logged, thread, model: usage.model, ...counts, cost_usd: step?.usd })
+}
+
+// When dispatch follows the model step, the host may stop before another
+// request. Dispatch inside a step is covered by finishStep instead.
+export async function checkpointTool($: EngineInterface, key: string) {
+  if (active.get(key)?.native && !steps.has(key)) await checkpointMeter($, key)
 }
 
 export function noteTool(key: string, name: string, failed: boolean, denied: boolean, skill?: unknown) {
