@@ -138,6 +138,13 @@ names. Only completed tool events that the host recorded can be recovered. Missi
 counts do not establish that a worker ran no tools. For self-hosted installations, update
 CodeBook to a version with cumulative tool support before installing this plugin.
 
+If CodeBook sent a station report but TokenFox may be missing it, use
+`tokenfox_reconciliation` to check the original receipts at the connected destination.
+Only reports listed in the returned recovery preview are eligible. With the person's
+approval, pass that exact receipt list and preview to `recover_tokenfox_reports`.
+Check the receipts again to confirm delivery. This cannot reconstruct an unmeasured
+request or tool call. Never submit a new session to replace an uncertain receipt.
+
 After a merge, [check the story and its PR in TokenFox](docs/verify-tokenfox-story-and-pr.md) to compare agent usage and spot missing readings.
 
 - **Claude Code** keeps the latest confirmed counters in the plugin store. A restarted host can
