@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.13 (2026-12-25)
+
+- Codex usage reporting now scans session files outside the receipt database write lock. Overlapping scans keep the newest counters and scan position. An interrupted scan leaves the previous position intact.
+
 ## 0.68.12 (2026-12-25)
 
 - Updated the connector catalog and guidance for checking TokenFox receipts and recovering verified missing reports with approval.

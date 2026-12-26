@@ -451,13 +451,19 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
             # Legacy acknowledgements stay closed at the same timestamp. Pending
             # payloads may still be enriched without replaying acknowledged history.
             db.execute("ALTER TABLE receipt ADD COLUMN tool_calls INTEGER")
-        db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
+        db.commit()
         # Revisit previously skipped archives once, retaining every pending
         # receipt and acknowledgement in the user's original journal.
         cursor = fingerprint + ":native-v3"
         last = db.execute("SELECT checked FROM cursor WHERE scope=?", (cursor,)).fetchone()
         changed = max(cutoff, last[0] - 300) if last else cutoff
-        for report in discover(home, roots, cutoff, changed, runs, directory):
+        # A scan may take much longer than SQLite's busy timeout. Close the
+        # schema transaction before reading any transcripts. A competing scan
+        # can finish first, so keep both receipts and the cursor monotonic.
+        reports = list(discover(home, roots, cutoff, changed, runs, directory))
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM receipt WHERE created < ?", (now - 31 * 86400,))
+        for report in reports:
             db.execute("INSERT INTO receipt(scope,run,fence,created,pending,measured_at,requests,tool_calls) VALUES(?,?,?,?,?,?,?,?) "
                        "ON CONFLICT(scope,run,fence) DO UPDATE SET pending=excluded.pending, "
                        "measured_at=excluded.measured_at, requests=excluded.requests, tool_calls=excluded.tool_calls, attempts=0, retry=0 "
@@ -467,13 +473,16 @@ def sync(home, roots, since, runs, directory, preview=False, send=deliver):
                        "excluded.tool_calls > COALESCE(receipt.tool_calls, CASE WHEN receipt.pending IS NOT NULL THEN 0 END))))",
                        (fingerprint, report["run"], report["fence"], now, json.dumps(report), report.get("measured_at", 0),
                         report["activity"]["requests"]["count"], sum(t["calls"] for t in report["activity"].get("tools", []))))
-        db.execute("INSERT OR REPLACE INTO cursor VALUES(?,?)", (cursor, now))
+        db.execute("INSERT INTO cursor(scope,checked) VALUES(?,?) ON CONFLICT(scope) DO UPDATE "
+                   "SET checked=excluded.checked WHERE excluded.checked > cursor.checked", (cursor, now))
+        # Reserve delivery from the end of the scan, even if it took a minute.
+        delivery_time = int(time.time())
         due = db.execute("SELECT pending FROM receipt WHERE scope=? AND pending IS NOT NULL AND retry<=? "
-                         "ORDER BY retry LIMIT 12", (fingerprint, now)).fetchall()
+                         "ORDER BY retry LIMIT 12", (fingerprint, delivery_time)).fetchall()
         batch = [json.loads(r[0]) for r in due]
         for report in batch:
             db.execute("UPDATE receipt SET retry=? + min(3600, 60 << min(attempts,6)), attempts=attempts+1 "
-                       "WHERE scope=? AND run=? AND fence=?", (now, fingerprint, report["run"], report["fence"]))
+                       "WHERE scope=? AND run=? AND fence=?", (delivery_time, fingerprint, report["run"], report["fence"]))
         db.commit()
 
         def acknowledge(report, duplicate):

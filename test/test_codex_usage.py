@@ -341,6 +341,63 @@ class MeterTests(unittest.TestCase):
             archive.symlink_to(outside)
             self.assertEqual(list(meter.discover(self.home, [self.root], 1, 1, [])), [])
 
+    def test_overlapping_discovery_keeps_newest_receipt_and_cursor(self):
+        directory = self.home / "state"
+        now = int(time.time())
+        reading = dict(run=4, fence=1, measured_at=now, activity={"requests": {"count": 1}})
+        newer = dict(reading, activity={"requests": {"count": 2}, "tools": [{"calls": 3}]})
+        sent = []
+
+        def send(batch, acknowledge):
+            for item in batch:
+                sent.append(item)
+                acknowledge(item, False)
+
+        def sync():
+            return meter.sync(self.home, [self.root], 1, [], directory, send=send)
+
+        def slow_scan(*args):
+            # A second process must be able to finish while the first still reads a transcript.
+            with patch.object(meter, "discover", return_value=iter([newer])), patch.object(time, "time", return_value=now + 2):
+                self.assertEqual(sync(), 0)
+            yield reading
+
+        with patch.object(meter, "discover", slow_scan), patch.object(time, "time", return_value=now):
+            self.assertEqual(sync(), 0)
+        self.assertEqual(sent, [newer])
+        with closing(sqlite3.connect(directory / "receipts.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT checked FROM cursor").fetchall(), [(now + 2,)])
+            self.assertEqual(db.execute("SELECT requests, tool_calls, pending FROM receipt").fetchall(), [(2, 3, None)])
+
+    def test_delivery_retry_reservation_starts_after_slow_discovery(self):
+        directory = self.home / "state"
+        now = int(time.time())
+        clock = [now]
+        reading = dict(run=4, fence=1, measured_at=now, activity={"requests": {"count": 1}})
+
+        def slow_scan(*args):
+            clock[0] += 120
+            yield reading
+
+        with patch.object(meter, "discover", slow_scan), patch.object(time, "time", side_effect=lambda: clock[0]):
+            self.assertEqual(meter.sync(self.home, [self.root], 1, [], directory, send=lambda *_: None), 1)
+        with closing(sqlite3.connect(directory / "receipts.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT retry FROM receipt").fetchone()[0], now + 180)
+            self.assertEqual(db.execute("SELECT checked FROM cursor").fetchone()[0], now)
+
+    def test_interrupted_discovery_does_not_advance_cursor_or_publish_partial_scan(self):
+        directory = self.home / "state"
+
+        def interrupted(*args):
+            yield dict(run=4, fence=1, measured_at=42, activity={"requests": {"count": 1}})
+            raise InterruptedError("scan stopped")
+
+        with patch.object(meter, "discover", interrupted), self.assertRaises(InterruptedError):
+            meter.sync(self.home, [self.root], 1, [], directory, send=Mock(side_effect=AssertionError))
+        with closing(sqlite3.connect(directory / "receipts.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM cursor").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM receipt").fetchone()[0], 0)
+
     def test_scoped_sync_retries_and_keeps_receipts_private(self):
         self.read(self.rows)
         now = int(time.time())
