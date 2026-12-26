@@ -236,8 +236,8 @@ A missing reading is unknown. Use TokenFox’s missing-usage report to find gaps
 
 ### Local Codex commands on macOS
 
-Run `python3 scripts/codex_usage_macos.py refresh` in the installed plugin directory after upgrading
-an existing macOS reporter to 0.50.1. Then run `python3 scripts/codex_usage_macos.py status` to check the linked release. This updates the local host copy used by scripts and preserves
+Run `python3 scripts/codex_usage_macos.py refresh` from the updated plugin directory
+if you already have a macOS reporter. Then run `python3 scripts/codex_usage_macos.py status` to check the linked release. This updates the local host copy used by scripts and preserves
 the approved folders, start time and delivery queue. Direct MCP calls continue to work as before.
 
 A script using the installed local host’s CodeBook observer can now retain a claim or completion even

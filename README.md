@@ -155,6 +155,8 @@ After a merge, [check the story and its PR in TokenFox](docs/verify-tokenfox-sto
 - **Codex** resumes through the existing local manager or your optional interactive reporter. On macOS
   [refresh the command host](docs/codex-local-manager.md#local-codex-commands-on-macos) after upgrading.
   This keeps your approved directories and schedule. No reporter is installed by the upgrade.
+  A manual sync can run while the scheduled reporter scans session files. If the scans
+  overlap, the journal keeps the latest reading and a completed scan cannot rewind the cursor.
 
 In Claude Code, choose **plugin:codebook:codebook** in `/mcp` when another CodeBook connector is present.
 A tool with the same name on another connector cannot authorize reporting. Keep claim and completion in
