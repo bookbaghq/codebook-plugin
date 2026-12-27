@@ -14,7 +14,7 @@ Host, Hold = manager["Host"], manager["Hold"]
 
 SERVERS = {
     "codebook": ("CodeBook", "https://app.codebook.work/mcp"),
-    "skillbook": ("Skillboard", "https://app.skillboard.work/mcp"),
+    "skillboard": ("Skillboard", "https://app.skillboard.work/mcp"),
 }
 
 

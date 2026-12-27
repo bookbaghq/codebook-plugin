@@ -24,7 +24,7 @@ test('a workflow can share folders without moving skills', () => {
   assert.doesNotMatch(choose, /include_folders|untrusted/)
   for (const reply of [
     { repository: 'org/repo', skills: [] }, { workflows: [{ connected: false }], folders: [] },
-    { workflows, in_skillbook: false }, { workflows: [{ connected: true, kept_in: 'Other' }] },
+    { workflows, in_skillboard: false }, { workflows: [{ connected: true, kept_in: 'Other' }] },
   ]) assert.equal(note(reply), null)
 })
 

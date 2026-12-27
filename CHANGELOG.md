@@ -3,13 +3,18 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.22 (2026-12-27)
+
+- Register the shared skills server as `skillboard` in Codex and Claude Code. If your server has another name, follow [Connect Skillboard](README.md#connect-skillboard) to sign in under the current name.
+- The startup check and tool helper verify the Skillboard server identity. Folder guidance now reads `in_skillboard` from CodeBook.
+
 ## 0.68.21 (2026-12-27)
 
 - The three skills say their licence, what they need and who made them, in the fields of the open Agent Skills format. Programs that show these can say it before a skill is used.
 
 ## 0.68.20 (2026-12-27)
 
-- Use the Skillboard MCP endpoint for shared skills. Reconnect the skillbook server at https://app.skillboard.work/mcp if it still uses the former address.
+- Use the Skillboard MCP endpoint for shared skills. Reconnect the Skillboard server at https://app.skillboard.work/mcp if it still uses the former address.
 
 ## 0.68.19 (2026-12-27)
 
@@ -28,7 +33,7 @@ not yet in a released version.
 ## 0.68.16 (2026-12-27)
 
 - Check the nested activity fields for monitored usage, completion and standalone job reports. Refresh stale discovery once without replaying writes.
-- Support shared SkillBook folders and agents using the same skill. Remove the retired workflow move argument from the checks and guidance.
+- Support shared Skillboard folders and agents using the same skill. Remove the retired workflow move argument from the checks and guidance.
 
 ## 0.68.15 (2026-12-26)
 
@@ -72,20 +77,20 @@ not yet in a released version.
 ## 0.68.6 (2026-12-25)
 
 - The Codex SessionStart hook runs the release and OAuth checks directly on startup and resume. It reports the installed version and both tool counts before the first model turn.
-- Discovery queries just CodeBook and SkillBook without opening another Codex thread. A timeout or an incomplete check leaves the session available and reports what could not be verified.
+- Discovery queries just CodeBook and Skillboard without opening another Codex thread. A timeout or an incomplete check leaves the session available and reports what could not be verified.
 - The automatic check preserves existing connections and permissions. It never moves a skill, updates a story or replays a write.
 
 ## 0.68.5 (2026-12-25)
 
-- Codex startup and resume instructions now ask the main session to check the official CodeBook release, update it when needed, and verify the CodeBook and SkillBook connections before work.
-- The bundled checker verifies live tool definitions, refreshes stale discovery once, and can compare connected workflow folders using reads. The local tool helper also supports SkillBook.
+- Codex startup and resume instructions now ask the main session to check the official CodeBook release, update it when needed, and verify the CodeBook and Skillboard connections before work.
+- The bundled checker verifies live tool definitions, refreshes stale discovery once, and can compare connected workflow folders using reads. The local tool helper also supports Skillboard.
 - The checker preserves disabled plugins, custom marketplaces and existing OAuth permissions. It never submits an approval or changes a factory, story or skill.
 
 ## 0.68.4 (2026-12-25)
 
-Release after SkillBook supports workflow moves and CodeBook offers `include_folders` on `workflow_skills` and `move_from` on `connect_workflow_skills`.
+Release after Skillboard supports workflow moves and CodeBook offers `include_folders` on `workflow_skills` and `move_from` on `connect_workflow_skills`.
 
-- Codex, Claude Code and AgentSmith explain how to choose a SkillBook folder and move a connected workflow's skills with owner approval. The skills keep their history and the old folder disconnects.
+- Codex, Claude Code and AgentSmith explain how to choose a Skillboard folder and move a connected workflow's skills with owner approval. The skills keep their history and the old folder disconnects.
 - The plugin distinguishes an agent's skill from Factory memory. It flags drafts and changes awaiting approval, then points to `agent_versions` to verify what new runs use after release.
 
 ## 0.68.3 (2026-12-25)
@@ -224,15 +229,15 @@ For the CodeBook that holds every agent to a station's **Work in parallel** and 
 
 For the CodeBook that tells a run which skills every agent gets. With an older one nothing changes.
 
-- **The factory worker opens the company's skills.** What SkillBook gives to every agent is in the brief (`skills_for_every_agent`); the worker opens one with `get_instructions` and `skill` when its work touches it, and says so when SkillBook did not answer.
+- **The factory worker opens the company's skills.** What Skillboard gives to every agent is in the brief (`skills_for_every_agent`); the worker opens one with `get_instructions` and `skill` when its work touches it, and says so when Skillboard did not answer.
 - **In AgentSmith a station's report keeps which skill and which version was used**, also when a helper agent worked on it.
 
 ## 0.58.0 (2026-12-23)
 
-For the CodeBook that takes its skills from SkillBook. Release it after that CodeBook is live: with an older one, `edit_agent` does not know `for`.
+For the CodeBook that takes its skills from Skillboard. Release it after that CodeBook is live: with an older one, `edit_agent` does not know `for`.
 
-- **Agents get their skills from SkillBook.** `browse_marketplace` and `install_agent` keep their names and read SkillBook; `install_agent` takes `skill`, not `template`.
-- **An improved text is saved for everyone or only here.** The manager tests it, asks the person, and saves it with `edit_agent` and `for`. CodeBook refuses a new text for an agent with a skill from SkillBook when `for` is missing, before it asks the owner. Proposals for an agent's text are gone from CodeBook, and so is `publish_agent`.
+- **Agents get their skills from Skillboard.** `browse_marketplace` and `install_agent` keep their names and read Skillboard; `install_agent` takes `skill`, not `template`.
+- **An improved text is saved for everyone or only here.** The manager tests it, asks the person, and saves it with `edit_agent` and `for`. CodeBook refuses a new text for an agent with a skill from Skillboard when `for` is missing, before it asks the owner. Proposals for an agent's text are gone from CodeBook, and so is `publish_agent`.
 
 ## 0.57.0 (2026-12-22)
 

@@ -30,7 +30,7 @@ EXPECTED = {
         "suggest_memory": {}, "lessons": {}, "decide_lesson": {},
         "agent_versions": {}, "edit_agent": {}, "factory_memory": {},
     },
-    "skillbook": {
+    "skillboard": {
         "list_skill_folders": {"factory": "string"},
         "move_skills": {"skills": "array"},
         "move_skill_file": {"path": "string", "into": "string"},
@@ -126,7 +126,7 @@ def verify(host, reference=None):
 
 def read(host, key, name, args):
     if (key, name) not in {("codebook", "list_factories"), ("codebook", "workflow_skills"),
-                          ("skillbook", "list_skill_folders")}:
+                          ("skillboard", "list_skill_folders")}:
         raise Hold("Only folder discovery is allowed.")
     value, status = cli["dispatch"](host, "call", name, args, key)
     if status:
@@ -152,7 +152,7 @@ def folders(host, factory, workflow):
         ids.update(link.get("id") for link in w.get("folders", []))
     if not ids or None in ids or not ids <= {f["id"] for f in reply.get("folders", [])}:
         raise Hold("Check that every connected folder appears in CodeBook.")
-    data = read(host, "skillbook", "list_skill_folders", scope)
+    data = read(host, "skillboard", "list_skill_folders", scope)
     # A workflow can link folders in several factories, even when its default is local.
     groups = {}
     for folder_id in ids:
@@ -161,7 +161,7 @@ def folders(host, factory, workflow):
             raise Hold("Check that CodeBook and Skillboard use the same warehouse.")
         groups.setdefault(places[0], set()).add(folder_id)
     for place, wanted in sorted(groups.items()):
-        tree = read(host, "skillbook", "list_skill_folders", {**scope, "factory": place})["factory"]["tree"]
+        tree = read(host, "skillboard", "list_skill_folders", {**scope, "factory": place})["factory"]["tree"]
         if not wanted <= {f["id"] for f in tree}:
             raise Hold("The two services returned different folder IDs.")
     print("PASS CodeBook and Skillboard returned the same connected folder IDs.")
