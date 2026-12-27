@@ -40,7 +40,7 @@ python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --factory FACTORY_ID --wor
 
 The first command reads the official Git marketplace release and the live OAuth catalogs. The second can install or upgrade only CodeBook from its official marketplace. It rechecks the installed version, keeps disabled or pinned installs as they are, and never downgrades. The third also compares connected workflow folder IDs across both services. No check moves a skill, writes a story, grants access or accepts a question. A failure to check the release leaves catalog verification available. Exit 1 indicates a release issue and exit 2 a connection, schema or folder issue.
 
-The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `move_from`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. SkillBook serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection. If it is missing, set it up once with `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. Complete sign-in if prompted. Use `codex mcp login skillbook` only if it still needs authentication. Leave working connections in place.
+The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. SkillBook serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection. If it is missing, set it up once with `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. Complete sign-in if prompted. Use `codex mcp login skillbook` only if it still needs authentication. Leave working connections in place.
 
 ### Current tools in Codex
 
@@ -598,13 +598,13 @@ a fact that belongs in Factory memory. Check `skill_change.state` on a skill cha
 change is not live. After `released`, refresh `agent_versions { factory, agent }` to verify what new runs use.
 Runs already underway keep their original instructions.
 
-**Moving workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see the
-current SkillBook folder and possible destinations. With the owner's approval, use
-`connect_workflow_skills { factory, workflow, move_from, folder }`. Set the optional `move_from` to that workflow's
-`folder_id` from the read so the move stops if the connection has changed. Set `folder` to an eligible destination
-ID or supply `new_folder_name` instead to create a folder. Within the same factory, SkillBook moves the workflow's
-existing skills with their IDs, files, history and pending changes. It unlinks the previous folder and leaves
-unrelated files in place. Omit `move_from` on a first connection, which sets up the skills in the chosen folder.
+**Sharing workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see
+the current folders. With owner approval, use `connect_workflow_skills { factory, workflow, folder }` to link
+an existing folder. For a folder in another writable SkillBook factory, pass its `target_factory_id` too.
+Use `new_folder_name` to create a folder instead. The new link is the default for new skills. Existing files
+and other workflows keep their links. To remove one link, confirm its ID and use
+`connect_workflow_skills { factory, workflow, disconnect }` with that ID. Re-read the workflow to verify the change.
+When installing an agent with a linked skill, `another: true` creates a second agent sharing the skill.
 
 **Plugins.** MadeBook, Feature flags, TokenFox and the plugins you add each teach the agents how to use them. That text is in
 the factory's memory. An agent sees one line for each and opens the one its work needs. It gives no permission. You add and

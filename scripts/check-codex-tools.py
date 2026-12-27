@@ -15,10 +15,18 @@ import codex_release
 cli = runpy.run_path(str(HERE / "codex-tool.py"))
 Host, Hold, catalog = cli["Host"], cli["Hold"], cli["catalog"]
 
+ACTIVITY_FIELDS = {
+    "compactions": "integer", "active_seconds": "number", "edit_accepted": "integer",
+    "edit_rejected": "integer", "tool_timings": "array", "request_log": "array",
+}
+ACTIVITY_TOOLS = ("report_native_usage", "complete_work", "report_agent_job")
+
 EXPECTED = {
     "codebook": {
         "workflow_skills": {"include_folders": "boolean"},
-        "connect_workflow_skills": {"move_from": "string", "owner_approval": "integer"},
+        "connect_workflow_skills": {"target_factory_id": "string", "disconnect": "string", "owner_approval": "integer"},
+        "install_agent": {"another": "boolean"},
+        **{name: {"activity": "object"} for name in ACTIVITY_TOOLS},
         "suggest_memory": {}, "lessons": {}, "decide_lesson": {},
         "agent_versions": {}, "edit_agent": {}, "factory_memory": {},
     },
@@ -41,6 +49,16 @@ def missing(key, tools):
         for field, kind in fields.items():
             if properties.get(field, {}).get("type") != kind:
                 problems.append(f"{name}.{field}")
+        if key == "codebook" and name in ACTIVITY_TOOLS:
+            activity = properties.get("activity", {}).get("properties", {})
+            for field, kind in ACTIVITY_FIELDS.items():
+                if activity.get(field, {}).get("type") != kind:
+                    problems.append(f"{name}.activity.{field}")
+            for group, fields in (("tool_timings", ("duration_ms",)), ("request_log", ("duration_ms", "first_token_ms"))):
+                item = activity.get(group, {}).get("items", {}).get("properties", {})
+                for field in fields:
+                    if item.get(field, {}).get("type") != "integer":
+                        problems.append(f"{name}.activity.{group}.{field}")
     return problems
 
 
@@ -128,16 +146,24 @@ def folders(host, factory, workflow):
     if workflow:
         params["workflow"] = workflow
     reply = read(host, "codebook", "workflow_skills", params)
-    ids = {w.get("folder_id") for w in reply["workflows"] if w.get("connected")}
+    connected = [w for w in reply["workflows"] if w.get("connected")]
+    ids = {w.get("folder_id") for w in connected}
+    for w in connected:
+        ids.update(link.get("id") for link in w.get("folders", []))
     if not ids or None in ids or not ids <= {f["id"] for f in reply.get("folders", [])}:
-        raise Hold("The selected workflow needs a connected folder in this factory.")
+        raise Hold("Check that every connected folder appears in CodeBook.")
     data = read(host, "skillbook", "list_skill_folders", scope)
-    places = [f for f in data["factories"] if ids.intersection(i["id"] for i in f["tree"])]
-    if len(places) != 1:
-        raise Hold("Check that CodeBook and SkillBook use the same warehouse.")
-    tree = read(host, "skillbook", "list_skill_folders", {**scope, "factory": places[0]["id"]})["factory"]["tree"]
-    if not ids <= {f["id"] for f in tree}:
-        raise Hold("The two services returned different folder IDs.")
+    # A workflow can link folders in several factories, even when its default is local.
+    groups = {}
+    for folder_id in ids:
+        places = [p["id"] for p in data["factories"] if any(i["id"] == folder_id for i in p["tree"])]
+        if len(places) != 1:
+            raise Hold("Check that CodeBook and SkillBook use the same warehouse.")
+        groups.setdefault(places[0], set()).add(folder_id)
+    for place, wanted in sorted(groups.items()):
+        tree = read(host, "skillbook", "list_skill_folders", {**scope, "factory": place})["factory"]["tree"]
+        if not wanted <= {f["id"] for f in tree}:
+            raise Hold("The two services returned different folder IDs.")
     print("PASS CodeBook and SkillBook returned the same connected folder IDs.")
 
 

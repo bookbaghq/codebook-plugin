@@ -18,6 +18,14 @@ verify, folders = check["verify"], check["folders"]
 def status(key, **changes):
     tools = {name: {"name": name, "inputSchema": {"properties": {k: {"type": v} for k, v in fields.items()}}}
              for name, fields in check["EXPECTED"][key].items()}
+    if key == "codebook":
+        for name in ("report_native_usage", "complete_work", "report_agent_job"):
+            activity = tools[name]["inputSchema"]["properties"]["activity"]
+            props = {k: {"type": v} for k, v in check["ACTIVITY_FIELDS"].items()}
+            props["request_log"]["items"] = {"properties": {
+                k: {"type": "integer"} for k in ("duration_ms", "first_token_ms")}}
+            props["tool_timings"]["items"] = {"properties": {"duration_ms": {"type": "integer"}}}
+            activity["properties"] = props
     return dict({"name": key, "serverInfo": {"name": key}, "authStatus": "oAuth", "runtimeStatus": "connected",
                  "httpUrl": check["cli"]["SERVERS"][key][1], "tools": tools}, **changes)
 
@@ -92,12 +100,29 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(host.call.call_args_list[2].args, ("config/mcpServer/reload", None))
             self.assertEqual(host.call.call_count, 4)
 
+    def test_missing_nested_measurement_refreshes_each_stale_activity_tool_once(self):
+        for name in ("report_native_usage", "complete_work", "report_agent_job"):
+            for field in ("first_token_ms", "edit_rejected", "duration_ms"):
+                cb = status("codebook")
+                props = cb["tools"][name]["inputSchema"]["properties"]["activity"]["properties"]
+                if field == "edit_rejected":
+                    del props[field]
+                else:
+                    group = "request_log" if field == "first_token_ms" else "tool_timings"
+                    del props[group]["items"]["properties"][field]
+                host = host_for(cb, status("skillbook"))
+                with self.assertRaisesRegex(Hold, name + r"\.activity\..*" + field):
+                    verify(host)
+                methods = [m.args[0] for m in host.call.call_args_list]
+                self.assertEqual(methods.count("config/mcpServer/reload"), 1)
+                self.assertNotIn("mcpServer/tool/call", methods)
+
     def test_still_missing_is_reported_without_write(self):
         cb, sb = status("codebook"), status("skillbook")
         del sb["tools"]["move_skill_file"]
-        del cb["tools"]["connect_workflow_skills"]["inputSchema"]["properties"]["move_from"]
+        del cb["tools"]["connect_workflow_skills"]["inputSchema"]["properties"]["target_factory_id"]
         host = host_for(cb, sb)
-        with self.assertRaisesRegex(Hold, "connect_workflow_skills.move_from.*move_skill_file"):
+        with self.assertRaisesRegex(Hold, "connect_workflow_skills.target_factory_id.*move_skill_file"):
             verify(host)
         methods = [m.args[0] for m in host.call.call_args_list]
         self.assertEqual(methods.count("config/mcpServer/reload"), 1)
@@ -123,6 +148,21 @@ class DiscoveryTests(unittest.TestCase):
         with self.assertRaises(Hold):
             check["read"](host, "skillbook", "move_skills", {})
         self.assertFalse(any(c.args[0] == "mcpServer/tool/call" for c in host.call.call_args_list))
+
+    def test_shared_folder_is_checked_even_when_the_default_matches(self):
+        tree = [{"id": "a"}, {"id": "b"}]
+        workflow = {"folder_id": "a", "connected": True, "folders": tree}
+        reads = [{"factories": [{"factory": "abc", "warehouse": {"name": "team"}}]},
+                 {"workflows": [workflow], "folders": tree},
+                 {"factories": [{"id": "one", "tree": tree[:1]}, {"id": "two", "tree": tree[1:]}]},
+                 {"factory": {"tree": tree[:1]}}, {"factory": {"tree": tree[1:]}}]
+        with patch.dict(folders.__globals__, read=Mock(side_effect=reads)) as scope:
+            folders(None, "abc", "wf")
+            self.assertEqual(scope["read"].call_args.args[-1], {"warehouse": "team", "factory": "two"})
+        reads[-1] = {"factory": {"tree": []}}
+        with patch.dict(folders.__globals__, read=Mock(side_effect=reads)):
+            with self.assertRaisesRegex(Hold, "different folder"):
+                folders(None, "abc", "wf")
 
     def test_folder_check_reads_only_in_the_selected_warehouse(self):
         for match in (True, False):
