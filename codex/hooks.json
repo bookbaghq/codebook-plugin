@@ -8,7 +8,7 @@
       { "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 65 }] }
     ],
     "PreToolUse": [
-      { "matcher": "^mcp__.*codebook.*__(factory_guide|next_work)$", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+      { "matcher": "^mcp__.*codebook.*__(factory_guide|next_work|claim_work)$", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
     ],
     "PostToolUse": [
       { "matcher": "^mcp__.*codebook.*__", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }

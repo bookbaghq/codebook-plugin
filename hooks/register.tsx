@@ -19,7 +19,7 @@ import { hearFolder } from './computer/local'
 import { sessionSaid } from './connector/connector'
 import { refusalText, staleToolNote } from './shared/notes.mjs'
 import { versionNote, versionStarted } from './connector/version'
-import { confirmHeld, droppedSaid, heldNow } from './guard/claims'
+import { claimsKey, confirmHeld, droppedSaid, heldNow } from './guard/claims'
 import { leaseOf, readCommand } from './guard/guard'
 import { guardRefusal, isOwnPush } from './guard/judge'
 import { folderOf } from './guard/resolve'
@@ -135,6 +135,22 @@ export const register: Register = on => {
       ? { decision: 'allow', reason: 'The CodeBook Factory pane following the story you chose (read only).' }
       : next(e)
   }).catch(($, e, next) => next(e))
+
+  // Each Claude loop has one native usage stream. Reserve it across the
+  // connector call so parallel tool requests cannot both see it as idle.
+  const claiming = new Set<string>()
+  on('tool.call', { tool: OWN_TOOLS + 'claim_work' }, async ($, e, next) => {
+    const key = JSON.stringify([await claimsKey($), e.agentId || null])
+    const deny = 'CodeBook: this worker is already claiming or running a station. Finish it first or use a separate worker for concurrent work.'
+    if (claiming.has(key)) return { deny }
+    claiming.add(key)
+    try {
+      const run = (e as unknown as { run?: number }).run
+      const { held } = await heldNow($)
+      if (held.some(c => c.agentId === (e.agentId || undefined) && c.run !== run && c.expiresAt !== undefined)) return { deny }
+      return await next(e)
+    } finally { claiming.delete(key) }
+  }).catch(($, e, next) => next.called ? next(e) : { deny: 'CodeBook could not verify the worker claim. Retry in an isolated worker.' })
 
   on('tool.call', async ($, e, next) => {
     const generation = await continuationGeneration($)
