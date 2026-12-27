@@ -174,6 +174,11 @@ connector ID. A hosted connector reply must carry CodeBook's server identity. Af
 turn, a later turn must present a matching successful
 fenced operation before counting resumes. An intervening conversation stays out.
 
+Starting in 0.68.19, three consecutive monitored Codex station turns with no output put
+that run on hold. Lease expiry and manager restarts preserve this count. A completed
+worker action resets it. Check the local host and use the existing story retry after
+resolving the issue. This does not retry other stories or fill in missing measurements.
+
 Starting in 0.68.18, Codex workers reconcile a repeated token snapshot against the matching
 local compaction response. The response ID, thread, turn, window and exact token increase must
 agree. The reporter sends cumulative counts only. It leaves unverified cost unknown. Supervised
