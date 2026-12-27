@@ -1,0 +1,67 @@
+// Codex runs each hook in a fresh process. Reserve one counter stream before
+// the RPC, including simultaneous calls in the same model response.
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const deny = reason => ({ hookSpecificOutput: {
+  hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason,
+} })
+const pause = new Int32Array(new SharedArrayBuffer(4))
+const renewals = new Set(['heartbeat_work', 'run_tasks', 'run_note', 'run_artifact'])
+
+export function trackClaim(folder, event, tool, reply) {
+  const pre = event.hook_event_name === 'PreToolUse'
+  if (!/^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(?:__|[._]))/.test(event.tool_name)) return
+  if (tool !== 'claim_work' && (pre || (!renewals.has(tool) && tool !== 'complete_work'))) return
+  const { run, fence } = event.tool_input ?? {}
+  if (!Number.isSafeInteger(run) || run < 1 || !event.session_id) return
+  const id = createHash('sha256').update(JSON.stringify([event.session_id, event.agent_id || null])).digest('hex')
+  const file = join(folder, 'claim-' + id)
+  const lock = file + '.lock'
+  const wait = 'CodeBook cannot reserve this counter stream. Retry in a separate worker thread.'
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 })
+    const deadline = Date.now() + 1000
+    while (true) {
+      try { mkdirSync(lock); break } catch (e) {
+        if (e.code !== 'EEXIST' || Date.now() >= deadline) throw e
+        // No network calls under this lock. Recover after a killed hook.
+        try { if (Date.now() - statSync(lock).mtimeMs > 30000) rmSync(lock, { recursive: true }) } catch {}
+        Atomics.wait(pause, 0, 0, 10)
+      }
+    }
+    try {
+      let held
+      try { held = JSON.parse(readFileSync(file, 'utf8')) } catch (e) { if (e.code !== 'ENOENT') throw e }
+      const now = Date.now()
+      if (held && held.until <= now) held = null
+      function save(value) {
+        writeFileSync(file + '.tmp', JSON.stringify(value), { mode: 0o600 })
+        renameSync(file + '.tmp', file)
+      }
+      if (pre) {
+        if (held) return deny('CodeBook already reserved run ' + held.run + ' in this thread. Use a separate worker thread for each concurrent run, or finish the held run first.')
+        save({ run, until: now + 120000 })
+        return
+      }
+      if (held && held.run !== run) return
+      if (tool === 'claim_work') {
+        if (reply?.run === run && reply.where === 'here' && Number.isSafeInteger(reply.lease?.fence) && reply.lease.fence > 0) {
+          const until = Date.parse(reply.lease.expires_at)
+          if (!held?.fence || reply.lease.fence >= held.fence) save({ run, fence: reply.lease.fence, until: Number.isFinite(until) ? until : now + 900000 })
+        } else if (held && !held.fence && (reply?.error || event.tool_response?.isError || event.tool_response?.is_error)) {
+          rmSync(file, { force: true })
+        }
+        return
+      }
+      if (!held?.fence || fence !== held.fence || reply?.run !== run) return
+      if (tool === 'complete_work' && reply.recorded === true && reply.where === 'here' &&
+          ['completed', 'failed', 'blocked'].includes(reply.status)) rmSync(file, { force: true })
+      if (renewals.has(tool) && reply.lease?.fence === fence) {
+        const until = Date.parse(reply.lease.expires_at)
+        if (until > held.until) save({ ...held, until })
+      }
+    } finally { rmSync(lock, { recursive: true, force: true }) }
+  } catch { if (pre) return deny(wait) }
+}

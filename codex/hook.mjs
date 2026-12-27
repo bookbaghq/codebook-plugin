@@ -7,6 +7,7 @@
 // - PostCompact: it no longer holds the guide.
 //
 // UserPromptSubmit catches conversations already open when Codex loads this release.
+import { trackClaim } from './claims.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -38,7 +39,10 @@ function answer(event, data) {
     const first = !existsSync(folder)
     mkdirSync(folder, { recursive: true })
     if (event.source !== 'resume') forget()
-    for (const name of readdirSync(folder)) if (Date.now() - statSync(join(folder, name)).mtimeMs > MONTH_MS) rmSync(join(folder, name))
+    for (const name of readdirSync(folder)) {
+      if (name.endsWith('.lock') || name.endsWith('.tmp')) continue
+      try { if (Date.now() - statSync(join(folder, name)).mtimeMs > MONTH_MS) rmSync(join(folder, name)) } catch { /* concurrent cleanup */ }
+    }
     const remote = remoteOf(originOf(event.cwd) ?? '')
     return say(
       checkSession(event, file + '.check'),
@@ -47,9 +51,11 @@ function answer(event, data) {
     )
   }
 
-  const tool = String(event.tool_name).split('__').at(-1)
+  const tool = String(event.tool_name).replace(/^mcp__codex_apps__codebook(?:__|[._])/, 'mcp__codebook__').split('__').at(-1)
   const input = event.tool_input ?? {}
   if (event.hook_event_name === 'PreToolUse') {
+    // Never grant or rewrite a claim. A reservation can only deny an overlap.
+    if (tool === 'claim_work') return trackClaim(folder, event, tool)
     // A sub-agent works from its run's own brief.
     if (event.agent_id) return null
     const { workflow = null, read = null } = kept()
@@ -59,6 +65,7 @@ function answer(event, data) {
 
   if (event.hook_event_name === 'PostToolUse') {
     const said = answerOf(event.tool_response)
+    trackClaim(folder, event, tool, said)
     if (!said) return say(staleToolNote(tool, input, refusalText({ result: event.tool_response })))
     const read = !event.agent_id && isCompleted(tool) ? readIn(said) : null
     if (read) {

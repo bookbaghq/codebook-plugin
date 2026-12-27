@@ -254,3 +254,59 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
   const said = JSON.stringify(asks.at(-1).input)
   for (const words of ['automatic startup check passed', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
 })
+
+test('one live counter stream per session and worker, including pending claims and stale completions', t => {
+  const data = temporary(t)
+  const claim = (run, more) => before(data, 'claim_work', { run }, more)
+  const confirm = (run, fence, expires_at) => after(data, 'claim_work', { run }, { run, where: 'here', lease: { fence, expires_at } })
+  const finish = (run, fence) => after(data, 'complete_work', { run, fence }, { run, recorded: true, status: 'completed', where: 'here' })
+  assert.match('mcp__codebook__claim_work', new RegExp(json('codex/hooks.json').hooks.PreToolUse[0].matcher))
+  assert.equal(claim(72), null)
+  assert.equal(claim(73).permissionDecision, 'deny')
+  confirm(72, 3, new Date(Date.now()+60000).toISOString())
+  assert.equal(claim(73, { agent_id: 'worker-2' }), null)
+  assert.equal(claim(73, { session_id: 'session-2' }), null)
+  finish(72, 2)
+  assert.equal(claim(73).permissionDecision, 'deny')
+  after(data, 'complete_work', { run: 72, fence: 3 }, { run: 72, recorded: false })
+  assert.equal(claim(73).permissionDecision, 'deny')
+  finish(72, 3)
+  assert.equal(claim(73), null)
+  confirm(73, 1, new Date(Date.now()-1000).toISOString())
+  assert.equal(claim(90), null)
+  after(data, 'claim_work', { run: 90 }, { error: { code: 'CONFLICT' } })
+  assert.equal(claim(91), null)
+  assert.equal(claim(92, { tool_name: 'mcp__unrelated__claim_work' }), null)
+})
+
+test('two simultaneous claim commands reserve the same stream only once', async t => {
+  const data = temporary(t)
+  const submit = run => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [join(ROOT, 'codex/hook.mjs')], { env: { ...process.env, PLUGIN_DATA: data } })
+    let text = ''
+    child.stdout.on('data', data => { text += data })
+    child.on('error', reject)
+    child.on('close', code => code ? reject(new Error('hook failed')) : resolve(text ? JSON.parse(text).hookSpecificOutput.permissionDecision : 'normal'))
+    child.stdin.end(JSON.stringify({ session_id:'one', hook_event_name:'PreToolUse', tool_name:'mcp__codebook__claim_work', tool_input:{ run } }))
+  })
+  assert.deepEqual((await Promise.all([submit(72),submit(73)])).sort(), ['deny','normal'])
+})
+
+test('Desktop claim reservations survive compaction and expire after renewal', t => {
+  const data = temporary(t)
+  const match = json('codex/hooks.json').hooks
+  for (const sep of ['.', '_', '__']) {
+    const name = 'mcp__codex_apps__codebook' + sep
+    const more = { tool_name: name + 'claim_work', session_id: 'desktop' + sep }
+    assert.match(more.tool_name, new RegExp(match.PreToolUse[0].matcher))
+    assert.match(name + 'complete_work', new RegExp(match.PostToolUse[0].matcher))
+    const run = 91, fence = 4
+    assert.equal(before(data, '', { run }, more), null)
+    after(data, '', { run }, { run, where:'here', lease:{ fence, expires_at: new Date(Date.now()+30000).toISOString() } }, more)
+    after(data, '', { run, fence }, { run, lease: { fence, expires_at: new Date(Date.now()+120000).toISOString() } }, { ...more, tool_name: name+'heartbeat_work' })
+    hook(data, { hook_event_name:'PostCompact', session_id:more.session_id })
+    assert.equal(before(data, '', {run:92}, more).permissionDecision, 'deny')
+    after(data, '', { run, fence }, { run, where:'here', status:'completed', recorded:true }, { ...more, tool_name: name+'complete_work' })
+    assert.equal(before(data, '', {run:92}, more), null)
+  }
+})

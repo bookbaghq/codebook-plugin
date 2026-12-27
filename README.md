@@ -175,6 +175,12 @@ After a merge, [check the story and its PR in TokenFox](docs/verify-tokenfox-sto
   holds the sign-in. Retries back off to hourly and expire after 31 days. `/factory status` shows waiting
   or expired counts. Only the original session and agent can resume a live meter. A step still in
   flight stays out. Missing usage makes the final total unknown. An earlier delivered reading may remain.
+- **Concurrent stations** need separate worker threads so each run has its own usage counters.
+  With hooks enabled, Codex reserves the thread before a claim, and Claude Code checks the worker’s held leases.
+  When a second claim is refused, finish the current station or start a separate worker. A pending
+  Codex reservation without a reply expires after two minutes. A confirmed claim lasts through
+  its lease or a successful completion. Scripted and batched tool calls can bypass host hooks.
+  In those clients, start one worker per claim or work sequentially. Never split a shared total.
 - **Codex** resumes through the existing local manager or your optional interactive reporter. On macOS
   [refresh the command host](docs/codex-local-manager.md#local-codex-commands-on-macos) after upgrading.
   This keeps your approved directories and schedule. No reporter is installed by the upgrade.

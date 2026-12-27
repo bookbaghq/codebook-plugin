@@ -317,3 +317,27 @@ test('overlapping monitored leases cannot inherit an earlier loop total', async 
   expect((await completionMeter($, undefined, { run: 112, fence: 1 }))?.activity.tokens).toBe(undefined)
   await finishMeter($, key, 112)
 })
+
+test('a second live station needs a separate Claude worker until the first one completes', async ($, on) => {
+  const own = 'mcp__plugin_codebook_codebook__'
+  mock.store(on)
+  mock.clock(on, { now: 1760000000000 })
+  on('session.id', () => ({ value: 'independent-claims' }))
+  const claims: number[] = []
+  on('tool.call', (_, e) => {
+    const run = (e as unknown as {run: number}).run
+    if (e.tool === own + 'claim_work') claims.push(run)
+    const data = e.tool === own + 'claim_work'
+      ? { run, where: 'here', lease: { fence: 1, expires_at: new Date(1760000900000).toISOString() }, agent_monitoring: true, brief: {} }
+      : { run, recorded: true, status: 'completed', where: 'here' }
+    return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
+  })
+  const claim = (run: number, agentId?: string) => $.tool.call({ tool: own+'claim_work', run, agentId } as never)
+  await claim(72)
+  const refused = await claim(73)
+  expect(String(refused.deny ?? refused.text)).toContain('separate worker')
+  await claim(73, 'other')
+  await $.tool.call({ tool: own+'complete_work', run: 72, fence: 1 } as never)
+  await claim(90)
+  expect(claims).toEqual([72,73,90])
+})

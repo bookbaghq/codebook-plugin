@@ -36,7 +36,7 @@ export async function nowOf($: EngineInterface): Promise<number> {
 const STORE_CLAIMS = 'claims-1:'
 type KeptClaims = { at: number; claims: CodebookClaim[] }
 
-async function claimsKey($: EngineInterface): Promise<string> {
+export async function claimsKey($: EngineInterface): Promise<string> {
   // A host that cannot name the session (a test harness without one): one key for the process, as the atom was.
   let id = 'process'
   try { id = (await $.session.id()) || id } catch { /* the process's key */ }
