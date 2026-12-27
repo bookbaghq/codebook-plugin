@@ -10,6 +10,8 @@ the same story moving, live.
 
 <img src=".claude-plugin/icon.png" alt="CodeBook" width="160">
 
+**[Try the four story workflows](docs/story-workflows.md)** in version 0.69.0. Plan a change, resume from the last verified result, check delivery and review what the factory learned. The guide includes copyable prompts and a refund receipt example.
+
 For a dedicated Codex manager on your signed-in ChatGPT plan, see the [local Codex manager guide](docs/codex-local-manager.md).
 
 How the package is put together, and what each program can do, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

@@ -16,6 +16,10 @@ python3 scripts/codex-manager.py start --factory FACTORY_ID --workflow wf22 --cw
 python3 scripts/codex-manager.py status --factory FACTORY_ID --workflow wf22
 ```
 
+From 0.69.0, run the status command from the updated package. Check `running` first. In `health`, `manager_version` is the version recorded at the last manager start. `installed_version` identifies the package running status. A null `version_match` means the comparison is unavailable, often because an older supervisor did not record a version. Compare `observation` and `last_read` with the current time before relying on `pending_decisions`. The separate watcher may have a newer snapshot. `usage_waiting` counts outstanding reports and `usage_unavailable` counts missing measurements.
+
+To upgrade, let active runs reach a safe stopping point. Record the factory, workflow, checkout and manager options. Stop the previous supervisor and any separate question watcher using their own scripts. Confirm each stopped, update the plugin, review the hooks, and start the same configuration with the new scripts. Verify the version, event read time and questions against the live inbox. A new interactive session alone leaves older background processes running.
+
 Run here workers use the signed-in local subscription. CodeBook records actual native usage as receipts arrive. The `local_tokens_used` status field counts acknowledged gross tokens. Pending measurements can arrive while other workers are running. The provider's subscription limits, access permissions, factory pause and configured concurrency still apply.
 
 To upgrade a supervisor started with `--local-token-budget`, use its existing script to stop it and wait until `status` shows `running: false`. Install the updated plugin, then run its `start` command with the same factory, workflow and checkout, without `--local-token-budget`. The supervisor drops the old budget and preserves the event cursor, assigned work, fences, usage receipts and pending operator decisions. A previous trial checkpoint is retained under `previous_token_trial`.

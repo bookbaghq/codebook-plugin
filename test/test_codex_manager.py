@@ -828,6 +828,37 @@ def owner_question_handoff():
             "question_id": 60, "question": factory_question["question"],
             "answer": {"tool": "answer_question", "arguments": {"factory": scope["factory"], "kind": "escalation", "question": 60}},
             "proposed_action": setting}}
+        # Live needs_you gives factory decisions an explicit binding, even without a card.
+        args = {"factory": scope["factory"], "question": 60, "kind": "escalation"}
+        live = {**factory_question, "for": "person", "answer_args": args,
+                "workflow": {"workflow": scope["workflow"]}, "run": None}
+        key = f"question:{scope['factory']}:escalation:60"
+        manager.observe_settings_questions({"for_person": [live, live]})
+        assert manager.state["settings_questions"][key]["answer"]["arguments"] == args
+        assert manager.state["settings_questions"][key]["proposed_action"] == setting
+        assert len(alerts) == 2
+        manager.record("waiting")
+        manager = api["Manager"](Path(scratch), manager.config, ReadHost(), lambda: alerts.append(True))
+        manager.observe_settings_questions({"for_person": [live]})
+        assert len(alerts) == 2 and manager.state["interaction_required"]
+        status = api["health"](manager.state, api["plugin_version"]())
+        assert status["version_match"] and status["pending_decisions"] == 1
+        assert not api["health"](manager.state, "older")["version_match"]
+        assert api["health"]({}, "unknown")["version_match"] is None
+        meters = api["health"]({"usage_pending": {"a": {"unavailable": True}, "b": {}}}, "test")
+        assert meters["usage_waiting"] == meters["usage_unavailable"] == 1
+        # The watcher uses the same filter with a person-only snapshot.
+        pick = lambda rows: api["Manager"].scoped_questions(ReadHost(), scope,
+            api["personal_items"]({"view": "person", "items": rows}), set(), False)
+        assert list(pick([dict(live, workflow=None)])) == [key]
+        assert not pick([dict(live, **bad) for bad in (
+            {"answer_args": dict(args, factory="elsewhere")}, {"answer_args": dict(args, question=61)},
+            {"answer_args": dict(args, kind="run")}, {"answer_args": dict(args, kind="bogus")},
+            {"answer_args": dict(args, story="bad")}, {"story": grouped}, {"run": 60},
+            {"workflow": {"workflow": "other"}}, {"for": "manager"}, {"approved": False},
+            {"on_you": False}, {"delivery": None}, {"status": "resolved"})])
+        manager.observe_settings_questions({"for_person": []})
+        assert not manager.state["settings_questions"] and not manager.state["interaction_required"]
         manager.config = config
 
         # The run and escalation bindings CodeBook returns are what answer_question receives, unchanged.
