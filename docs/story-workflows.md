@@ -52,7 +52,7 @@ Use a regression test for a recurring defect, an agent skill for a repeatable te
 The official CodeBook plugin uses the same repository as Codex and Claude Code. The AgentSmith integration lives in the `.agentsmith-plugin` directory. It loads the factory manager automatically and offers four additional skills on demand. For example, ask “Use codebook:resume-work to read the refund story and tell me which decision is still open.” The other names are `codebook:plan-story`, `codebook:verify-delivery` and `codebook:review-lessons`.
 
 1. On **Plugins**, check the official CodeBook installation and connected account. On the agent’s **Plugins** tab, verify that CodeBook is on for the intended factory and workflow. The agent can use only its enabled tools and permissions.
-2. Open the plugin or start a new run to check for updates. The host normally checks at most once an hour. An existing run retains its loaded version. Check the installed version for 0.69.1 or later before testing a handoff.
+2. Open the plugin or start a new run to check for updates. The host normally checks at most once an hour. An existing run retains its loaded version. Check the installed version for 0.69.2 or later before testing a handoff.
 3. Ask for open personal decisions in chat. The agent presents one at a time. Check the factory, any workflow, and the proposed action before replying. A helper returns the question to its manager. Either kind of confirmed wait ends that claim. A new eligible claim reads the answer.
 4. Each helper holds one station at a time. Use separate helpers for independent work. The host counts activity for the matching claim and avoids duplicating usage when it owns the TokenFox report. Verify delivery through the story and its receipts.
 

@@ -3,7 +3,7 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
-## 0.69.1 (2026-12-27)
+## 0.69.2 (2026-12-27)
 
 - In OpenAgent (AgentSmith), a confirmed personal or manager question releases the helper’s claim. Ending that helper no longer asks it to complete a paused station.
 - Prevent overlapping claims in one agent or helper. Protect a fresh claim from stale replies and keep station usage with the helper that claimed it.
