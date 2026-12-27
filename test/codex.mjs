@@ -33,7 +33,7 @@ print('CodeBook installed: 0.68.4')
 print('Official marketplace: 0.68.6')
 print('After update: 0.68.6')
 print('PASS codebook OAuth and live definitions (115 tools).')
-print('PASS skillbook OAuth and live definitions (7 tools).')
+print('PASS skillboard OAuth and live definitions (7 tools).')
 `)
 }
 

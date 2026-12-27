@@ -40,11 +40,32 @@ python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --factory FACTORY_ID --wor
 
 The first command reads the official Git marketplace release and the live OAuth catalogs. The second can install or upgrade only CodeBook from its official marketplace. It rechecks the installed version, keeps disabled or pinned installs as they are, and never downgrades. The third also compares connected workflow folder IDs across both services. No check moves a skill, writes a story, grants access or accepts a question. A failure to check the release leaves catalog verification available. Exit 1 indicates a release issue and exit 2 a connection, schema or folder issue.
 
-The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. Skillboard serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection. If your existing skillbook connection uses the previous address, update its URL to https://app.skillboard.work/mcp and sign in again. If it is missing, set it up once with `codex mcp add skillbook --url https://app.skillboard.work/mcp`. Complete sign-in if prompted. Use `codex mcp login skillbook` only if it still needs authentication. Leave working connections in place.
+The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. Skillboard serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection.
+
+### Connect Skillboard
+
+Use the server name `skillboard` in each client. If it already connects at `https://app.skillboard.work/mcp` under that name, skip setup.
+
+**Codex**
+
+```sh
+codex mcp add skillboard --url https://app.skillboard.work/mcp
+```
+
+Complete the browser sign-in. If authentication is still pending, run `codex mcp login skillboard`. Verify the connection with `codex mcp list`.
+
+**Claude Code**
+
+```sh
+claude mcp add --scope user --transport http skillboard https://app.skillboard.work/mcp
+claude mcp login skillboard
+```
+
+Run `claude mcp get skillboard` to check the connection. If your client used another name, verify the new connection before removing the duplicate. Start a fresh session to load the updated tools.
 
 ### Current tools in Codex
 
-The checker reloads the temporary Codex connection once if an authenticated catalog lacks expected tools or arguments. It never retries a tool call. If your chat menu is behind the verified catalog, use the installed helper with the live definition. It also accepts `--server skillbook` before the subcommand, for example `python3 -B scripts/codex-tool.py --server skillbook schema move_skill_file`. Existing approval requirements still apply.
+The checker reloads the temporary Codex connection once if an authenticated catalog lacks expected tools or arguments. It never retries a tool call. If your chat menu is behind the verified catalog, use the installed helper with the live definition. It also accepts `--server skillboard` before the subcommand, for example `python3 -B scripts/codex-tool.py --server skillboard schema move_skill_file`. Existing approval requirements still apply.
 
 
 In ChatGPT, open CodeBook in app settings and choose **Refresh tools** if you have that option. The updated list can take a few minutes to appear. Refreshing keeps your account permissions.

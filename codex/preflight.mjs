@@ -64,7 +64,7 @@ export function checkAtStart(event, run = spawnSync) {
     ?? output.match(/^CodeBook installed: (\d+\.\d+\.\d+)$/m)?.[1]
   const latest = output.match(/^Official marketplace: (\d+\.\d+\.\d+)$/m)?.[1]
   const cb = output.match(/^PASS codebook OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
-  const sb = output.match(/^PASS skillbook OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
+  const sb = output.match(/^PASS skillboard OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
   if (result.status === 0 && version && version === latest && cb && sb) {
     return `${prefix} passed. Installed version ${version} matches the marketplace. OAuth and live tool definitions verified for CodeBook (${cb} tools) and Skillboard (${sb} tools). Report this briefly for CodeBook work and continue. If the chat menu is stale, use the installed live catalog helper. Never replay a write.`
   }

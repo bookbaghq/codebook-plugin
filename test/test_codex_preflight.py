@@ -47,7 +47,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(check["compare_catalog"]({"flag": expected["flag"]}, same), [])
 
     def test_optional_check_reuses_discovery_and_never_calls_a_tool(self):
-        host = host_for(status("codebook"), status("skillbook"))
+        host = host_for(status("codebook"), status("skillboard"))
         reference = {key: list(fields) for key, fields in check["EXPECTED"]["codebook"].items()}
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(host, reference)
@@ -59,7 +59,7 @@ class CatalogTests(unittest.TestCase):
 
 class DiscoveryTests(unittest.TestCase):
     def test_startup_uses_only_named_live_servers_without_starting_an_observer_thread(self):
-        host = host_for(status("codebook", runtimeStatus=None), status("skillbook", runtimeStatus=None))
+        host = host_for(status("codebook", runtimeStatus=None), status("skillboard", runtimeStatus=None))
         host.observer = None
         with patch.dict(check["main"].__globals__, Host=Mock(return_value=host)), \
              patch.object(release, "check") as version, patch("sys.argv", [str(SCRIPT), "--ensure"]):
@@ -75,19 +75,19 @@ class DiscoveryTests(unittest.TestCase):
                                   (None,{"serverInfo":None}), (None,{"runtimeStatus":"failed"})]:
             server = status("codebook", runtimeStatus=None)
             server.update(changes)
-            host = host_for(server, status("skillbook"))
+            host = host_for(server, status("skillboard"))
             host.observer = observer
             with self.assertRaises(Hold):
                 verify(host)
 
     def test_auth_and_tools_only(self):
-        host = host_for(status("codebook"), status("skillbook"))
+        host = host_for(status("codebook"), status("skillboard"))
         verify(host)
         self.assertEqual([m.args[0] for m in host.call.call_args_list], ["mcpServerStatus/list"] * 2)
 
     def test_missing_or_wrong_argument_refreshes_once_then_rechecks(self):
         for bad in [None, "string"]:
-            cb, sb = status("codebook"), status("skillbook")
+            cb, sb = status("codebook"), status("skillboard")
             prop = cb["tools"]["workflow_skills"]["inputSchema"]["properties"]
             if bad:
                 prop["include_folders"]["type"] = bad
@@ -110,7 +110,7 @@ class DiscoveryTests(unittest.TestCase):
                 else:
                     group = "request_log" if field == "first_token_ms" else "tool_timings"
                     del props[group]["items"]["properties"][field]
-                host = host_for(cb, status("skillbook"))
+                host = host_for(cb, status("skillboard"))
                 with self.assertRaisesRegex(Hold, name + r"\.activity\..*" + field):
                     verify(host)
                 methods = [m.args[0] for m in host.call.call_args_list]
@@ -118,7 +118,7 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertNotIn("mcpServer/tool/call", methods)
 
     def test_still_missing_is_reported_without_write(self):
-        cb, sb = status("codebook"), status("skillbook")
+        cb, sb = status("codebook"), status("skillboard")
         del sb["tools"]["move_skill_file"]
         del cb["tools"]["connect_workflow_skills"]["inputSchema"]["properties"]["target_factory_id"]
         host = host_for(cb, sb)
@@ -131,22 +131,23 @@ class DiscoveryTests(unittest.TestCase):
     def test_bad_endpoint_identity_login_or_rate_limit_does_not_refresh_or_leak(self):
         for changes in ({"httpUrl":"https://example.org"}, {"serverInfo":{"name":"codebook"}},
                         {"authStatus":"unsupported"}, {"toolsError":"429 private-data"}):
-            host = host_for(status("codebook"), status("skillbook", **changes))
+            host = host_for(status("codebook"), status("skillboard", **changes))
             with self.assertRaises(Hold) as caught:
                 verify(host)
             self.assertNotIn("private-data", str(caught.exception))
             self.assertEqual([m.args[0] for m in host.call.call_args_list], ["mcpServerStatus/list"] * 2)
 
-    def test_skillbook_helper_routes_only_explicit_selection(self):
+    def test_skillboard_helper_routes_only_explicit_selection(self):
+        self.assertEqual(check["cli"]["SERVERS"]["skillboard"], ("Skillboard", "https://app.skillboard.work/mcp"))
         run = check["cli"]["dispatch"]
-        host = host_for(status("skillbook"))
-        tools, code = run(host, "list", None, None, "skillbook")
+        host = host_for(status("skillboard"))
+        tools, code = run(host, "list", None, None, "skillboard")
         self.assertEqual(code, 0)
         self.assertIn("list_skill_folders", tools)
         with self.assertRaises(Hold):
             run(host, "schema", "move_skills", None)
         with self.assertRaises(Hold):
-            check["read"](host, "skillbook", "move_skills", {})
+            check["read"](host, "skillboard", "move_skills", {})
         self.assertFalse(any(c.args[0] == "mcpServer/tool/call" for c in host.call.call_args_list))
 
     def test_shared_folder_is_checked_even_when_the_default_matches(self):
@@ -169,7 +170,7 @@ class DiscoveryTests(unittest.TestCase):
             host = host_for()
             cb = status("codebook")
             cb["tools"]["list_factories"] = {"name":"list_factories"}
-            page = {"data": [cb, status("skillbook")]}
+            page = {"data": [cb, status("skillboard")]}
             tree = [{"id":"folder1"}]
             reads = [{"factories":[{"factory":"abc","warehouse":{"name":"team"}}]},
                      {"workflows":[{"folder_id":"folder1","connected":True}], "folders":tree},
@@ -185,7 +186,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual([c["tool"] for c in calls],
                              ["list_factories","workflow_skills","list_skill_folders","list_skill_folders"])
             self.assertTrue(calls[1]["arguments"]["include_folders"])
-            self.assertEqual(calls[-1]["server"], "skillbook")
+            self.assertEqual(calls[-1]["server"], "skillboard")
             self.assertEqual(calls[-1]["arguments"], {"warehouse":"team","factory":"local"})
 
 
@@ -243,11 +244,11 @@ class VersionTests(unittest.TestCase):
 
     def test_independent_discovery_even_when_marketplace_is_offline(self):
         with patch.object(release, "check", side_effect=release.ReleaseError("offline")), \
-             patch.dict(check["main"].__globals__, Host=Mock(return_value=host_for(status("codebook"),status("skillbook")))), \
+             patch.dict(check["main"].__globals__, Host=Mock(return_value=host_for(status("codebook"),status("skillboard")))), \
              patch("sys.argv", [str(SCRIPT)]), contextlib.redirect_stderr(io.StringIO()), \
              contextlib.redirect_stdout(io.StringIO()) as result:
             self.assertEqual(check["main"](),1)
-            self.assertIn("PASS skillbook",result.getvalue())
+            self.assertIn("PASS skillboard",result.getvalue())
 
 
 if __name__ == "__main__":

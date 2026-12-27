@@ -20,7 +20,7 @@ export function hostGuidance(tool, reply) {
     return 'Use the returned agent instructions, task and rules within existing authority. A station keeps its own frozen brief.'
   }
   if (tool === 'workflow_skills' && Array.isArray(reply.workflows)) {
-    if (reply.in_skillbook === false || !reply.workflows.some(w => w?.connected === true && !w.kept_in)) return null
+    if (reply.in_skillboard === false || !reply.workflows.some(w => w?.connected === true && !w.kept_in)) return null
     const choose = Array.isArray(reply.folders)
       ? 'choose an eligible folder by ID or name a new one.'
       : 'list destinations with workflow_skills { factory, workflow, include_folders: true }.'
