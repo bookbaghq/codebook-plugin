@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.26 (2026-12-27)
+
+- Keep active workers running when monitoring fails to receive a CodeBook MCP reply. Allow 65 seconds for the original call, prioritize native work and usage receipts, and reconcile state on the next poll. Timed-out writes are never resent by the transport.
+
 ## 0.68.25 (2026-12-27)
 
 - Use the macOS system certificate bundle for paired Git only when Python has no configured trust store or CA roots. Keep operator-selected stores and report certificate failures separately from interrupted transfers.

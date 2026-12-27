@@ -179,6 +179,12 @@ that run on hold. Lease expiry and manager restarts preserve this count. A compl
 worker action resets it. Check the local host and use the existing story retry after
 resolving the issue. This does not retry other stories or fill in missing measurements.
 
+Starting in 0.68.26, the manager waits up to 65 seconds for a CodeBook MCP reply.
+If a monitoring call times out while station workers are running, the manager keeps
+their connections open and resumes monitoring after a short delay. The timed-out
+request may already have succeeded. Check the story or station receipt before
+retrying a change. The transport ignores late replies to earlier requests.
+
 Starting in 0.68.18, Codex workers reconcile a repeated token snapshot against the matching
 local compaction response. The response ID, thread, turn, window and exact token increase must
 agree. The reporter sends cumulative counts only. It leaves unverified cost unknown. Supervised

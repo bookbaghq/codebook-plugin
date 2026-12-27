@@ -56,6 +56,10 @@ class Refused(Hold):
     pass
 
 
+class ConnectorInterrupted(Refused):
+    """The connector did not confirm an RPC. The worker process may still be healthy."""
+
+
 def validated(value, pattern=IDENT):
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise ValueError("Invalid factory, workflow or story identifier.")
@@ -176,7 +180,10 @@ class Host:
     def call(self, method, params):
         self.serial += 1
         self.send({"id": self.serial, "method": method, "params": params})
-        end = time.monotonic() + 30
+        # A connector round trip can include server startup and OAuth renewal.
+        # Wait for the original reply, never send a second request on timeout.
+        connector = method == "mcpServer/tool/call" and params.get("server") == "codebook"
+        end = time.monotonic() + (65 if connector else 30)
         while time.monotonic() < end:
             try:
                 msg = self.answers.get(timeout=max(0, end-time.monotonic()))
@@ -190,9 +197,9 @@ class Host:
                 self.send({"id": msg["id"], "error": {"code": -32603, "message": "Operator interaction required."}})
             elif msg.get("id") == self.serial:
                 if "error" in msg:
-                    if method == "mcpServer/tool/call" and params.get("server") == "codebook":
+                    if connector:
                         # The upstream error can contain request data. Report only fixed guidance.
-                        raise Refused("Codex could not complete a CodeBook MCP call. Check the connection with "
+                        raise ConnectorInterrupted("Codex could not complete a CodeBook MCP call. Check the connection with "
                                       "scripts/check-codex-tools.py. If OAuth has expired, run codex mcp login codebook. "
                                       "Check the station receipt before retrying.")
                     raise Refused(f"Codex refused {method} (RPC {msg['error'].get('code')}); inspect the dedicated thread.")
@@ -206,6 +213,8 @@ class Host:
                         # A local journal failure must never cause a second tool invocation.
                         print("CodeBook could not retain a local usage marker.", file=sys.stderr)
                 return msg["result"]
+        if connector:
+            raise ConnectorInterrupted("CodeBook MCP response timed out. Check the station receipt before retrying.")
         raise Hold(f"Codex timed out during {method}.")
 
     def open(self, cwd, observe=True):
@@ -918,6 +927,22 @@ class Manager:
                         self.hold_for_operator(key)
             host.approval_threads.clear()
 
+    def handle_failure(self, error, failures):
+        self.state["phase"] = "held"
+        reason = str(error) if isinstance(error, Hold) else "Local host or CodeBook response unavailable (" + type(error).__name__ + ")."
+        # The observer shares its app server with non-Development workers.
+        # Closing it (and all the isolated Development hosts) here used to
+        # abort unrelated turns, leaving live leases until they expired.
+        live = self.state.get("workers") or (self.state.get("active") or {}).get("turn")
+        if isinstance(error, ConnectorInterrupted) and live:
+            self.approvals()
+            self.last_scan = 0
+            self.record(reason + " Keeping station workers running while monitoring reconnects.")
+            return min(INTERVAL, 5 * 2**(failures-1))
+        self.record(reason)
+        self.close_host()
+        return min(300, INTERVAL * 2**failures)
+
     def close_host(self):
         if self.host:
             try:
@@ -1461,12 +1486,14 @@ class Manager:
     def tick(self):
         if not self.config["running"]:
             return
-        changed, statuses = self.observe()
-        scope = {k: self.config[k] for k in ("factory", "workflow")}
+        # Process queued native requests and durable receipts before a slow
+        # monitoring read. Each Git call still checks the current live lease.
         self.approvals()
         self.service_git()
         self.observe_workers()
         self.report_usage()
+        changed, statuses = self.observe()
+        scope = {k: self.config[k] for k in ("factory", "workflow")}
         if self.reconcile():
             self.record(self.state.get("reason", "Waiting for the manager receipt."))
             return
@@ -1590,13 +1617,10 @@ def supervise(folder):
                 manager.tick()
                 manager.approvals()
                 failures = 0
+                delay = 0 if manager.immediate else INTERVAL
             except (OSError, Hold, ValueError, KeyError, TypeError) as error:
-                manager.state["phase"] = "held"
-                reason = str(error) if isinstance(error, Hold) else "Local host or CodeBook response unavailable (" + type(error).__name__ + ")."
-                manager.record(reason)
-                manager.close_host()
                 failures = min(failures+1, 5)
-            delay = 0 if manager.immediate and not failures else min(300, INTERVAL * 2**failures)
+                delay = manager.handle_failure(error, failures)
             manager.immediate = False
             # Recheck local controls promptly without polling CodeBook or a model.
             for _ in range(delay):
