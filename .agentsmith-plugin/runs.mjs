@@ -5,6 +5,8 @@ import { liveClaims } from '../hooks/guard/guard.ts'
 
 export const TOOLS = 'codebook__'
 export const claims = []
+// Two calls in a single turn can both reach PreToolUse before either has a receipt.
+export const pending = new Map()
 
 /** The loops that worked a station, and what each finished helper that did not has used. */
 export const stations = new Set()

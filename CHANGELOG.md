@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.69.1 (2026-12-27)
+
+- In OpenAgent (AgentSmith), a confirmed personal or manager question releases the helper’s claim. Ending that helper no longer asks it to complete a paused station.
+- Prevent overlapping claims in one agent or helper. Protect a fresh claim from stale replies and keep station usage with the helper that claimed it.
+- Add [OpenAgent instructions](docs/story-workflows.md#openagent-and-agentsmith) for the four skills, settings questions and plugin updates.
+
 ## 0.69.0 (2026-12-27)
 
 - Add planning, resume, verification and lesson review skills with a [worked example](docs/story-workflows.md).
