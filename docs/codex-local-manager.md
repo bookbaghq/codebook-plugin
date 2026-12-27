@@ -179,7 +179,9 @@ that run on hold. Lease expiry and manager restarts preserve this count. A compl
 worker action resets it. Check the local host and use the existing story retry after
 resolving the issue. This does not retry other stories or fill in missing measurements.
 
-Starting in 0.68.26, the manager waits up to 65 seconds for a CodeBook MCP reply.
+Starting in 0.68.30, the manager waits up to 120 seconds for the original CodeBook MCP reply.
+This covers a full minute of rate limiting plus time to execute the tool. The manager sends one request.
+If CodeBook has already recorded an approval, check the action result before doing anything else.
 If a monitoring call times out while station workers are running, the manager keeps
 their connections open and resumes monitoring after a short delay. The timed-out
 request may already have succeeded. Check the story or station receipt before

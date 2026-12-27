@@ -714,8 +714,17 @@ def connector_timeout_recovery():
     sent = []
     host.send = sent.append
     params = {"server": "codebook", "tool": "complete_work"}
+    # One late success from the same request after a full rate window plus tool time.
+    with patch.object(api["time"], "monotonic", side_effect=[100, 175, 175]), patch.object(
+            host.answers, "get", return_value={"id": 1, "result": {"recorded": True}}) as read:
+        assert host.call("mcpServer/tool/call", params) == {"recorded": True}
+        read.assert_called_once_with(timeout=45)
+    assert len(sent) == 1
+    host.serial = 0
+    sent.clear()
+
     def timeout(*, timeout):
-        assert 60 < timeout <= 65
+        assert 119 < timeout <= 120
         raise queue.Empty
     with patch.object(host.answers, 'get', timeout):
         try:
