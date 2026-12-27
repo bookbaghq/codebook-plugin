@@ -15,13 +15,31 @@ const read = path => readFileSync(join(root, path), 'utf8')
 const files = (...dirs) => dirs.flatMap(dir => readdirSync(join(root, dir), { recursive: true }).map(name => join(dir, String(name))))
 const skills = readdirSync(join(root, 'skills')), manager = read('skills/factory-manager/SKILL.md')
 
-test('every skill has the name of its folder, a description that fits, and room to be read', () => {
+/** The lines on top, as the open format has them (https://agentskills.io/specification): six fields, each a text, and
+ * `metadata` with a text for each name. Written so that every YAML reader reads the same. */
+function top(text) {
+  const [, lines] = /^---\n([\s\S]+?)\n---\n/.exec(text) ?? []
+  const fields = {}
+  let into = fields
+  for (const line of lines.split('\n')) {
+    const [, inside, field, value] = /^( {2})?([a-z][a-z-]*):(?: (.+))?$/.exec(line) ?? assert.fail(`cannot read: ${line}`)
+    if (!inside) into = value ? fields : (fields[field] = {})
+    if (value) into[field] = value.startsWith('"') ? JSON.parse(value) : value
+    assert.ok(!value || value.startsWith('"') || !/: |[[\]{}#&*!|>'%@`]|^(?:[\d.]+|true|false|null)$/.test(value), `needs quotes: ${line}`)
+  }
+  return fields
+}
+
+test('every skill is in the open format, has the name of its folder and leaves room to be read', () => {
   assert.deepEqual(skills.sort(), ['change-factory', 'factory-manager', 'setup'])
   for (const name of skills) {
-    const text = read(`skills/${name}/SKILL.md`)
-    const [, said, description] = /^---\nname: ([a-z-]+)\ndescription: "([^"\n]+)"\n---\n/.exec(text) ?? []
-    assert.equal(said, name)
-    assert.ok(description.length <= 1024, `${name}: ${description.length} characters`)
+    const text = read(`skills/${name}/SKILL.md`), fields = top(text)
+    assert.deepEqual(Object.keys(fields), ['name', 'description', 'license', 'compatibility', 'metadata'])
+    assert.equal(fields.name, name)
+    assert.match(name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    assert.ok(fields.description.length <= 1024, `${name}: ${fields.description.length} characters`)
+    assert.ok(fields.compatibility.length <= 500, `${name}: ${fields.compatibility.length} characters`)
+    assert.equal(fields.license, JSON.parse(read('.claude-plugin/plugin.json')).license)
     assert.ok(text.length < 8000, `${name} is ${text.length} characters: what CodeBook does belongs in a chapter of CodeBook`)
   }
 })
