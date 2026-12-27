@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.17 (2026-12-27)
+
+- Count desktop context rollovers inside monitored Codex claims, including the last one before an interruption. Ignore duplicate windows and keep conversation content local.
+- Report active tool time when the claim requests it. Overlapping calls count once. The measured time excludes gaps, model time and calls without reliable timestamps.
+
 ## 0.68.16 (2026-12-27)
 
 - Check the nested activity fields for monitored usage, completion and standalone job reports. Refresh stale discovery once without replaying writes.

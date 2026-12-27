@@ -94,6 +94,52 @@ class MeterTests(unittest.TestCase):
         self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return list(meter.reports(self.file, THREAD))
 
+    def test_rollout_compaction_inside_lease_survives_abort_without_content(self):
+        switches = dict(version=1, compactions=True, active_seconds=False, edit_accepted=False,
+                        edit_rejected=False, tool_timings=False, request_timings=False)
+        rows = self.rows[:6]
+        rows[4] = call(4, native=True, measurements=switches)
+        marker = dict(type="compacted", timestamp=STAMP,
+                      payload=dict(message="NEVER_SEND", replacement_history=[], window_id="first"))
+        wrong = dict(marker, payload=dict(marker["payload"], thread_id="foreign"))
+        late = dict(marker, timestamp="2026-12-15T02:01:00.000Z")
+        early = dict(marker, timestamp="2026-12-15T01:02:02.000Z")
+        duplicate = event("item_completed", item=dict(type="ContextCompaction"))
+        for extra, expected in (([marker], 1), ([marker, duplicate], 1),
+                                ([duplicate, marker], 1), ([marker, marker], 1),
+                                ([marker, dict(marker, payload=dict(marker["payload"], window_id="second"))], 2),
+                                ([wrong, late, early], None)):
+            report, = self.read(rows + extra + [event("turn_aborted"), marker])
+            self.assertEqual(report["activity"].get("compactions"), expected)
+            self.assertNotIn("NEVER_SEND", json.dumps(report))
+        rows[4] = call(4, native=True, measurements=dict(switches, compactions=False))
+        report, = self.read(rows + [marker])
+        self.assertNotIn("compactions", report["activity"])
+
+    def test_tool_active_seconds_use_only_verified_non_overlapping_intervals(self):
+        switches = dict(version=1, compactions=False, active_seconds=True, edit_accepted=False,
+                        edit_rejected=False, tool_timings=False, request_timings=False)
+        rows = self.rows[:6]
+        rows[4] = call(4, native=True, measurements=switches)
+        start = meter.native_usage.unix_ms(STAMP)
+        def tool(a, b):
+            item = dict(type="CommandExecution", command="NEVER_SEND", status="completed",
+                        duration=dict(secs=(b-a)//1000, nanos=(b-a)%1000*1000000))
+            return dict(event("item_completed", item=item, started_at_ms=start+a, completed_at_ms=start+b),
+                        timestamp="2026-12-15T01:02:13.000Z")
+        valid = [tool(500, 2500), tool(0, 1200), tool(100, 900), tool(5000, 5250)]
+        bad = [tool(-5, 3000), tool(6000, 12000), tool(1, 0), tool(7000, 8000)]
+        bad[-1]["payload"]["item"]["duration"]["secs"] = 15
+        bad.append(tool(8000, 9000))
+        bad[-1]["payload"]["started_at_ms"] = True
+        report, = self.read(rows + valid + bad + [event("turn_aborted")])
+        self.assertEqual(report["activity"]["active_seconds"], 2.75)
+        self.assertNotIn("tool_timings", report["activity"])
+        self.assertNotIn("NEVER_SEND", json.dumps(report))
+        rows[4] = call(4, native=True, measurements=dict(switches, active_seconds=False))
+        report, = self.read(rows + valid)
+        self.assertNotIn("active_seconds", report["activity"])
+
     def test_measured_tool_samples_are_bounded_scoped_and_content_free(self):
         switches = dict(version=1, compactions=True, active_seconds=True, edit_accepted=True,
                         edit_rejected=True, tool_timings=True, request_timings=True)
