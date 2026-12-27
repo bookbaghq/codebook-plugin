@@ -12,7 +12,7 @@ const renewals = new Set(['heartbeat_work', 'run_tasks', 'run_note', 'run_artifa
 
 export function trackClaim(folder, event, tool, reply) {
   const pre = event.hook_event_name === 'PreToolUse'
-  if (!/^mcp__(?:plugin_codebook_codebook|codebook|codex_apps__codebook)__/.test(event.tool_name)) return
+  if (!/^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(?:__|[._]))/.test(event.tool_name)) return
   if (tool !== 'claim_work' && (pre || (!renewals.has(tool) && tool !== 'complete_work'))) return
   const { run, fence } = event.tool_input ?? {}
   if (!Number.isSafeInteger(run) || run < 1 || !event.session_id) return

@@ -67,7 +67,7 @@ Open a chapter with `codebook_skill { chapter }` when you get to it, and again w
 
 - **Start what can run together in one turn.** When Review and QA wait for the same story, start a worker for each at once, up to what this program and the person's limit allow. Pass the run, story, workflow, repository, task and what was decided. The worker claims the run itself and keeps its fence.
 - **You pick the model a worker runs on**, from what this program has. CodeBook picks none.
-- One monitored claim per worker thread at a time, including when the connector is called through a script or chat tool. Never batch multiple claims in one thread. For parallel work, use separate workers with independent counters. If no separate worker is available, complete one run before claiming another. On interruption, send the last attributable counters with the original run and fence. Never split or duplicate shared token totals.
+- Keep one active claim per worker thread, including scripted calls. Never batch claims. Use separate workers for concurrent runs, otherwise finish one before claiming the next. Never split a shared token count.
 - A worker waits for its own helpers and records the exact pull request on its run.
 - **Every question for the person is asked in this chat**, one at a time, also when CodeBook wrote it. Other stories go on meanwhile. Never answer for them.
 - When a needed tool, sandbox or helper is missing here, say so. Never make up a review, a test or an approval in its place.

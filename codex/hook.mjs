@@ -39,7 +39,10 @@ function answer(event, data) {
     const first = !existsSync(folder)
     mkdirSync(folder, { recursive: true })
     if (event.source !== 'resume') forget()
-    for (const name of readdirSync(folder)) if (name.endsWith('.json') && Date.now() - statSync(join(folder, name)).mtimeMs > MONTH_MS) rmSync(join(folder, name))
+    for (const name of readdirSync(folder)) {
+      if (name.endsWith('.lock') || name.endsWith('.tmp')) continue
+      try { if (Date.now() - statSync(join(folder, name)).mtimeMs > MONTH_MS) rmSync(join(folder, name)) } catch { /* concurrent cleanup */ }
+    }
     const remote = remoteOf(originOf(event.cwd) ?? '')
     return say(
       checkSession(event, file + '.check'),
@@ -48,7 +51,7 @@ function answer(event, data) {
     )
   }
 
-  const tool = String(event.tool_name).split('__').at(-1)
+  const tool = String(event.tool_name).replace(/^mcp__codex_apps__codebook(?:__|[._])/, 'mcp__codebook__').split('__').at(-1)
   const input = event.tool_input ?? {}
   if (event.hook_event_name === 'PreToolUse') {
     // Never grant or rewrite a claim. A reservation can only deny an overlap.

@@ -291,3 +291,22 @@ test('two simultaneous claim commands reserve the same stream only once', async 
   })
   assert.deepEqual((await Promise.all([submit(72),submit(73)])).sort(), ['deny','normal'])
 })
+
+test('Desktop claim reservations survive compaction and expire after renewal', t => {
+  const data = temporary(t)
+  const match = json('codex/hooks.json').hooks
+  for (const sep of ['.', '_', '__']) {
+    const name = 'mcp__codex_apps__codebook' + sep
+    const more = { tool_name: name + 'claim_work', session_id: 'desktop' + sep }
+    assert.match(more.tool_name, new RegExp(match.PreToolUse[0].matcher))
+    assert.match(name + 'complete_work', new RegExp(match.PostToolUse[0].matcher))
+    const run = 91, fence = 4
+    assert.equal(before(data, '', { run }, more), null)
+    after(data, '', { run }, { run, where:'here', lease:{ fence, expires_at: new Date(Date.now()+30000).toISOString() } }, more)
+    after(data, '', { run, fence }, { run, lease: { fence, expires_at: new Date(Date.now()+120000).toISOString() } }, { ...more, tool_name: name+'heartbeat_work' })
+    hook(data, { hook_event_name:'PostCompact', session_id:more.session_id })
+    assert.equal(before(data, '', {run:92}, more).permissionDecision, 'deny')
+    after(data, '', { run, fence }, { run, where:'here', status:'completed', recorded:true }, { ...more, tool_name: name+'complete_work' })
+    assert.equal(before(data, '', {run:92}, more), null)
+  }
+})

@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.23 (2026-12-27)
+
+- Reserve each worker’s usage counters for one active station. Codex and Claude Code can still run separate workers in parallel. A second claim in the same worker gets guidance before it can displace a live meter.
+
 ## 0.68.22 (2026-12-27)
 
 - Register the shared skills server as `skillboard` in Codex and Claude Code. If your server has another name, follow [Connect Skillboard](README.md#connect-skillboard) to sign in under the current name.
