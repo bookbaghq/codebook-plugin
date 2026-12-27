@@ -1,5 +1,6 @@
 // Before CodeBook's own calls: where a story runs, which workflow it is for, what changed since the last read, and what a
 // finished station used.
+import { fileReason } from '../hooks/shared/new-files.mjs'
 import { completed } from '../hooks/shared/calls.mjs'
 import { TOOLS, claimOfRun, guides, live, pending, workOn } from './runs.mjs'
 
@@ -22,6 +23,11 @@ function counted(input, run) {
 }
 
 export default function beforeCall({ tool_name, tool_input: input, tool_use_id, run, factory }) {
+  if (tool_name === 'write_file' || tool_name === 'computer_write') {
+    const held = live().find(one => one.agentId === run.id && one.writesCode === true)
+    if (!held || held.paths?.includes(input.path ?? input.file_path)) return null
+    return { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: fileReason(held.run) } }
+  }
   const tool = tool_name.slice(TOOLS.length)
   if (tool === 'claim_work' && Number.isSafeInteger(input.run) && input.run > 0) {
     if (live().some(claim => claim.agentId === run.id) || pending.get(run.id)?.until > Date.now()) {

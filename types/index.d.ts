@@ -88,6 +88,8 @@ export type CodebookWatch = {
 
 /** A CodeBook run this session holds, and the repositories its brief lets it change (`owner/name`). */
 export type CodebookClaim = {
+  fence?: number
+  explainedFiles?: string[]
   run: number
   repos: string[]
   /** The agent loop that claimed it (the call's `agentId`): only that loop holds the run's lease. Absent: the main conversation. */

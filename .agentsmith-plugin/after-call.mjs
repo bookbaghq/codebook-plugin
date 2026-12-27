@@ -1,8 +1,9 @@
 // After every tool call: CodeBook's claims are kept, and the notes the plugin adds to CodeBook's answers in Claude Code
 // are added here too. Only CodeBook's structured answers decide.
+import { explainedPaths } from '../hooks/shared/new-files.mjs'
 import { claimOf, expiresOf } from '../hooks/guard/guard.ts'
 import { governanceNote, hostGuidance, staleToolNote } from '../hooks/shared/notes.mjs'
-import { changedLine, isCompleted, readIn } from '../hooks/shared/calls.mjs'
+import { compactCompletion, changedLine, isCompleted, readIn } from '../hooks/shared/calls.mjs'
 import { TOOLS, claimOfRun, claims, drop, guides, helpers, pending, stations } from './runs.mjs'
 
 const RENEWS = ['heartbeat_work', 'run_note', 'run_artifact', 'run_tasks', 'declare_work']
@@ -46,7 +47,11 @@ function keep(tool, input, answer, run) {
   }
   // A lost, stale or refused reply cannot free a newer claim or another helper.
   if (claim.fence !== input.fence || answer.run !== claim.run) return
-  if (tool === 'complete_work' && answer.recorded === true) drop(claim.run)
+  if (tool === 'run_note') {
+    const paths = explainedPaths(input.text, answer)
+    if (paths.length) claim.paths = [...new Set([...(claim.paths ?? []), ...paths])].slice(-256)
+  }
+  if (tool === 'complete_work' && (answer.recorded === true || compactCompletion(input, answer))) drop(claim.run)
   if (tool === 'request_person' && answer.asked === true && answer.status === 'waiting_human' &&
       ['waiting_for_manager', 'waiting_for_person'].includes(answer.state)) drop(claim.run)
 }
