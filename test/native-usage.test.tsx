@@ -2,7 +2,7 @@ import { estimateRequest } from '../hooks/usage/usage-prices'
 import type { EngineInterface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { resumedReading } from '../hooks/usage/resume-usage'
-import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, completionMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, noteTool, checkpointTool, checkpointMeter } from '../hooks/usage/monitoring'
+import { bindHelper, helperStep, spawningOwner, beginStep, confirmedCompletion, finishStep, finishMeter, endMeter, loopKey, modelStep, startMeter, noteRequest, noteTool, checkpointTool, checkpointMeter } from '../hooks/usage/monitoring'
 import { saveUsage, flushUsage, usageStatus } from '../hooks/usage/native-usage'
 
 const tool = 'mcp__plugin_codebook_codebook__'
@@ -13,7 +13,7 @@ const tokens = { input: 4, output: 3, cache_read: 10, cache_write: 6 }
 const agent = 'claude_code'
 
 type Entry = { at: number; thread: string }
-type Report = { activity: { agent?: string; cost_usd?: number; cost_source?: string; request_log?: Entry[]; connections?: unknown }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
+type Report = { activity: { turns?: number; requests?: { count: number }; agent?: string; cost_usd?: number; cost_source?: string; request_log?: Entry[]; connections?: unknown }; run: number; fence: number; measured_at: number; usage: { total_tokens: number } }
 function engine(send: (report: Report) => unknown) {
   const store = new Map<string, unknown>()
   let time = now
@@ -45,12 +45,10 @@ test('the native host replays exactly the confirmed reading and keeps the store 
   const key = await loopKey($)
   noteRequest(key, usage, 'private-turn')
   await checkpointMeter($, key)
-  await checkpointMeter($, key, true)
   endMeter(key, 4)
   const stored = (await $.store.keys()).filter(k => k.startsWith('codebook-native'))
   expect(stored.length).toBe(1)
   expect(JSON.stringify(await $.store.get(stored[0]!)).includes('private')).toBe(false)
-  expect((await completionMeter($, undefined, { run: 4, fence: 7 }))?.activity.tokens).toEqual(tokens)
   await flushUsage($)
   await flushUsage($)
   expect(await usageStatus($)).toEqual([])
@@ -77,8 +75,7 @@ test('an interrupted native tool result survives restart without another request
   await checkpointTool($, key)
   endMeter(key, 4)
   const expected = [{ name: 'Read', calls: 1, failures: 0, denied: 0 }, { name: 'Bash', calls: 2, failures: 1, denied: 1 }]
-  expect((await completionMeter($, undefined, { run: 4, fence: 7 }))?.activity.tools).toEqual(expected)
-  await checkpointMeter($, key)
+  await checkpointMeter($, await loopKey($))
   await flushUsage($)
   await flushUsage($)
   expect(reports.length).toBe(2)
@@ -98,7 +95,6 @@ test('a resumed worker replays the exact cumulative price and keeps tokens after
   const paid = { ...usage, billed_cost_usd: 0.25 }
   noteRequest(key, paid, 'turn')
   await checkpointMeter($, key)
-  await checkpointMeter($, key, true)
   endMeter(key, 4)
   await flushUsage($)
   advance(60000)
@@ -106,8 +102,6 @@ test('a resumed worker replays the exact cumulative price and keeps tokens after
   expect(attempts[1]).toEqual(attempts[0])
   noteRequest(await loopKey($, 'priced'), paid, 'turn')
   await checkpointMeter($, key)
-  const completion = await completionMeter($, 'priced', { run: 4, fence: 7 })
-  expect(completion?.activity.cost_usd).toBe(0.5)
   await flushUsage($)
   noteRequest(key, usage, 'turn', 'tool_use', 0.25)
   await checkpointMeter($, key)
@@ -146,7 +140,8 @@ test('the dispatch of both boundary tools can precede the final step reading', a
   expect(reports.at(-1)).toEqual({
     run: 4, fence: 7, measured_at: now + 2,
     usage: { input_tokens: 60, cached_tokens: 30, output_tokens: 9, total_tokens: 69 },
-    activity: { agent, model: 'model', tools: [{ name: tool + 'complete_work', calls: 1, failures: 0, denied: 0 }], requests: { count: 3 }, tokens: { input: 12, output: 9, cache_read: 30, cache_write: 18 } },
+    activity: { agent, model: 'model', turns: 1, model_refusals: 0, mcp_servers: [{ name: 'plugin_codebook_codebook', calls: 1 }],
+      tools: [{ name: tool + 'complete_work', calls: 1, failures: 0, denied: 0 }], requests: { count: 3 }, tokens: { input: 12, output: 9, cache_read: 30, cache_write: 18 } },
   })
 })
 
@@ -200,12 +195,12 @@ test('one run handed from Claude Code to Codex to a replacement counts three dis
   noteRequest(key, usage, 'turn')
   await checkpointMeter($, key)
   await flushUsage($)
-  await beginStep($, key)
+  beginStep(key)
   modelStep(key, null, 'turn', undefined, []) // no response between confirmed requests
   await finishStep($, key)
   noteRequest(key, usage, 'turn')
   await checkpointMeter($, key)
-  await beginStep($, key)
+  beginStep(key)
   endMeter(key, 4)
   await finishStep($, key)
 
@@ -231,7 +226,7 @@ test('one run handed from Claude Code to Codex to a replacement counts three dis
   advance(60000)
   await flushUsage($)
   await flushUsage($)
-  expect((await completionMeter($, 'replacement', { run: 4, fence: 6 }))?.activity.requests?.count).toBe(3)
+  expect(sent.at(-1)?.activity.requests?.count).toBe(3)
   endMeter(replacement, 4)
 
   const byAttempt = sent.sort((a, b) => a.fence - b.fence)
@@ -283,7 +278,7 @@ test('a multi-tool claim step is excluded, another worker cannot inherit it and 
   const reports: Report[] = []
   const { $, advance } = engine(report => { reports.push(report); return { run: report.run, recorded: true } })
   const key = await loopKey($, 'worker')
-  await beginStep($, key)
+  beginStep(key)
   await startMeter($, 'worker', 4, 7, monitored, now + 1000)
   modelStep(key, usage, 'turn', 'tool_use', [{ name: tool + 'claim_work', input: { run: 4 } }, { name: 'Read', input: {} }])
   await finishStep($, key)
@@ -349,9 +344,7 @@ for (const request_log of [undefined, true]) test('native helper and nested help
   on('tool.list', () => ({ value: ['Read', 'mcp__docs__a', 'mcp__docs__b', 'mcp__not a name__c', 'mcp__mail__send'].map(name =>
     ({ name, description: 'PRIVATE', mcp: name !== 'Read' })) }))
   on('agent.spawn', (_, e) => ({ agentId: e.parentAgentId ? 'nested' : 'helper', model: 'claude-sonnet-5-5' }))
-  const completions: Report['activity'][] = []
   on('tool.call', (_, e) => {
-    if (e.tool === tool + 'complete_work') completions.push((e as unknown as Report).activity)
     const data = e.tool === tool + 'claim_work' ? { ...monitored, activity_cost_source: true, ...(request_log && { request_log }) }
       : { run: 4, recorded: true, where: 'here' }
     return { result: { structuredContent: data } as never, text: JSON.stringify(data) }
@@ -379,13 +372,12 @@ for (const request_log of [undefined, true]) test('native helper and nested help
   const lead = { model: 'claude-opus-5-5', ...tokens, cost_usd: .000108 }
   const helper = { model: 'claude-sonnet-5-5', ...tokens, cost_usd: .000054 }
   const log = ['main', 'helper', 'nested', 'main'].map((thread, i) => ({ at: now + i, thread, ...(thread === 'main' ? lead : helper) }))
-  expect(completions[0]?.request_log).toEqual(request_log && log.slice(0, 3))
-  expect(completions[0]?.connections).toEqual(request_log && [{ name: 'docs', success: true, tools: 2 }, { name: 'mail', success: true, tools: 1 }])
-  expect(JSON.stringify([completions, reports]).includes('PRIVATE')).toBe(false)
+  expect(JSON.stringify(reports).includes('PRIVATE')).toBe(false)
   expect(last).toEqual({
     run: 4, fence: 7, measured_at: now + 3,
     usage: { input_tokens: 80, cached_tokens: 40, output_tokens: 12, total_tokens: 92 },
-    activity: { agent, model: 'claude-opus-5-5', tools: [{ name: tool + 'complete_work', calls: 1, failures: 0, denied: 0 }], requests: { count: 4 },
+    activity: { agent, model: 'claude-opus-5-5', turns: 3, model_refusals: 0, mcp_servers: [{ name: 'plugin_codebook_codebook', calls: 1 }],
+      ...(request_log && { connections: [{ name: 'docs', success: true, tools: 2 }, { name: 'mail', success: true, tools: 1 }] }), tools: [{ name: tool + 'complete_work', calls: 1, failures: 0, denied: 0 }], requests: { count: 4 },
       tokens: { input: 16, output: 12, cache_read: 40, cache_write: 24 }, cost_usd: .000324, cost_source: 'estimated', ...(request_log && { request_log: log }) },
   })
   await step(1, 'nested')
@@ -405,7 +397,6 @@ test('parallel helpers survive reload, detach on a separate claim and never gain
   await startMeter($, 'sibling', 21, 3, priced, now + 5000)
   const owner = (await spawningOwner($, 'lead'))!
   await Promise.all(['first', 'second'].map(id => bindHelper($, owner, id)))
-  expect(await completionMeter($, 'first', { run: 20, fence: 1 })).toBe(null)
   noteRequest(lead, u, 'main')
   await Promise.all([checkpointMeter($, lead), helperStep($, first, 'a', 0, u, []), helperStep($, second, 'b', 0, u, [])])
   endMeter(lead, 20)
@@ -413,14 +404,10 @@ test('parallel helpers survive reload, detach on a separate claim and never gain
   await helperStep($, second, 'b', 1, u, [{ name: tool + 'claim_work' }])
   await helperStep($, second, 'b', 2, u, [])
   await helperStep($, first, 'a', 1, u, [])
-  const result = (await completionMeter($, 'lead', { run: 20, fence: 1 }))!
-  expect(result.activity.cost_usd).toBe(.000432)
-  expect(result.activity.requests?.count).toBe(4)
-  expect((await completionMeter($, 'sibling', { run: 21, fence: 3 }))?.activity.tokens).toBe(undefined)
   advance(6000)
   await helperStep($, first, 'a', 2, u, [])
   await flushUsage($)
-  expect(attempts.map(a => [a.run, a.usage.total_tokens, a.activity.cost_usd])).toEqual([[20, 92, .000432]])
+  expect(attempts.map(a => [a.run, a.usage.total_tokens, a.activity.cost_usd, a.activity.requests?.count])).toEqual([[20, 92, .000432, 4]])
   endMeter(lead, 20)
   endMeter(sibling, 21)
 })
@@ -452,38 +439,33 @@ test('the request log carries every unacknowledged request through an outage and
   expect(attempts.map(a => a.activity.request_log?.length)).toEqual([2, 3])
   expect(attempts[1]!.activity.request_log).toEqual([{ at: now, thread: 'main', ...entry },
     { at: expect.any(Number), thread: 'helper', ...entry }, { at: now + 60000, thread: 'main', ...entry }])
-  // Acknowledged entries left the log. The completion and the last reading carry only what is new.
+  // Acknowledged entries left the log. The last reading carries only what is new.
   advance(1000)
   await helperStep($, helper, 'b', 1, u, [], undefined, now + 60000)
-  const completion = await completionMeter($, 'lead', { run: 4, fence: 7 })
-  expect(completion?.activity.request_log?.map(e => e.thread)).toEqual(['helper'])
-  expect(completion?.activity.requests?.count).toBe(4)
   noteRequest(lead, u, 'a', 'tool_use', undefined, now + 61000)
-  await checkpointMeter($, lead)
-  await flushUsage($)
+  await finishMeter($, lead, 4, true)
   const last = attempts.at(-1)!
+  expect([last.activity.requests?.count, last.activity.turns]).toEqual([5, 2])
   expect(last.activity.request_log?.map(e => e.thread)).toEqual(['helper', 'main'])
   const all = attempts.slice(1).flatMap(a => a.activity.request_log!.map(e => e.at))
   expect(new Set(all).size).toBe(5)
   expect([...all].sort((a, b) => a - b)).toEqual(all)
   expect(JSON.stringify(attempts).includes('private')).toBe(false)
-  endMeter(lead, 4)
 })
 
 test('a request without usage or more than 500 waiting entries ends the log for good', async () => {
   const attempts: Report[] = []
   const { $, advance } = engine(report => { attempts.push(report); return { recorded: true, run: report.run } })
   const claim = { ...monitored, request_log: true }
-  const log = async (id: string) => (await completionMeter($, id, { run: 4, fence: 7 }))?.activity.request_log?.length
-  const start = async (id: string) => { await startMeter($, id, 4, 7, claim, now + 3600000); return loopKey($, id) }
-  const missing = await start('missing')
+  const start = async (id: string, run: number) => { await startMeter($, id, run, 7, claim, now + 3600000); return loopKey($, id) }
+  const missing = await start('missing', 3)
   noteRequest(missing, usage, 'a', 'tool_use', undefined, now)
-  expect(await log('missing')).toBe(1)
+  await checkpointMeter($, missing)
   noteRequest(missing, null, 'a', 'end_turn', undefined, now)
   noteRequest(missing, usage, 'a', 'tool_use', undefined, now)
-  expect(await log('missing')).toBe(undefined)
-  endMeter(missing, 4)
-  const long = await start('long')
+  await finishMeter($, missing, 3, true)
+  expect(attempts).toEqual([])
+  const long = await start('long', 4)
   for (let i = 0; i < 500; i++) noteRequest(long, usage, 'a', 'tool_use', undefined, now)
   await checkpointMeter($, long)
   await flushUsage($)

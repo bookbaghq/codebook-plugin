@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.69.4 (2026-12-27)
+
+- A Claude Code worker can finish its station in auto mode. The plugin added its own measurements to `complete_work`, and Claude Code refuses a call that changed after auto mode looked at it and holds a field named `tokens`. Now `complete_work` goes out as Claude wrote it.
+- What the plugin measured goes to CodeBook by itself: the last report of a claim, sent when its completion is recorded, has the request that made it, the cost, the request log, the tools, and what is counted once: turns, prompts, skills and MCP servers.
+- The plugin measures only claims whose CodeBook takes these reports (`native_usage_version: 1`).
+
 ## 0.69.3 (2026-12-27)
 
 - The repository guard reads every remote the rest of the plugin reads: GitHub over SSH on port 443, a GitHub Enterprise server, and GitLab with nested groups. Before, a worker there could not push at all.
