@@ -7,7 +7,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { CodebookClaim } from '../../types'
-import { ageOf, carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, readCommand } from './guard'
+import { ageOf, carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, readCommand, repoNamed, toldApart } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
 import { checkOne, checkShellWords, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
@@ -203,7 +203,8 @@ export async function guardRefusal($: EngineInterface, command: string, agentId:
   for (const target of targets) {
     const found = await reaches($, target, env)
     if (!Array.isArray(found)) return { deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${found.deny}` }
-    for (const repo of found) {
+    for (const reached of found) {
+      const repo = lease.kind === 'bystander' ? toldApart(held, reached) : reached
       if (mayReach(lease, repo)) {
         if (target.kind !== 'push' || repo === null) continue
         if (lease.kind === 'bystander') {
@@ -229,7 +230,7 @@ export async function guardRefusal($: EngineInterface, command: string, agentId:
       if (lease.kind === 'bystander') {
         const blocking = repo === null ? held : held.filter(one => ownedOf(one).includes(repo))
         return { deny: repo === null
-          ? `CodeBook: ${what} reaches ${where}, and CodeBook run ${runs} is worked in this session on ${lease.held.join(', ')}, so the guard cannot tell it is not one of those. Push with a GitHub address or remote it can read, plainly: git -C <checkout> push <remote> <branch>. Held: ${holdersOf(blocking, now)}.`
+          ? `CodeBook: ${what} reaches ${where}, and CodeBook run ${runs} is worked in this session on ${lease.held.join(', ')}, so the guard cannot tell it is not one of those. Push with an address or remote it can read, plainly: git -C <checkout> push <remote> <branch>. Held: ${holdersOf(blocking, now)}.`
           : `CodeBook: ${what} reaches ${where}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session.${await branchSaid($, target)} This loop holds no run of its own. Only that run's worker (the agent that claimed it) pushes there while it is held; any other repository is not the guard's. Held: ${holdersOf(blocking, now)}. ${WAYS_OUT}` }
       }
       const may = lease.allowed.length > 0 ? lease.allowed.join(', ') : 'no repository (its brief names none)'
@@ -238,7 +239,7 @@ export async function guardRefusal($: EngineInterface, command: string, agentId:
     }
   }
   for (const comment of reading.comments) {
-    const refused = await commentRefusal($, lease, held, comment, now)
+    const refused = await commentRefusal($, lease, held, { ...comment, repo: repoNamed(comment.repo, env.get('GH_HOST')) ?? comment.repo }, now)
     if (refused !== null) return { deny: refused }
   }
   return null

@@ -4,6 +4,7 @@
 // with confidence they answer `null`, and the guard refuses rather than guesses.
 
 import type { CodebookClaim } from '../../types'
+import { addressOf } from '../shared/asking.mjs'
 
 /**
  * One push or pull request a command would make, and how to find the repository it reaches. A push's `remote` is null
@@ -34,44 +35,74 @@ export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; 
 export type Merge = { cwd: string | null; repo: string | null }
 
 /**
- * A review comment a command posts through `gh api` (run 3240): the repository its endpoint names, as `owner/name`, and
+ * A review comment a command posts through `gh api` (run 3240): the repository its endpoint names, as gh names it, and
  * for a review (`…/pulls/<n>/reviews`) what says whether it approves: its `event` field as written (null when none is
  * given) and its `--input` file (null when none), read from the folder it runs in.
  */
 export type Comment = { cwd: string | null; repo: string; endpoint: string; review: { event: string | null; input: string | null } | null }
 
-/** `github.com/owner/name` from any spelling of a GitHub remote (https, ssh, scp-like, with or without .git). */
-export function repoOf(remote: string): string | null {
-  const match = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/\s]+@)?(?:www\.)?github\.com(?::\d+)?[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(remote.trim())
-  if (match) return `${match[1]}/${match[2]}`.toLowerCase()
-  const bare = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(remote.trim())
-  return bare ? `${bare[1]}/${bare[2]}`.toLowerCase() : null
+/**
+ * The repository a git address reaches: `owner/name` on github.com, and with its host before it anywhere else
+ * (`ghe.example/owner/name`, `gitlab.com/group/sub/project`), as gh writes them. Two addresses are the same repository only
+ * when these are equal, so a port that is not the usual one stays in it. Null for what is no address or cannot be read
+ * with confidence. A password in the address is taken for github.com alone, where people already have one in their origin.
+ */
+export function repoOf(address: string): string | null {
+  const at = addressOf(address)
+  if (at === null) return null
+  const name = at.name.toLowerCase()
+  if (at.host === 'github.com') return at.port === '' && /^[\w.-]+\/[\w.-]+$/.test(name) ? name : null
+  return at.password ? null : `${at.host}${at.port && `:${at.port}`}/${name}`
 }
 
-/** The repositories a brief allows, as `owner/name`: `run_here.repositories` (G5b) or the one `repository` (G2). */
+/** The repository a gh command names: `owner/name` on `host` (where gh goes by itself), `host/owner/name`, or an address. */
+export function repoNamed(named: string, host = 'github.com'): string | null {
+  const text = named.trim()
+  if (/[:@]/.test(text)) return repoOf(text)
+  return repoOf(`https://${text.split('/').length === 2 ? `${host}/` : ''}${text}`)
+}
+
+/** Where a repository is, and what it is called there. */
+export function placeOf(repo: string): { host: string; name: string } {
+  const [host = '', ...name] = repo.split('/')
+  return name.length === 1 ? { host: 'github.com', name: repo } : { host, name: name.join('/') }
+}
+
+/**
+ * A repository a loop without a run reaches, or null when it may be one of the held runs' under a second name: the same
+ * owner and name at another host can be an SSH alias of it, or another port of the same server.
+ */
+export function toldApart(claims: CodebookClaim[], repo: string | null): string | null {
+  if (repo === null || claims.some(one => one.repos.includes(repo))) return repo
+  return claims.some(one => one.repos.some(held => placeOf(held).name === placeOf(repo).name)) ? null : repo
+}
+
+type Listed = { name?: string; full_name?: string; url?: string | null; default_branch?: unknown }
+
+/** A repository as a brief lists it. Its address says the host. Without one, the name is `owner/name` on github.com. */
+function listedRepo(one: unknown): string | null {
+  const listed = (typeof one === 'string' ? { name: one } : one) as Listed | null
+  if (listed?.url) return repoOf(listed.url)
+  const name = listed?.name ?? listed?.full_name ?? ''
+  return name.split('/').length === 2 ? repoNamed(name) : repoOf(name)
+}
+
+/** The repositories a brief allows, as repoOf names them: `run_here.repositories` (G5b) or the one `repository` (G2). */
 export function allowedOf(brief: unknown): string[] {
   const here = (brief as { run_here?: { repository?: unknown; repositories?: unknown } } | null)?.run_here
   const listed = Array.isArray(here?.repositories) ? here.repositories : here?.repository ? [here.repository] : []
-  const names = listed
-    .map(one => {
-      const repo = one as { name?: string; full_name?: string; url?: string } | string
-      if (typeof repo === 'string') return repoOf(repo)
-      return repoOf(repo.name ?? repo.full_name ?? '') ?? repoOf(repo.url ?? '')
-    })
-    .filter((name): name is string => name !== null)
-  return [...new Set(names)]
+  return [...new Set(listed.map(listedRepo).filter((name): name is string => name !== null))]
 }
 
-/** Each repository's default branch a brief names (`default_branch` on `repositories` and `repository`), by `owner/name`. */
+/** Each repository's default branch a brief names (`default_branch` on `repositories` and `repository`), as repoOf names it. */
 export function defaultsOf(brief: unknown): Record<string, string> {
   const here = (brief as { run_here?: { repository?: unknown; repositories?: unknown } } | null)?.run_here
   const listed = [...(Array.isArray(here?.repositories) ? here.repositories : []), ...(here?.repository ? [here.repository] : [])]
   const out: Record<string, string> = {}
   for (const one of listed) {
-    if (typeof one !== 'object' || one === null) continue
-    const repo = one as { name?: string; full_name?: string; url?: string; default_branch?: unknown }
-    const name = repoOf(repo.name ?? repo.full_name ?? '') ?? repoOf(repo.url ?? '')
-    if (name && typeof repo.default_branch === 'string' && repo.default_branch.trim() !== '') out[name] = repo.default_branch.trim()
+    const name = listedRepo(one)
+    const branch = (one as Listed | null)?.default_branch
+    if (name && typeof branch === 'string' && branch.trim() !== '') out[name] = branch.trim()
   }
   return out
 }
@@ -778,7 +809,7 @@ const GH_API_FLAGS = new Set(['-i', '--include', '--silent', '--verbose'])
 /**
  * One `gh api` write (its words after "api") read as a review comment, or null when it is anything else or cannot be
  * read with confidence: an endpoint other than REVIEW_ENDPOINT (or with an expansion in it), a method other than POST,
- * a whole-word expansion (`$args`, which may be any option), another host than github.com, an option it does not know,
+ * a whole-word expansion (`$args`, which may be any option), a `--hostname` that is no host, an option it does not know,
  * or a second endpoint. The caller then refuses it as before.
  */
 function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
@@ -786,6 +817,7 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
   let method: string | null = null
   let input: string | null = null
   let event: string | null = null
+  let host = ''
   for (let at = 0; at < raw.length; at++) {
     const word = raw[at] ?? ''
     if (/^\$(?:\w+|[@*#?!$-]|\{[^}]*\})$/.test(word)) return null
@@ -799,8 +831,9 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
     else if (word === '--input') input = raw[++at] ?? ''
     else if (word.startsWith('--input=')) input = word.slice('--input='.length)
     else if (word === '--hostname' || word.startsWith('--hostname=')) {
-      const host = word === '--hostname' ? raw[++at] ?? '' : word.slice('--hostname='.length)
-      if (!/^(?:www\.)?github\.com$/i.test(host)) return null
+      const named = word === '--hostname' ? raw[++at] ?? '' : word.slice('--hostname='.length)
+      if (!/^[a-z0-9.-]+$/i.test(named)) return null
+      host = `${named}/`
     } else if (GH_API_SHOWS.has(word)) at++
     else if (/^--(?:header|jq|template)=/.test(word) || /^-[Hqt]\S/.test(word) || GH_API_FLAGS.has(word)) continue
     else if (word.startsWith('-')) return null
@@ -817,9 +850,9 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
   }
   if (method !== null && method.toUpperCase() !== 'POST') return null
   const match = REVIEW_ENDPOINT.exec(endpoint ?? '')
-  if (!match || [match[1], match[2]].some(part => part === '.' || part === '..')) return null
-  const repo = repoOf(`${match[1]}/${match[2]}`)
-  if (repo === null) return null
+  if (!match) return null
+  const repo = `${host}${match[1]}/${match[2]}`.toLowerCase()
+  if (repoNamed(repo) === null) return null
   return { repo, endpoint: endpoint ?? '', review: match[3] === 'reviews' ? { event, input } : null }
 }
 
@@ -991,7 +1024,7 @@ export function readCommand(full: string): Reading | null {
     }
     for (const [name] of [...assigns, ...exports]) if (isRiskyGitVar(name)) isTainted = true
     for (const [name, value] of exports) if (name === 'GH_REPO') ghRepo = value
-    // GH_HOST sends `gh api` to another host, where `repos/<owner>/<name>` is not the GitHub repository it reads as.
+    // GH_HOST sends gh to another host, where `<owner>/<name>` is not the repository it reads as.
     if ([...assigns, ...exports].some(([name]) => name === 'GH_HOST')) ghHostSet = true
     // `GH_REPO=x gh …` sets it for that gh only; a bare `GH_REPO=x;` is not exported, so gh never sees it.
     const prefixGhRepo = assigns.find(([name]) => name === 'GH_REPO')?.[1] ?? null
@@ -1039,16 +1072,16 @@ export function readCommand(full: string): Reading | null {
       if (read.isUnreadable) return unreadable()
       if (read.ready) {
         makesReady = true
-        if (isLost) return unreadable()
+        if (isLost || ghHostSet) return unreadable()
         readies.push({ cwd, repo: read.ready.repo ?? prefixGhRepo ?? ghRepo })
       }
       if (read.other) checks.push({ kind: 'gh', name: read.other })
       if (read.pr) {
-        if (isLost) return unreadable()
+        if (isLost || ghHostSet) return unreadable()
         targets.push({ kind: 'pr', cwd, repo: read.pr.repo ?? prefixGhRepo ?? ghRepo, ...(ghRepoUnset ? { ghRepoUnset: true } : {}) })
       }
       if (read.merge) {
-        if (isLost) return unreadable()
+        if (isLost || ghHostSet) return unreadable()
         merges.push({ cwd, repo: read.merge.repo ?? prefixGhRepo ?? ghRepo })
       }
       if (read.comment) {

@@ -3,8 +3,8 @@
 // and the session's shell what those words mean, the way git and gh themselves would resolve them:
 //
 //   git push (no remote)         branch.<name>.pushRemote, then remote.pushDefault, then branch.<name>.remote, then origin
+//   git push <remote>            every push address of the remote (`git remote get-url --push --all`), whatever its name reads as
 //   git push <address>           url.<base>.pushInsteadOf, else url.<base>.insteadOf, applied to the address
-//   git push <remote>            every push address of the remote (`git remote get-url --push --all`, which applies them)
 //   gh pr create (no --repo)     GH_REPO, then `gh repo set-default` (remote.<name>.gh-resolved), then the only remote;
 //                                several remotes and no default: refused (gh itself would ask which one)
 //   git <alias>                  alias.<name>: refused when it runs a shell (`!…`) or reads as a push
@@ -12,14 +12,14 @@
 //                                extension (a program the guard cannot read): refused
 //   a script                     its file, its package.json script (with its pre/post scripts), a Makefile: refused
 //                                when its text reads as a push
-//   the session's environment    GH_REPO counts as gh's; GIT_DIR, GIT_WORK_TREE, GIT_CONFIG_* refuse a push
+//   the session's environment    GH_REPO and GH_HOST count as gh's; GIT_DIR, GIT_WORK_TREE, GIT_CONFIG_* refuse a push
 //
 // What cannot be looked up is refused: the guard only ever refuses, and never guesses where a push goes.
 
 import type { EngineInterface } from 'claude-code'
 
 import type { CodebookClaim } from '../../types'
-import { HOME_PREFIX, defaultBranchesOf, isPushLike, isRiskyGitVar, pushSpecOf, pushedOf, readCommand, repoOf, scriptPushes, sentBranchOf } from './guard'
+import { HOME_PREFIX, defaultBranchesOf, isPushLike, isRiskyGitVar, placeOf, pushSpecOf, pushedOf, readCommand, repoNamed, repoOf, scriptPushes, sentBranchOf } from './guard'
 import type { Check, Pushed, Target } from './guard'
 
 /** A reason to refuse, as the person reads it after "CodeBook: ". */
@@ -28,7 +28,7 @@ export type Refusal = { deny: string }
 /** The variables of the session's shell that can change where a push or pull request goes. */
 export type ShellEnv = Map<string, string>
 
-const WATCHED = ['GH_REPO', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY']
+const WATCHED = ['GH_REPO', 'GH_HOST', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY']
 
 /** A folder as the command sees it: absolute, with the home folder expanded and relative to the session's folder. */
 export async function folderOf($: EngineInterface, cwd: string | null): Promise<string> {
@@ -59,7 +59,7 @@ const CACHE_MS = 10 * 60 * 1000
 
 /**
  * The session shell as Claude Code's Bash sees it (it starts from the person's shell profile): the variables that can
- * change where a push goes (GH_REPO, GIT_*), its aliases and its function names. Asked of an interactive shell once
+ * change where a push goes (GH_REPO, GH_HOST, GIT_*), its aliases and its function names. Asked of an interactive shell once
  * every ten minutes, for at most five seconds (perl's alarm: macOS has no `timeout`); `ok` false when it did not
  * answer, and the hooks' own environment is all there is. Only those names and the aliases are kept.
  */
@@ -68,6 +68,7 @@ export async function shellState($: EngineInterface): Promise<Shell> {
   const env: ShellEnv = new Map()
   // The hooks' own environment first (each name literal: the runtime lists what a module reads).
   keep(env, 'GH_REPO', await $.env.get('GH_REPO'))
+  keep(env, 'GH_HOST', await $.env.get('GH_HOST'))
   keep(env, 'GIT_DIR', await $.env.get('GIT_DIR'))
   keep(env, 'GIT_WORK_TREE', await $.env.get('GIT_WORK_TREE'))
   keep(env, 'GIT_COMMON_DIR', await $.env.get('GIT_COMMON_DIR'))
@@ -195,11 +196,14 @@ async function configValue($: EngineInterface, dir: string, key: string): Promis
 
 const isAddress = (remote: string): boolean => remote.includes('/') || remote.includes(':')
 
-/** The repositories one remote or address reaches for a push, as `owner/name` (null for one that is not GitHub's). */
+/**
+ * The repositories one remote or address reaches for a push, as repoOf names them. git looks for a remote of that name
+ * first, also when the name has a slash in it or reads as an address.
+ */
 async function pushReaches($: EngineInterface, dir: string, remote: string): Promise<Array<string | null>> {
-  if (isAddress(remote)) return [repoOf(await rewritten($, dir, remote))]
   const urls = lines(await gitIn($, dir, ['remote', 'get-url', '--push', '--all', remote]))
-  return urls.length > 0 ? urls.map(url => repoOf(url)) : [null]
+  if (urls.length > 0) return urls.map(repoOf)
+  return [isAddress(remote) ? repoOf(await rewritten($, dir, remote)) : null]
 }
 
 /** A folder's git toplevel (a worktree's own folder), as git resolves it, or null when it is not a git checkout. */
@@ -259,28 +263,29 @@ export async function pushedFrom($: EngineInterface, target: Target): Promise<Pu
 }
 
 /**
- * The repositories a push or pull request reaches, as `owner/name` (null for one the guard cannot tell), or a refusal
+ * The repositories a push or pull request reaches, as repoOf names them (null for one the guard cannot tell), or a refusal
  * when the way it is set up cannot be read with confidence.
  */
 export async function reaches($: EngineInterface, target: Target, env: ShellEnv): Promise<Array<string | null> | Refusal> {
   const dir = await folderOf($, target.cwd)
   if (target.kind === 'push') {
-    const risky = [...env.keys()].filter(name => name !== 'GH_REPO' && isRiskyGitVar(name))
+    const risky = [...env.keys()].filter(isRiskyGitVar)
     if (risky.length > 0) return { deny: `this session's shell sets ${risky.join(', ')}, so git may push from or to somewhere else than the folder says. Unset ${risky.length === 1 ? 'it' : 'them'} for this session, then push again.` }
     // push.recurseSubmodules=on-demand / only makes a push reach each submodule's remote too.
     const recurse = await configValue($, dir, 'push.recurseSubmodules')
     if (recurse !== null && /^(?:on-demand|only)$/i.test(recurse)) return { deny: 'this repository pushes its submodules too (push.recurseSubmodules), where the guard cannot follow. Push with --recurse-submodules=no.' }
     return pushReaches($, dir, target.remote ?? (await defaultRemote($, dir)))
   }
-  if (target.repo) return [repoOf(target.repo)]
+  const host = env.get('GH_HOST')
+  if (target.repo) return [repoNamed(target.repo, host)]
   const fromEnv = target.ghRepoUnset ? undefined : env.get('GH_REPO')
-  if (fromEnv) return [repoOf(fromEnv)]
-  // gh's default repository for this folder (`gh repo set-default`): the remote marked "base", or a repository named.
+  if (fromEnv) return [repoNamed(fromEnv, host)]
+  // gh's default repository for this folder (`gh repo set-default`): the remote marked "base", or one named, on that remote's host.
   for (const line of lines(await gitIn($, dir, ['config', '--get-regexp', '^remote\\..*\\.gh-resolved$']))) {
     const [key = '', value = ''] = line.split(/\s+/)
     const name = key.replace(/^remote\./, '').replace(/\.gh-resolved$/, '')
-    if (value === 'base') return fetchReaches($, dir, name)
-    if (repoOf(value)) return [repoOf(value)]
+    const there = await fetchReaches($, dir, name)
+    return value === 'base' ? there : there.map(repo => repo && repoNamed(value, placeOf(repo).host))
   }
   const remotes = lines(await gitIn($, dir, ['remote']))
   if (remotes.length === 1) return fetchReaches($, dir, remotes[0] ?? 'origin')
@@ -290,7 +295,7 @@ export async function reaches($: EngineInterface, target: Target, env: ShellEnv)
 
 async function fetchReaches($: EngineInterface, dir: string, remote: string): Promise<Array<string | null>> {
   const urls = lines(await gitIn($, dir, ['remote', 'get-url', '--all', remote]))
-  return urls.length > 0 ? urls.map(url => repoOf(url)) : [null]
+  return urls.length > 0 ? urls.map(repoOf) : [null]
 }
 
 /** A file's text, at most 200 KB, or null when it cannot be read. */

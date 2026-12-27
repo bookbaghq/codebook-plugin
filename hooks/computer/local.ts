@@ -14,7 +14,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { CodebookCheckout } from '../../types'
-import { repoOf } from '../guard/guard'
+import { remoteOf } from '../shared/asking.mjs'
 
 export const COMPUTER_FILE = '.codebook/your-computer.json'
 export const RUNS_DEFAULT = 3
@@ -32,11 +32,8 @@ const empty = (): Computer => ({ version: 1, repositories: {}, factories: {} })
 
 /** A repository's key: its `owner/name`, lower case, from a name or any address of it. */
 export function repoKey(repository: string): string {
-  const text = repository.trim()
-  const github = repoOf(text)
-  if (github !== null) return github
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?[^/:]+(?::\d+)?\/(.+)$/i.exec(text) ?? /^(?:[^@/:]+@)?[A-Za-z0-9.-]+:(?!\/)(.+)$/.exec(text)
-  return (url?.[1] ?? text).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase()
+  const text = repository.trim().replace(/^(?:www\.)?github\.com\//i, '')
+  return (remoteOf(text)?.name ?? text).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase()
 }
 
 /** The folder a clone of the repository makes: its last name. */

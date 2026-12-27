@@ -24,9 +24,9 @@ const inMinutes = minutes => new Date(Date.now() + minutes * 60_000).toISOString
 const answered = (tool, input, answer, run) => afterCall({
   tool_name: `codebook__${tool}`, tool_input: input, tool_response: { content: JSON.stringify(answer), is_error: false, structured: answer }, run,
 })?.hookSpecificOutput.additionalContext ?? null
-const claim = (run, { id = 12, name = 'acme/payments', minutes = 30, ...more } = {}) => answered('claim_work', { run: id }, {
+const claim = (run, { id = 12, name = 'acme/payments', url = `https://github.com/${name}`, minutes = 30, ...more } = {}) => answered('claim_work', { run: id }, {
   run: id, lease: { fence: 3, expires_at: inMinutes(minutes) }, agent_monitoring: true, reporting_version: 2, native_usage_version: 1,
-  brief: { run_here: { execution: {}, may_change_code: true, repository: { name, default_branch: 'main' }, card_reference: { key: 'SD-7' } } }, ...more,
+  brief: { run_here: { execution: {}, may_change_code: true, repository: { name, url, default_branch: 'main' }, card_reference: { key: 'SD-7' } } }, ...more,
 }, run)
 const command = (text, run) => beforeCommand({ tool_name: 'computer_run', tool_input: { command: text }, run })?.hookSpecificOutput.permissionDecisionReason ?? null
 const complete = (run, input = {}) => beforeCall({ tool_name: 'codebook__complete_work', tool_input: { run: 12, fence: 3, outcome: 'pass', summary: 'Done.', ...input }, run })?.hookSpecificOutput.updatedInput
@@ -135,6 +135,22 @@ test('the repository guard: only the run\'s repository, plainly, on its own bran
   assert.match(command('git push https://github.com/acme/payments.git x', helper()), /that run works there/)
   assert.equal(command('git push https://github.com/acme/other.git main', helper()), null, 'another repository is its own business')
   assert.match(beforeCommand({ tool_name: 'run_command', tool_input: { command: 'git push' }, run: lead() }).hookSpecificOutput.permissionDecisionReason, /run 12/)
+})
+
+test('the repository guard: a repository on a GitHub Enterprise server is reached there and nowhere else', () => {
+  claim(lead(), { url: 'https://ghe.example/acme/payments' })
+  for (const fine of [
+    'git push https://ghe.example/acme/payments.git codebook/SD-7-fix', 'git push git@ghe.example:acme/payments.git codebook/SD-7-fix',
+    'gh pr create --draft --repo ghe.example/acme/payments --title x', 'gh api repos/acme/payments/pulls/5/comments --hostname ghe.example -f body=x',
+  ]) assert.equal(command(fine, lead()), null, fine)
+  for (const [text, why] of [
+    ['git push https://github.com/acme/payments.git codebook/SD-7-fix', /reaches acme\/payments, and the run may only reach ghe\.example\/acme\/payments\. Push plainly: git push https:\/\/ghe\.example\/acme\/payments\.git/],
+    ['git push acme/payments codebook/SD-7-fix', /does not name its repository/], ['gh pr create --draft --repo acme/payments', /reaches acme\/payments/],
+    ['git push https://ghe.example/acme/payments.git main', /default branch main/], ['git push https://ghe.example.evil.example/acme/payments.git x', /reaches ghe\.example\.evil\.example/],
+    ['gh api repos/acme/payments/pulls/5/comments -f body=x', /comments on acme\/payments/],
+  ]) assert.match(command(text, lead()) ?? 'allowed', why, text)
+  assert.match(command('git push https://ghe.example/acme/payments.git x', helper()), /that run works there/)
+  assert.match(command('git push git@work:acme/payments.git x', helper()), /may be a second address of ghe\.example\/acme\/payments/)
 })
 
 test('a claim that ran out holds nothing, a renewed one is kept, and a short one is said once', () => {

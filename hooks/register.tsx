@@ -17,6 +17,7 @@ import type { CodebookActive, CodebookWatch } from '../types'
 import { factoryCommand } from './command'
 import { hearFolder } from './computer/local'
 import { sessionSaid } from './connector/connector'
+import { LOADS } from './shared/calls.mjs'
 import { refusalText, staleToolNote } from './shared/notes.mjs'
 import { versionNote, versionStarted } from './connector/version'
 import { claimsKey, confirmHeld, droppedSaid, heldNow } from './guard/claims'
@@ -173,7 +174,9 @@ export const register: Register = on => {
       return ran
     }
     const isRead = OWN_READS.has(tool)
-    const data = await payloadOf($, ran, !ran.isError && (name === 'claim_work' || name === 'complete_work'))
+    // What the plugin has to read also when it is too large to hand over: a claim, and in the main conversation a guide.
+    const reads = name === 'claim_work' || name === 'complete_work' || (!e.agentId && LOADS.includes(name))
+    const data = await payloadOf($, ran, !ran.isError && reads)
     if (!ran.isError && !isRead && !USAGE_CALLS.includes(name)) void flushUsage($)
     if (ran.isError) {
       // A refusal for an argument sent as a string: the session's tool list is older than the server's (SD-392).

@@ -28,7 +28,7 @@ function session(on: On, files: Record<string, string> = {}) {
     if (argv[0] === 'git' && argv[1] === '-C') {
       const [a, b] = argv.slice(3)
       if (a === 'remote' && b === undefined) return out('origin\n') as never
-      if (a === 'remote' && b === 'get-url') return out(`${APP}\n`) as never
+      if (a === 'remote' && b === 'get-url') return (argv.at(-1) === 'origin' ? out(`${APP}\n`) : out('', 2)) as never
       if (a === 'symbolic-ref') return out('main\n') as never
       if (a === 'rev-parse' && b === '--git-path') return out('.git/hooks\n') as never
       return out('', 1) as never
@@ -183,6 +183,8 @@ test('gh api review comments are read with the repository their endpoint names',
     expect([command, reading?.targets, reading?.comments.map(one => one.repo)]).toEqual([command, [], ['bookbaghq/codebook-app']])
   }
   expect(readCommand(`gh api ${OWN_REPO}/pulls/12/reviews -f event=APPROVE`)?.comments[0]?.review).toEqual({ event: 'APPROVE', input: null })
+  // On another host it is that host's repository.
+  expect(readCommand(`gh api ${OWN_REPO}/pulls/12/comments --hostname ghe.example.com -f body=x`)?.comments.map(one => one.repo)).toEqual(['ghe.example.com/bookbaghq/codebook-app'])
   // Anything else written through the API, or a comment the guard cannot attribute, is still not read.
   for (const command of [
     `gh api ${OWN_REPO}/pulls/12/comments -X PATCH -f body=x`,
@@ -193,7 +195,7 @@ test('gh api review comments are read with the repository their endpoint names',
     'gh api repos/$OWNER/codebook-app/pulls/12/comments -f body=x',
     'gh api repos/{owner}/{repo}/pulls/12/comments -f body=x',
     `gh api ${OWN_REPO}/pulls/12/comments?x=1 -f body=x`,
-    `gh api ${OWN_REPO}/pulls/12/comments --hostname ghe.example.com -f body=x`,
+    `gh api ${OWN_REPO}/pulls/12/comments --hostname $HOST -f body=x`,
     `GH_HOST=ghe.example.com gh api ${OWN_REPO}/pulls/12/comments -f body=x`,
     `gh api ${OWN_REPO}/pulls/12/comments $ARGS`,
     `gh api ${OWN_REPO}/pulls/12/comments -f body="$(cat review.md)"`,
