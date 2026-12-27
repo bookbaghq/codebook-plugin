@@ -1,6 +1,10 @@
 ---
 name: change-factory
 description: "Change how a CodeBook factory works: its workflows, columns, stations, agents and their skills, instructions, what a station must produce, where a story goes next, handoffs, plugins and settings. Use when somebody asks to add, change, move or switch something in the factory itself, not when they ask for something to be built."
+license: MIT
+compatibility: "Claude Code, Codex or OpenAgent with the CodeBook plugin, a CodeBook account and access to the internet."
+metadata:
+  author: Bookbag
 ---
 
 # Change the factory

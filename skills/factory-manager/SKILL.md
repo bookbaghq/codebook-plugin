@@ -1,6 +1,10 @@
 ---
 name: factory-manager
 description: "Manage CodeBook factory work in this session: an existing Run here story, an explicit factory request, or a code/PR change in a checkout identified by checkout_factory as factory work. Delegate stations, route finished work and follow approvals. Read-only questions need no story; honor an explicit instruction to work outside the factory."
+license: MIT
+compatibility: "Claude Code, Codex or OpenAgent with the CodeBook plugin, a CodeBook account and access to the internet. Git for work on code."
+metadata:
+  author: Bookbag
 ---
 
 # CodeBook factory manager

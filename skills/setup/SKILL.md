@@ -1,6 +1,10 @@
 ---
 name: setup
 description: "Set up CodeBook on this computer: sign in, find the factory for this folder, say where its code is, and choose its workflow. Use after the CodeBook plugin is installed, when a CodeBook call is refused for sign-in, when a factory's folder is missing or moved, or when somebody asks how to begin with CodeBook."
+license: MIT
+compatibility: "Claude Code or Codex with the CodeBook plugin, a CodeBook account and access to the internet. Python 3 for the checks in Codex."
+metadata:
+  author: Bookbag
 ---
 
 # Set up CodeBook
