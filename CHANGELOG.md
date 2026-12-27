@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.31 (2026-12-27)
+
+- The Codex helper allows 210 seconds for a single CodeBook reply. A request can wait for both the connector quota and the manager quota, then finish the approved action without resubmission.
+
 ## 0.68.30 (2026-12-27)
 
 - The Codex helper waits up to two minutes for the original CodeBook reply. This leaves time for a full minute of rate limiting and the approved action. Timed-out writes are never sent again automatically.
