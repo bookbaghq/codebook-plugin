@@ -1,6 +1,6 @@
-# CodeBook for Claude Code, Codex and AgentSmith
+# CodeBook for Claude Code, Codex and OpenAgent
 
-CodeBook is the factory's record and rulebook; this plugin is how Claude Code, Codex and AgentSmith work its stations.
+CodeBook is the factory's record and rulebook; this plugin is how Claude Code, Codex and OpenAgent work its stations.
 
 CodeBook keeps the stories, the stations, the rules and what each run did. It runs no agent of its own (since
 12 December 2026): every agent station is worked by your session, in your own checkout on your computer, on your own
@@ -15,14 +15,14 @@ For a dedicated Codex manager on your signed-in ChatGPT plan, see the [local Cod
 How the package is put together, and what each program can do, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 In a connected checkout, the first question for each new coding job is **Use the factory for this?**
-Claude Code, Codex and AgentSmith wait for your answer before asking about scope, the workflow or a build folder.
+Claude Code, Codex and OpenAgent wait for your answer before asking about scope, the workflow or a build folder.
 Choose **No** to work directly. Choose **Yes** to start the factory workflow.
 When the factory has several workflows, the next question is **Which workflow is this for?** Your answer holds for the session.
 An explicit choice covers the job and its follow-ups. Reading code and working an already assigned station skip the question.
 
-### Checking CodeBook and SkillBook in Codex
+### Checking CodeBook and Skillboard in Codex
 
-The trusted CodeBook SessionStart hook runs the bundled checker with `--ensure` at startup and resume, before the first model turn. It checks the official release and the signed-in CodeBook and SkillBook catalogs. The conversation receives the verified version and tool counts or a short description of what did not pass. No model call is needed to start the check. Once Codex loads the trusted hooks, an already-open chat that missed startup catches up on its next prompt. The plugin stores a per-session release marker without the prompt. It skips duplicate checks after success and waits at least a minute before retrying a failure on a later prompt.
+The trusted CodeBook SessionStart hook runs the bundled checker with `--ensure` at startup and resume, before the first model turn. It checks the official release and the signed-in CodeBook and Skillboard catalogs. The conversation receives the verified version and tool counts or a short description of what did not pass. No model call is needed to start the check. Once Codex loads the trusted hooks, an already-open chat that missed startup catches up on its next prompt. The plugin stores a per-session release marker without the prompt. It skips duplicate checks after success and waits at least a minute before retrying a failure on a later prompt.
 
 For a deeper read-only check, run `python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --full-catalog` from an up-to-date installation. This compares the names of CodeBook tools and arguments, including which arguments are required. A difference may mean the service or the current host is ahead of the installed release. Check the live schema before using a changed tool. Only the core checks inspect selected field types. The comparison makes no factory changes.
 
@@ -40,7 +40,7 @@ python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --factory FACTORY_ID --wor
 
 The first command reads the official Git marketplace release and the live OAuth catalogs. The second can install or upgrade only CodeBook from its official marketplace. It rechecks the installed version, keeps disabled or pinned installs as they are, and never downgrades. The third also compares connected workflow folder IDs across both services. No check moves a skill, writes a story, grants access or accepts a question. A failure to check the release leaves catalog verification available. Exit 1 indicates a release issue and exit 2 a connection, schema or folder issue.
 
-The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. SkillBook serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection. If it is missing, set it up once with `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. Complete sign-in if prompted. Use `codex mcp login skillbook` only if it still needs authentication. Leave working connections in place.
+The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. Skillboard serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection. If your existing skillbook connection uses the previous address, update its URL to https://app.skillboard.work/mcp and sign in again. If it is missing, set it up once with `codex mcp add skillbook --url https://app.skillboard.work/mcp`. Complete sign-in if prompted. Use `codex mcp login skillbook` only if it still needs authentication. Leave working connections in place.
 
 ### Current tools in Codex
 
@@ -209,11 +209,11 @@ Look for **codebook@codebook**, a version number, **user** scope and **enabled**
 
 You can also install in one shell command with `claude plugin install codebook --marketplace bookbaghq/codebook-plugin`, or enter `/plugin install codebook --marketplace bookbaghq/codebook-plugin` at the Claude Code prompt. In the **Code** view of Claude Desktop, open **+ → Plugins → Add marketplace**, enter `bookbaghq/codebook-plugin`, then add **codebook**. User scope makes the plugin available across your projects.
 
-### In AgentSmith
+### In OpenAgent
 
-An owner or admin opens **Plugins** and installs **CodeBook**. Then connect your CodeBook account and switch the plugin on for an agent, on the agent's own **Plugins** tab. AgentSmith reads this repository itself and takes each new version by itself, so there is nothing to update by hand.
+An owner or admin opens **Plugins** and installs **CodeBook**. Then connect your CodeBook account and switch the plugin on for an agent, on the agent's own **Plugins** tab. OpenAgent reads this repository itself and takes each new version by itself, so there is nothing to update by hand.
 
-An agent there gets the skills, the factory worker and the governance reviewer as helper agents, all of CodeBook's tools, and the plugin's hooks. It has its factory and its workflow from AgentSmith. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
+An agent there gets the skills, the factory worker and the governance reviewer as helper agents, all of CodeBook's tools, and the plugin's hooks. It has its factory and its workflow from OpenAgent. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
 
 ### In Codex
 
@@ -566,7 +566,7 @@ useful, never a gate.
    Claude, which asks you in the chat with the likely answers; what the request, the code and the workflow already
    answer it does not ask, and writes into the story as an assumption. Then it writes the stories.
 3. **No story writer?** Claude says so in one line, writes the stories itself this time, and offers to add one. On
-   your yes it looks at the agents your factory already has, then SkillBook, then writes a new one; it
+   your yes it looks at the agents your factory already has, then Skillboard, then writes a new one; it
    says which it picked, installs it and adds its station first in the flow. The
    first change asks Bookbag for one more permission ("Change your factories' agents and stations").
 4. **A story writer that cannot research**: this time a read-only sub-agent researches for it. Claude offers to add a
@@ -600,7 +600,7 @@ Runs already underway keep their original instructions.
 
 **Sharing workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see
 the current folders. With owner approval, use `connect_workflow_skills { factory, workflow, folder }` to link
-an existing folder. For a folder in another writable SkillBook factory, pass its `target_factory_id` too.
+an existing folder. For a folder in another writable Skillboard factory, pass its `target_factory_id` too.
 Use `new_folder_name` to create a folder instead. The new link is the default for new skills. Existing files
 and other workflows keep their links. To remove one link, confirm its ID and use
 `connect_workflow_skills { factory, workflow, disconnect }` with that ID. Re-read the workflow to verify the change.
@@ -624,7 +624,7 @@ Each product owns one thing, by the owner's decision of 25 Nov 2026:
 - MadeBook supplies only the policy and approval constraints configured for this factory. The **MadeBook** button on the workflow switches it, and you choose there when it runs. While its guardrail **Compare story risk with code risk** is on, MadeBook asks for the rating on the story, and the manager answers through CodeBook.
 - TokenFox supplies measurement: whether agents and changes produce better results.
 
-**Every change behind a feature flag.** Switch **Feature flags** on with its button on a workflow, or ask the manager to. From then on Codex, Claude Code or AgentSmith does this for each change there: it downloads [FlagBook's SDK](https://flagbook.work/sdk) when the repository has none, looks for a flag it can use again, makes one before it writes the code, tests with the flag on and off, and saves where the flag is in the code (`find_flags`, `create_flag`, `save_flag_code`, `retire_flag`). A station that writes code cannot pass without it, or without a reason why nobody can notice the change. The flag is on in testing and off in production, and you release it in FlagBook. There is no key to paste. Off, agents are told nothing about flags.
+**Every change behind a feature flag.** Switch **Feature flags** on with its button on a workflow, or ask the manager to. From then on Codex, Claude Code or OpenAgent does this for each change there: it downloads [FlagBook's SDK](https://flagbook.work/sdk) when the repository has none, looks for a flag it can use again, makes one before it writes the code, tests with the flag on and off, and saves where the flag is in the code (`find_flags`, `create_flag`, `save_flag_code`, `retire_flag`). A station that writes code cannot pass without it, or without a reason why nobody can notice the change. The flag is on in testing and off in production, and you release it in FlagBook. There is no key to paste. Off, agents are told nothing about flags.
 
 **Check the audience.** In a factory using FlagBook, read `factory_guide` with `connection: "flagbook"` first. When the built-in service lists `get_flag`, call it through `use_connection` with the exact factory and flag key. Check Testing and Production separately. The audience operations are `release`, `switch_off` and `roll_back`. Read the chosen tool's input schema before calling. Always name the environment. Supply the workflow in the tool arguments when choosing a destination. For a different factory, include its exact ID as `expected_factory` when changing an audience. Recheck the destination if it changes before approval. A change requires both CodeBook run and manage permissions, the factory manager role and the owner's decision for the exact request. FlagBook applies its own release rules too. Read the result with `get_flag` after a change or a lost response. Never blindly repeat a write.
 
@@ -687,7 +687,7 @@ story, approving, sending back and changing a factory still go through your prom
 | `hooks/` | Claude Code: the Factory pane, `/factory`, the questions, what changed with every story, the guard on pushes. |
 | `hooks/shared/` | What all three programs use, in plain JavaScript. |
 | `.codex-plugin/`, `codex/`, `.agents/plugins/` | Codex: the manifest, the hook, the marketplace. |
-| `.agentsmith-plugin/` | AgentSmith: the hooks and a note for its agents. |
+| `.agentsmith-plugin/` | OpenAgent: the hooks and a note for its agents. |
 | `.claude-plugin/`, `types/` | Claude Code: the manifest, the marketplace, the icon and the pane's state. |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
 | `scripts/` | The local Codex manager and its usage reporter. |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover or call one current CodeBook or SkillBook tool from a local Codex conversation."""
+"""Discover or call one current CodeBook or Skillboard tool from a local Codex conversation."""
 import argparse
 import json
 import os
@@ -14,7 +14,7 @@ Host, Hold = manager["Host"], manager["Hold"]
 
 SERVERS = {
     "codebook": ("CodeBook", "https://app.codebook.work/mcp"),
-    "skillbook": ("SkillBook", "https://skills.bookbag.ai/mcp"),
+    "skillbook": ("Skillboard", "https://app.skillboard.work/mcp"),
 }
 
 
