@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.16 (2026-12-27)
+
+- Check the nested activity fields for monitored usage, completion and standalone job reports. Refresh stale discovery once without replaying writes.
+- Support shared SkillBook folders and agents using the same skill. Remove the retired workflow move argument from the checks and guidance.
+
 ## 0.68.15 (2026-12-26)
 
 - Codex can report measured tool durations and context compactions for monitored station claims that enable each measurement. A compaction arriving after the final token reading survives an interruption and retry.

@@ -24,8 +24,8 @@ export function hostGuidance(tool, reply) {
     const choose = Array.isArray(reply.folders)
       ? 'choose an eligible folder by ID or name a new one.'
       : 'list destinations with workflow_skills { factory, workflow, include_folders: true }.'
-    return 'To change a connected workflow’s folder within the same factory, ' + choose +
-      ' Use connect_workflow_skills with owner approval. Set move_from to the workflow’s current folder_id to guard against a stale selection. SkillBook moves the existing skills and their history and unlinks the old folder. Do not recreate the skills.'
+    return 'To share a SkillBook folder, ' + choose +
+      ' Use connect_workflow_skills with owner approval. For a folder in another writable factory, pass target_factory_id. The new folder becomes the default for new skills. Existing skills stay in place. Use disconnect with a folder ID to unlink it from this workflow only.'
   }
   if (tool === 'lessons' && Array.isArray(reply.waiting) && reply.waiting.length) {
     return 'For a read-only check, explain the destinations and leave suggestions pending. For an authorized decision, use goes_to: "code" for a preventive check, test or fix and goes_to: "manager" for a private operating preference. Use decide_lesson with goes_to: "skill" for how one agent works, with owner approval. Use goes_to: "every_agent" for facts every station needs in Factory memory. Use goes_to: "nowhere" with a reason to dismiss a suggestion.'

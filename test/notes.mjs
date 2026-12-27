@@ -13,13 +13,14 @@ test('guide discovery delegates to the server and handles missing skills or cons
   assert.match(hostGuidance('factory_guide', { assignment: 'planning', state: 'ready', agent: { instructions: 'x' } }), /frozen brief/)
 })
 
-test('a connected workflow can discover destinations and move its skills with owner approval', () => {
+test('a workflow can share folders without moving skills', () => {
   const note = reply => hostGuidance('workflow_skills', reply)
   const workflows = [{ connected: true, folder_id: 'f1', name: 'untrusted' }]
   assert.match(note({ workflows }), /include_folders: true.*connect_workflow_skills.*owner approval/)
   const choose = note({ workflows, folders: [{ id: 'f2', name: 'untrusted', use: 'empty' }] })
-  assert.match(choose, /eligible folder by ID.*new one.*moves the existing skills.*history.*unlinks the old folder/)
-  assert.match(choose, /move_from.*folder_id.*stale/)
+  assert.match(choose, /eligible folder by ID.*new one.*target_factory_id.*disconnect/)
+  assert.match(choose, /default for new skills.*existing skills stay/i)
+  assert.doesNotMatch(choose, /move_from/)
   assert.doesNotMatch(choose, /include_folders|untrusted/)
   for (const reply of [
     { repository: 'org/repo', skills: [] }, { workflows: [{ connected: false }], folders: [] },
