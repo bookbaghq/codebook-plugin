@@ -205,6 +205,11 @@ Codex MCP startup results where the host exposes them. Tool failures alone never
 Send `verification` on `complete_work` for checks run against a known commit. Include the full
 `commit_sha` and `checks` with a check type, status and numeric metrics. Check `verification_queued`
 and the station’s delivery status before taking further action. CodeBook owns retries.
+Only checks of type tests accept verification.checks[].suite. Omit it or use one of unit, integration, regression, snapshot, golden, model_based, differential.
+If the claim supports cases, use `verification.cases[].suite` for a descriptive label such as
+`ownership-preview`. For example, a unit check can have `suite: "unit"` while its cases share
+the name of the feature.
+
 On claims with `verification_contract.harness: true`, use `verification.harness` for the executor
 of the checks, such as `agentsmith`. Keep `activity.agent` with the Claude Code or Codex session
 that held the lease. Omit the separate harness field on other claims.
