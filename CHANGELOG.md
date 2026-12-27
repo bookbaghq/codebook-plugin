@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.28 (2026-12-27)
+
+- Codex now reports missing or incompatible tools for creating skills, approving edits and reading the released version. The check inspects tool definitions without submitting changes.
+- Document how to create a skill through CodeBook and verify publication from Codex or Claude Code.
+
 ## 0.68.27 (2026-12-27)
 
 - Check the shared skill file arguments and publish action against the live CodeBook catalog.

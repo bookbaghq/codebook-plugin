@@ -42,6 +42,8 @@ The first command reads the official Git marketplace release and the live OAuth 
 
 The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. Skillboard serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection.
 
+The check also verifies the tool definitions for creating an agent, approving a proposed edit and reading the released skill. It checks the Skillboard tools for finding, opening, creating and changing skills. A passing check confirms the connection and tool definitions. Write access still depends on the account and workflow.
+
 ### Connect Skillboard
 
 Use the server name `skillboard` in each client. If it already connects at `https://app.skillboard.work/mcp` under that name, skip setup.
@@ -630,12 +632,34 @@ a fact that belongs in Factory memory. Check `skill_change.state` on a skill cha
 change is not live. After `released`, refresh `agent_versions { factory, agent }` to verify what new runs use.
 Runs already underway keep their original instructions.
 
+**Creating a workflow skill from Codex or Claude Code.** Confirm the destination with
+`workflow_skills` and look for an existing skill first. With the owner's permission,
+call `create_agent` with the factory, workflow, name, specialty and the instructions
+in `skill`. This immediately adds an agent and saves its skill in the workflow's
+default Skillboard folder. No station assignment is needed. For example, ask the client
+
+> In my QA workflow, check for a release helper. If there is none, show me the
+> destination folder and ask before creating an unassigned helper whose skill
+> says “Return ALPHA when asked for the test marker.” Show me the Skillboard release.
+
 **Editing a shared skill file.** Read the current text with `agent { factory, agent, file }`.
 Use `edit_agent` with action `publish`, the assigned agent and skill IDs, numeric Skillboard
 `skill_version`, the relative path and an exact `before` passage that occurs once.
 Use `after` for the replacement. A claimed station includes its own run and fence.
-Follow the owner approval process for that exact change. Verify the resulting release state
-before assuming a new run can use the change. Refresh a stale read before preparing a new edit.
+When CodeBook asks for owner approval, show the owner the exact edit. If the
+client shows only a question number, look it up in `needs_you` and verify
+`proposed_action` against the requested file, version and text. Use the question
+number and the owner's answer with `answer_question`. Approval executes the
+saved action once. Do not repeat `edit_agent`. Check `action.ok` and
+`action.result.skill_change.state`. Only `released` confirms publication.
+Read `agent` again and use Skillboard's `open_skill` with the returned `skill_id`
+and warehouse. Compare the version and edited passage. Skillboard's instructions
+include the file header. CodeBook's editable text excludes it.
+
+If the version changed, read the file again and get approval for any new proposal.
+If a call loses its response, check the saved question and current release before
+doing anything else. In Claude Code, [check which connector is visible](#claude-code-shows-only-the-claudeai-connector)
+if the plugin tools are missing.
 
 **Sharing workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see
 the current folders. With owner approval, use `connect_workflow_skills { factory, workflow, folder }` to link
