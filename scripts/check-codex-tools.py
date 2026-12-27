@@ -23,7 +23,11 @@ ACTIVITY_TOOLS = ("report_native_usage", "complete_work", "report_agent_job")
 
 EXPECTED = {
     "codebook": {
-        "workflow_skills": {"include_folders": "boolean"},
+        "workflow_skills": {"include_folders": "boolean", "folder": "string", "skill_id": "string", "file": "string"},
+        "write_skill": {"factory": "string", "workflow": "string", "folder": "string", "action": "string",
+                        "title": "string", "description": "string", "instructions": "string",
+                        "skill_id": "string", "skill_version": "integer", "files": "array",
+                        "run": "integer", "fence": "integer", "owner_approval": "integer"},
         "connect_workflow_skills": {"target_factory_id": "string", "disconnect": "string", "owner_approval": "integer"},
         "create_agent": {"factory": "string", "workflow": "string", "name": "string",
                          "specialty": "string", "skill": "string"},
@@ -34,7 +38,7 @@ EXPECTED = {
         "suggest_memory": {}, "lessons": {}, "decide_lesson": {},
         "agent": {"factory": "string", "agent": "string", "file": "string"}, "agent_versions": {}, "factory_memory": {},
         "edit_agent": {"factory": "string", "agent": "string", "action": "string",
-                       "skill_id": "string", "skill_version": "integer", "path": "string",
+                       "skill_id": "string", "skill_version": "integer", "path": "string", "add_file": "boolean",
                        "before": "string", "after": "string", "run": "integer", "fence": "integer"},
     },
     "skillboard": {
@@ -63,6 +67,15 @@ def missing(key, tools):
                 problems.append(f"{name}.{field}")
         if key == "codebook" and name == "edit_agent" and "publish" not in properties.get("action", {}).get("enum", []):
             problems.append("edit_agent.action.publish")
+        if key == "codebook" and name == "write_skill":
+            actions = properties.get("action", {}).get("enum", [])
+            for action in ("create", "publish"):
+                if action not in actions:
+                    problems.append(f"write_skill.action.{action}")
+            file_fields = properties.get("files", {}).get("items", {}).get("properties", {})
+            for field in ("path", "text", "before", "after"):
+                if file_fields.get(field, {}).get("type") != "string":
+                    problems.append(f"write_skill.files.{field}")
         if key == "codebook" and name in ACTIVITY_TOOLS:
             activity = properties.get("activity", {}).get("properties", {})
             for field, kind in ACTIVITY_FIELDS.items():
