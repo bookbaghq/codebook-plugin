@@ -1,7 +1,7 @@
 {
   "add_station": ["factory!","workflow","name!","agent!","first","after","instructions","owner_approval"],
   "add_workflow": ["factory!","name!","template","owner_approval"],
-  "agent": ["factory!","agent!"],
+  "agent": ["factory!","agent!","file"],
   "agent_report_targets": [],
   "agent_versions": ["factory!","agent!","compare"],
   "alert_action": ["factory!","alert!","action!"],
@@ -34,7 +34,7 @@
   "delete_memory": ["factory!","memory!","confirm_title!"],
   "delete_work_order": ["factory!","order!","confirm_title!"],
   "discard_proposal": ["proposal!","factory","stories","reason"],
-  "edit_agent": ["factory!","agent!","action","name","specialty","skill","role","for","version_name","notes","version","revision","owner_approval"],
+  "edit_agent": ["factory!","agent!","action","skill_id","skill_version","path","before","after","run","fence","name","specialty","skill","role","for","version_name","notes","version","revision","owner_approval"],
   "edit_factory": ["factory!","name","description"],
   "edit_station": ["factory!","workflow","station!","name","instructions","contract","agent","handoffs","revision","on_pass","on_fail","max_tries","first","after","owner_approval"],
   "edit_workflow": ["factory!","workflow!","name!","owner_approval"],

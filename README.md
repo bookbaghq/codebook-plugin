@@ -630,6 +630,13 @@ a fact that belongs in Factory memory. Check `skill_change.state` on a skill cha
 change is not live. After `released`, refresh `agent_versions { factory, agent }` to verify what new runs use.
 Runs already underway keep their original instructions.
 
+**Editing a shared skill file.** Read the current text with `agent { factory, agent, file }`.
+Use `edit_agent` with action `publish`, the assigned agent and skill IDs, numeric Skillboard
+`skill_version`, the relative path and an exact `before` passage that occurs once.
+Use `after` for the replacement. A claimed station includes its own run and fence.
+Follow the owner approval process for that exact change. Verify the resulting release state
+before assuming a new run can use the change. Refresh a stale read before preparing a new edit.
+
 **Sharing workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see
 the current folders. With owner approval, use `connect_workflow_skills { factory, workflow, folder }` to link
 an existing folder. For a folder in another writable Skillboard factory, pass its `target_factory_id` too.

@@ -19,6 +19,7 @@ def status(key, **changes):
     tools = {name: {"name": name, "inputSchema": {"properties": {k: {"type": v} for k, v in fields.items()}}}
              for name, fields in check["EXPECTED"][key].items()}
     if key == "codebook":
+        tools["edit_agent"]["inputSchema"]["properties"]["action"] = {"type": "string", "enum": ["update", "publish"]}
         for name in ("report_native_usage", "complete_work", "report_agent_job"):
             activity = tools[name]["inputSchema"]["properties"]["activity"]
             props = {k: {"type": v} for k, v in check["ACTIVITY_FIELDS"].items()}
@@ -37,6 +38,17 @@ def host_for(*servers):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_shared_file_edits_require_read_path_publish_action_and_claim_fields(self):
+        tools = status("codebook")["tools"]
+        self.assertEqual(check["missing"]("codebook", tools), [])
+        del tools["agent"]["inputSchema"]["properties"]["file"]
+        fields = tools["edit_agent"]["inputSchema"]["properties"]
+        fields["action"]["enum"].remove("publish")
+        del fields["fence"]
+        fields["skill_version"]["type"] = "string"
+        self.assertCountEqual(check["missing"]("codebook", tools),
+                              ["agent.file", "edit_agent.fence", "edit_agent.skill_version", "edit_agent.action.publish"])
+
     def test_checks_both_directions_and_presence_not_order(self):
         expected = {"flag": ["name!", "run"], "old": []}
         actual = {"extra": {}, "flag": {"inputSchema": {"properties": {"name": {}, "story": {}}}}}

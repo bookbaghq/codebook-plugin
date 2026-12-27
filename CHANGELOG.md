@@ -5,6 +5,7 @@ not yet in a released version.
 
 ## 0.68.27 (2026-12-27)
 
+- Check the shared skill file arguments and publish action against the live CodeBook catalog.
 - Explain valid test categories and descriptive case labels before the worker submits verification.
 
 ## 0.68.26 (2026-12-27)
