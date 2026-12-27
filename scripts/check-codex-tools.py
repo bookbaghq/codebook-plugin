@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Codex's live CodeBook and SkillBook tools. No workflow or skill writes."""
+"""Verify Codex's live CodeBook and Skillboard tools. No workflow or skill writes."""
 import argparse
 import json
 import os
@@ -158,13 +158,13 @@ def folders(host, factory, workflow):
     for folder_id in ids:
         places = [p["id"] for p in data["factories"] if any(i["id"] == folder_id for i in p["tree"])]
         if len(places) != 1:
-            raise Hold("Check that CodeBook and SkillBook use the same warehouse.")
+            raise Hold("Check that CodeBook and Skillboard use the same warehouse.")
         groups.setdefault(places[0], set()).add(folder_id)
     for place, wanted in sorted(groups.items()):
         tree = read(host, "skillbook", "list_skill_folders", {**scope, "factory": place})["factory"]["tree"]
         if not wanted <= {f["id"] for f in tree}:
             raise Hold("The two services returned different folder IDs.")
-    print("PASS CodeBook and SkillBook returned the same connected folder IDs.")
+    print("PASS CodeBook and Skillboard returned the same connected folder IDs.")
 
 
 def main():

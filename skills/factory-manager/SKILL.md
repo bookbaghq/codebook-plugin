@@ -11,7 +11,7 @@ metadata:
 
 Respect the person’s tool list before any fallback check. When commands are excluded, use only the permitted tools. Skip scripts and unlisted help chapters. Report unavailable evidence without widening access. For read-only checks that allow commands, omit `--ensure`.
 
-In local Codex, use the automatic CodeBook and SkillBook startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. Continue the assignment with the available tools.
+In local Codex, use the automatic CodeBook and Skillboard startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. Continue the assignment with the available tools.
 
 CodeBook keeps the factory. This session does the work. **How to use CodeBook comes from CodeBook itself**, in short chapters, so it is always as new as the factory. This skill says when to open which, and what is different in this program.
 

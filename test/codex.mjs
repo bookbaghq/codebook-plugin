@@ -157,7 +157,7 @@ test('a failed or incomplete check never reports success or exposes command outp
   for (const result of [{status: 0, stdout: partial}, {status: 2, stdout: partial, stderr: 'PRIVATE'}, {status: 1, stdout: ''}, {error:{code:'ENOENT'}}]) {
     const note = checkAtStart({}, () => result)
     assert.doesNotMatch(note, /passed|PRIVATE/)
-    assert.match(note, /SkillBook connection|Python 3/)
+    assert.match(note, /Skillboard connection|Python 3/)
   }
 })
 

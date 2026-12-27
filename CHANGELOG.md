@@ -3,9 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
-## 0.68.20 (2026-12-27)
+## 0.68.21 (2026-12-27)
 
 - The three skills say their licence, what they need and who made them, in the fields of the open Agent Skills format. Programs that show these can say it before a skill is used.
+
+## 0.68.20 (2026-12-27)
+
+- Use the Skillboard MCP endpoint for shared skills. Reconnect the skillbook server at https://app.skillboard.work/mcp if it still uses the former address.
 
 ## 0.68.19 (2026-12-27)
 
