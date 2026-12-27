@@ -244,7 +244,7 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
         if (first.get("type") != "session_meta" or meta.get("id") != thread or born is False
                 or (roots and not within(meta.get("cwd"), roots))):
             return
-        for line in codex_helpers.own_rows(stream, thread, meta):
+        for line in codex_helpers.reconciled_rows(codex_helpers.own_rows(stream, thread, meta), thread):
             if not line.endswith("\n"):
                 break
             if (active and expires and not finished and switches.get("compactions")

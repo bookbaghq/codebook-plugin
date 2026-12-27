@@ -195,6 +195,10 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
     For that worker only, EOF or interruption can seal the last confirmed reading."""
     starts = {}
     recovered_items = []
+    switches = {}
+    if attempt and reporting_v2 and attempt.get("activity_measurements"):
+        import codex_usage
+        switches = codex_usage.measurement_switches(attempt["activity_measurements"])
     started = ended = None
     measured_at = None
     expires = attempt.get("expires") if attempt else None
@@ -214,7 +218,7 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
     baseline = None
     active = observed = matched = prior_turn = completed = False
     with rollout(path) as stream:
-        for line in stream:
+        for line in codex_helpers.reconciled_rows(stream, thread):
             if not line.endswith("\n") and attempt:
                 break
             prefix = line[:320]
@@ -251,7 +255,13 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
                     codex_helpers.spawn(starts, item, thread, started)
                     at = unix_ms(row.get("timestamp"))
                     if reporting_v2 and expires and started and at and started <= at <= expires:
-                        recovered_items.append(tool_event(item))
+                        event = tool_event(item)
+                        if switches.get("active_seconds") or switches.get("tool_timings"):
+                            duration = codex_usage.tool_duration(item.get("duration"))
+                            event["duration_ms"] = duration
+                            if switches.get("active_seconds") and observed_tools([event]):
+                                event["interval"] = codex_usage.tool_interval(payload, duration, started, at)
+                        recovered_items.append(event)
                 if (row.get("type") == "event_msg" and payload.get("thread_id") == thread
                         and payload.get("turn_id") == turn and item.get("type") == "McpToolCall"
                         and item.get("server") == "codebook" and item.get("status") == "completed"
@@ -361,6 +371,12 @@ def turn_usage(path, thread, turn, activity=None, reporting_v2=False, reply_deci
             tools = observed_tools(recovered_items)
             if tools:
                 activity["tools"] = tools
+        if switches and recovered_items:
+            extra = codex_usage.observed_activity(recovered_items, switches)
+            # Keep the live host's tools. Attach timings only to an identical list of calls.
+            if extra.pop("tools", None) != activity.get("tools"):
+                extra.pop("tool_timings", None)
+            activity.update(extra)
         failed = activity.get("requests", {}).get("errors", 0)
         if cost and not failed and (attempt or completed):
             cost.attach(activity)

@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paired_git
 import native_usage
+import codex_usage
 import codex_helpers
 import command_receipts
 
@@ -954,6 +955,9 @@ class Manager:
             if decisions:
                 pending[key]["reply_decisions"] = decisions
             pending[key]["reporting_v2"] = True
+            switches = codex_usage.measurement_switches(worker.get("activity_measurements"))
+            if switches and worker.get("native_usage_version") == 1:
+                pending[key]["activity_measurements"] = switches
             if worker.get("activity_cost_source") is True:
                 pending[key]["activity_cost_source"] = True
             host = self.development_hosts.get(self.route_key(target["route"])) if target.get("route") else self.host
@@ -1112,6 +1116,7 @@ class Manager:
                             "native_usage_version": active.get("native_usage_version"), "expires": active.get("expires"),
                             "usage_queued": active.get("usage_queued", False),
                             "agent_monitoring": active.get("agent_monitoring", False), "reporting_version": active.get("reporting_version"),
+                            "activity_measurements": active.get("activity_measurements"),
                             "activity_cost_source": active.get("activity_cost_source") is True}
                     self.state["notices"][active["key"]]["done"] = True
                     self.state.pop("active")
@@ -1314,6 +1319,7 @@ class Manager:
             worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
             worker["reporting_version"] = receipt.get("reporting_version")
             worker["activity_cost_source"] = receipt.get("activity_cost_source") is True
+            worker["activity_measurements"] = codex_usage.measurement_switches(receipt.get("activity_measurements"))
             worker["native_fence"] = fence
             self.record("Recorded this native thread's station claim.")
             return receipt
@@ -1341,6 +1347,7 @@ class Manager:
             worker["agent_monitoring"] = receipt.get("agent_monitoring") is True
             worker["reporting_version"] = receipt.get("reporting_version")
             worker["activity_cost_source"] = receipt.get("activity_cost_source") is True
+            worker["activity_measurements"] = codex_usage.measurement_switches(receipt.get("activity_measurements"))
             journal.update(claim="held", fence=fence)
             self.record("Recorded the paired worker's station fence.")
             return receipt
@@ -1503,6 +1510,7 @@ class Manager:
                 active.update(native_fence=receipt["lease"]["fence"], dispatch="submitting",
                               native_usage_version=receipt.get("native_usage_version"),
                               expires=native_usage.unix_ms(receipt["lease"].get("expires_at")),
+                              activity_measurements=codex_usage.measurement_switches(receipt.get("activity_measurements")),
                               activity_cost_source=receipt.get("activity_cost_source") is True,
                               agent_monitoring=receipt.get("agent_monitoring") is True, reporting_version=receipt.get("reporting_version"))
                 if (item.get("route") or {}).get("git_pairing"):
