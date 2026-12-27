@@ -47,13 +47,37 @@ def tool_duration(raw):
     return ms if ms <= 1_000_000_000 else None
 
 
+def tool_interval(payload, duration, start, at):
+    """Require matching host clocks and a complete interval inside this claim."""
+    begin, end = payload.get("started_at_ms"), payload.get("completed_at_ms")
+    if (type(begin) is int and type(end) is int and start <= begin < end <= at
+            and duration is not None and duration > 0 and abs(end - begin - duration) <= 1):
+        return begin, end
+
+
+def active_millis(items):
+    """Only observed tool execution. Concurrent tools share the same clock."""
+    total = through = 0
+    for begin, end in sorted(item["interval"] for item in items if item.get("interval")):
+        total += max(0, end - max(begin, through))
+        through = max(through, end)
+    return total
+
+
 def observed_activity(items, switches):
     tools = native_usage.observed_tools(items)
     activity = {"tools": tools} if tools else {}
     if switches.get("compactions"):
-        count = sum(item.get("type") == "contextCompaction" for item in items)
+        # Some hosts persist both an item and a rollover record for the
+        # same compaction. Use the larger observation, never add the two.
+        windows = {item["window"] for item in items if item.get("type") == "rolloutCompaction"}
+        count = max(len(windows), sum(item.get("type") == "contextCompaction" for item in items))
         if count:
             activity["compactions"] = count
+    if switches.get("active_seconds"):
+        elapsed = active_millis(items)
+        if 0 < elapsed <= 31 * 86400000:
+            activity["active_seconds"] = elapsed / 1000
     if switches.get("tool_timings") and tools:
         names = {tool["name"] for tool in tools}
         timings = []
@@ -223,6 +247,20 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
         for line in codex_helpers.own_rows(stream, thread, meta):
             if not line.endswith("\n"):
                 break
+            if (active and expires and not finished and switches.get("compactions")
+                    and '"compacted"' in line[:180]):
+                marker = json.loads(line)
+                if marker.get("type") == "compacted":
+                    # Desktop's rollover record can contain the prior conversation.
+                    # Keep only a local marker, never its message or replacement history.
+                    data = marker.get("payload")
+                    at = native_usage.unix_ms(marker.get("timestamp"))
+                    if (isinstance(data, dict) and at and started and started <= at <= expires
+                            and data.get("thread_id", thread) == thread and data.get("turn_id", turn) == turn):
+                        window = data.get("window_id")
+                        if isinstance(window, str) and window:
+                            items.append({"type": "rolloutCompaction", "window": window})
+                    continue
             if not any(k in line for k in ('"turn_context"', '"event_msg"', '"session_meta"')):
                 continue
             if '"event_msg"' in line and not any(k in line for k in (
@@ -359,6 +397,8 @@ def reports(path, thread, since=0, roots=(), markers=None, resolve_helper=None):
                         event = native_usage.tool_event(item)
                         if switches.get("tool_timings"):
                             event["duration_ms"] = tool_duration(item.get("duration"))
+                        if switches.get("active_seconds") and native_usage.observed_tools([event]):
+                            event["interval"] = tool_interval(p, tool_duration(item.get("duration")), started, at)
                         items.append(event)
             elif kind == "token_count":
                 info = p.get("info") or {}

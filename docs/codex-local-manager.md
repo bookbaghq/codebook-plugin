@@ -174,6 +174,13 @@ connector ID. A hosted connector reply must carry CodeBook's server identity. Af
 turn, a later turn must present a matching successful
 fenced operation before counting resumes. An intervening conversation stays out.
 
+Starting in 0.68.17, claims that request active seconds get the combined time of completed
+tools with a recorded duration and matching start and end times inside the lease. Overlapping
+intervals count once. This is a lower bound on agent work. Gaps, model time and missing
+measurements stay out. The compaction switch covers both completed compaction items and
+desktop window changes. When both formats occur, the larger count avoids counting the
+same event twice and can miss a change if each format is incomplete. No summary is sent.
+
 For monitored Codex claims, each reading includes counts of completed tool calls, failures
 and denials observed within the lease. An interrupted run can report a tool result even if
 no new model request followed it. Recovery requires at least one confirmed token reading
