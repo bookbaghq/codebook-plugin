@@ -205,6 +205,11 @@ Codex MCP startup results where the host exposes them. Tool failures alone never
 Send `verification` on `complete_work` for checks run against a known commit. Include the full
 `commit_sha` and `checks` with a check type, status and numeric metrics. Check `verification_queued`
 and the station’s delivery status before taking further action. CodeBook owns retries.
+Only checks of type tests accept verification.checks[].suite. Omit it or use one of unit, integration, regression, snapshot, golden, model_based, differential.
+If the claim supports cases, use `verification.cases[].suite` for a descriptive label such as
+`ownership-preview`. For example, a unit check can have `suite: "unit"` while its cases share
+the name of the feature.
+
 On claims with `verification_contract.harness: true`, use `verification.harness` for the executor
 of the checks, such as `agentsmith`. Keep `activity.agent` with the Claude Code or Codex session
 that held the lease. Omit the separate harness field on other claims.
@@ -624,6 +629,13 @@ to change how one agent works. The change applies to this workflow by default. U
 a fact that belongs in Factory memory. Check `skill_change.state` on a skill change. A `waiting` or `draft`
 change is not live. After `released`, refresh `agent_versions { factory, agent }` to verify what new runs use.
 Runs already underway keep their original instructions.
+
+**Editing a shared skill file.** Read the current text with `agent { factory, agent, file }`.
+Use `edit_agent` with action `publish`, the assigned agent and skill IDs, numeric Skillboard
+`skill_version`, the relative path and an exact `before` passage that occurs once.
+Use `after` for the replacement. A claimed station includes its own run and fence.
+Follow the owner approval process for that exact change. Verify the resulting release state
+before assuming a new run can use the change. Refresh a stale read before preparing a new edit.
 
 **Sharing workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see
 the current folders. With owner approval, use `connect_workflow_skills { factory, workflow, folder }` to link

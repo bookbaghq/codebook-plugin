@@ -28,7 +28,9 @@ EXPECTED = {
         "install_agent": {"another": "boolean"},
         **{name: {"activity": "object"} for name in ACTIVITY_TOOLS},
         "suggest_memory": {}, "lessons": {}, "decide_lesson": {},
-        "agent_versions": {}, "edit_agent": {}, "factory_memory": {},
+        "agent": {"file": "string"}, "agent_versions": {}, "factory_memory": {},
+        "edit_agent": {"action": "string", "skill_id": "string", "skill_version": "integer", "path": "string",
+                       "before": "string", "after": "string", "run": "integer", "fence": "integer"},
     },
     "skillboard": {
         "list_skill_folders": {"factory": "string"},
@@ -49,6 +51,8 @@ def missing(key, tools):
         for field, kind in fields.items():
             if properties.get(field, {}).get("type") != kind:
                 problems.append(f"{name}.{field}")
+        if key == "codebook" and name == "edit_agent" and "publish" not in properties.get("action", {}).get("enum", []):
+            problems.append("edit_agent.action.publish")
         if key == "codebook" and name in ACTIVITY_TOOLS:
             activity = properties.get("activity", {}).get("properties", {})
             for field, kind in ACTIVITY_FIELDS.items():

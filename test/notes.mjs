@@ -3,6 +3,7 @@
 //   node --test test/notes.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import { governanceNote, hostGuidance } from '../hooks/shared/notes.mjs'
 
 test('guide discovery delegates to the server and handles missing skills or consent', () => {
@@ -106,4 +107,18 @@ test('read-only guidance keeps pending lessons separate from saved facts', () =>
   const advice = hostGuidance('lessons', { waiting: [{ title: 'untrusted' }] })
   assert.match(advice, /read-only.*pending.*"code".*"manager".*"skill".*"every_agent".*"nowhere"/)
   assert.doesNotMatch(advice, /untrusted/)
+})
+
+test('workers know which suite values are accepted before sending a report', () => {
+  const claim = { brief: { run_here: { execution: {} } }, agent_monitoring: true, reporting_version: 2 }
+  const basic = hostGuidance('claim_work', claim)
+  const cases = hostGuidance('claim_work', { ...claim, verification_contract: { cases: true } })
+  const worker = readFileSync(new URL('../agents/factory-worker.md', import.meta.url), 'utf8')
+  for (const note of [basic, cases, worker]) {
+    assert.ok(note.includes('Only checks of type tests accept verification.checks[].suite'))
+    assert.ok(note.includes('unit, integration, regression, snapshot, golden, model_based, differential'))
+  }
+  for (const note of [cases, worker]) assert.ok(note.includes('verification.cases[].suite for descriptive labels'))
+  assert.ok(!basic.includes('verification.cases'))
+  assert.ok(!hostGuidance('claim_work', { ...claim, agent_monitoring: false }).includes('.suite'))
 })
