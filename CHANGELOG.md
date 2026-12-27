@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.30 (2026-12-27)
+
+- The Codex helper waits up to two minutes for the original CodeBook reply. This leaves time for a full minute of rate limiting and the approved action. Timed-out writes are never sent again automatically.
+
 ## 0.68.29 (2026-12-27)
 
 - Verify the current shared skill read and publication tools, including additions to an existing agent skill. Preflight only reads tool definitions.

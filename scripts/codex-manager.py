@@ -183,7 +183,7 @@ class Host:
         # A connector round trip can include server startup and OAuth renewal.
         # Wait for the original reply, never send a second request on timeout.
         connector = method == "mcpServer/tool/call" and params.get("server") == "codebook"
-        end = time.monotonic() + (65 if connector else 30)
+        end = time.monotonic() + (120 if connector else 30)
         while time.monotonic() < end:
             try:
                 msg = self.answers.get(timeout=max(0, end-time.monotonic()))
