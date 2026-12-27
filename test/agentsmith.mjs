@@ -7,7 +7,7 @@ import beforeCall from '../.agentsmith-plugin/before-call.mjs'
 import beforeCommand from '../.agentsmith-plugin/before-command.mjs'
 import beforeEnd from '../.agentsmith-plugin/before-end.mjs'
 import onShorter from '../.agentsmith-plugin/on-shorter.mjs'
-import { claims, guides, helpers, since, together, stations } from '../.agentsmith-plugin/runs.mjs'
+import { claims, guides, helpers, pending, since, together, stations } from '../.agentsmith-plugin/runs.mjs'
 
 const at = path => new URL(`../${path}`, import.meta.url)
 const json = path => JSON.parse(readFileSync(at(path), 'utf8'))
@@ -22,7 +22,7 @@ const helper = (count = 1, id = 'ra_1_h1') => ({ id, helper: 'codebook:factory-w
 const inMinutes = minutes => new Date(Date.now() + minutes * 60_000).toISOString()
 
 const answered = (tool, input, answer, run) => afterCall({
-  tool_name: `codebook__${tool}`, tool_input: input, tool_response: { content: JSON.stringify(answer), is_error: false, structured: answer }, run,
+  tool_name: `codebook__${tool}`, tool_input: input, tool_use_id: 'call-' + input.run, tool_response: { content: JSON.stringify(answer), is_error: false, structured: answer }, run,
 })?.hookSpecificOutput.additionalContext ?? null
 const claim = (run, { id = 12, name = 'acme/payments', url = `https://github.com/${name}`, minutes = 30, ...more } = {}) => answered('claim_work', { run: id }, {
   run: id, lease: { fence: 3, expires_at: inMinutes(minutes) }, agent_monitoring: true, reporting_version: 2, native_usage_version: 1,
@@ -31,7 +31,7 @@ const claim = (run, { id = 12, name = 'acme/payments', url = `https://github.com
 const command = (text, run) => beforeCommand({ tool_name: 'computer_run', tool_input: { command: text }, run })?.hookSpecificOutput.permissionDecisionReason ?? null
 const complete = (run, input = {}) => beforeCall({ tool_name: 'codebook__complete_work', tool_input: { run: 12, fence: 3, outcome: 'pass', summary: 'Done.', ...input }, run })?.hookSpecificOutput.updatedInput
 
-beforeEach(() => { claims.length = 0; helpers.clear(); stations.clear(); guides.clear() })
+beforeEach(() => { claims.length = 0; pending.clear(); helpers.clear(); stations.clear(); guides.clear() })
 
 test('the manifest names files, skills and tools that exist', () => {
   const manifest = json('.agentsmith-plugin/plugin.json')
@@ -180,4 +180,51 @@ test('CodeBook\'s decisions bring the same notes as in Claude Code', () => {
   assert.match(answered('workflow_skills', {}, { workflows: [{ connected: true }] }, lead()), /include_folders: true.*owner approval/)
   assert.match(answered('decide_lesson', {}, { went_to: 'skill', skill_change: { state: 'draft' } }, lead()), /draft.*not live.*agent_versions/)
   assert.equal(answered('list_factories', {}, { factories: [] }, lead()), null)
+})
+
+test('a confirmed wait releases only its own claim and allows a fast reply under a new fence', () => {
+  const ask = (input, answer, run = helper()) => answered('request_person', input, answer, run)
+  const input = { run: 12, fence: 3 }
+  const waiting = { run: 12, asked: true, status: 'waiting_human', state: 'waiting_for_manager' }
+  claim(helper())
+  claim(lead())
+  assert.equal(claims[0].agentId, helper().id)
+  assert.equal(ask(input, waiting, lead()), null)
+  ask({ ...input, fence: 2 }, waiting)
+  ask(input, { ...waiting, run: 44 })
+  ask(input, { ...waiting, asked: false })
+  ask(input, { ...waiting, status: 'external' })
+  assert.equal(claims.length, 1)
+  assert.match(ask(input, waiting), /Stop this run.*manager/)
+  assert.equal(beforeEnd({ run: helper() }), null)
+  assert.equal(helpers.size, 0)
+  claim(helper(4), { lease: { fence: 4, expires_at: inMinutes(8) } })
+  ask(input, waiting)
+  answered('complete_work', input, { run: 12, recorded: true }, helper())
+  answered('complete_work', { run: 12, fence: 4 }, { run: 12, recorded: false }, helper())
+  assert.equal(complete(helper(5), { fence: 4 }).activity.turns, 1)
+  assert.match(ask({ ...input, fence: 4 }, { ...waiting, state: 'waiting_for_person' }), /ask the person/)
+  assert.equal(claims.length, 0)
+})
+
+test('one claim per loop includes in-flight calls without blocking independent helpers', () => {
+  const start = (run, id = 12) => beforeCall({ tool_name: 'codebook__claim_work', tool_use_id: 'call-' + id, tool_input: { run: id }, run })
+  assert.equal(start(lead()), null)
+  assert.equal(start(lead(), 13)?.hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(start(helper(), 14), null)
+  afterCall({ tool_name: 'codebook__claim_work', tool_input: {run: 12}, tool_use_id: 'call-12', tool_response: {is_error: true}, run: lead() })
+  assert.equal(start(lead(), 13), null)
+  claim(lead(), { id: 13 })
+  assert.equal(start(lead(), 15)?.hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(complete(helper(), {run: 13}), undefined)
+})
+
+test('the manager keeps personal questions separate from skill loading and approval', () => {
+  const note = readFileSync(at('.agentsmith-plugin/host.md'), 'utf8')
+  for (const id of ['plan-story','resume-work','verify-delivery','review-lessons']) assert.ok(note.includes('codebook:' + id), id)
+  const row = { delivery: 'chat', on_you: true, answer_args: { factory: 'f1', kind: 'escalation', question: 2 }, question: 'untrusted' }
+  const advice = answered('needs_you', {}, { view: 'person', items: [row] }, lead())
+  assert.match(advice, /one open decision.*answer_args/)
+  assert.doesNotMatch(advice, /untrusted/)
+  assert.match(answered('story_status', {}, { resume: {next_read: 'needs_you'} }, lead()), /current audience/)
 })

@@ -3,13 +3,19 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
-## 0.69.1 (2026-12-27)
+## 0.69.3 (2026-12-27)
 
 - The repository guard reads every remote the rest of the plugin reads: GitHub over SSH on port 443, a GitHub Enterprise server, and GitLab with nested groups. Before, a worker there could not push at all.
 - A repository is now its host and its name. A brief for `acme/shop` on another server no longer allows `acme/shop` on github.com, and `GH_HOST` and `--hostname` count.
 - The guard no longer takes `https://other.example#@github.com/acme/shop.git` for GitHub, and it asks git where a remote goes also when the remote's name looks like a repository.
 - A command that only writes files is no longer refused for the words in them. Text that goes to a file with `cat` or `tee` runs nothing, so the guard leaves it out; a script handed to `bash` or `python3` is refused only when something in it pushes, or opens or merges a pull request.
 - A factory guide over 50,000 characters is remembered. The next story brings only what changed in the factory, not the whole guide again.
+
+## 0.69.2 (2026-12-27)
+
+- In OpenAgent (AgentSmith), a confirmed personal or manager question releases the helper’s claim. Ending that helper no longer asks it to complete a paused station.
+- Prevent overlapping claims in one agent or helper. Protect a fresh claim from stale replies and keep station usage with the helper that claimed it.
+- Add [OpenAgent instructions](docs/story-workflows.md#openagent-and-agentsmith) for the four skills, settings questions and plugin updates.
 
 ## 0.69.0 (2026-12-27)
 

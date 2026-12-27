@@ -251,6 +251,8 @@ An owner or admin opens **Plugins** and installs **CodeBook**. Then connect your
 
 An agent there gets the skills, the factory worker and the governance reviewer as helper agents, all of CodeBook's tools, and the plugin's hooks. It has its factory and its workflow from OpenAgent. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
 
+See [OpenAgent and AgentSmith](docs/story-workflows.md#openagent-and-agentsmith) for live questions, helper handoffs and updates.
+
 ### In Codex
 
 ```bash
