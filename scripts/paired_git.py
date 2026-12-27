@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import selectors
+import ssl
 import subprocess
 import sys
 import time
@@ -151,13 +152,30 @@ def declaration(status, assignment, fence, route):
             "worktree": name, "ref": check_ref("refs/heads/" + (row.get("branch") or ""))}
 
 
+def transfer_context():
+    context = ssl.create_default_context()
+    if sys.platform == "darwin":
+        defaults = ssl.get_default_verify_paths()
+        # A python.org installation can lack its optional root bundle. Never
+        # override a selected store, including an explicit but invalid one.
+        if (not defaults.cafile and not defaults.capath and
+                defaults.openssl_cafile_env not in os.environ and defaults.openssl_capath_env not in os.environ
+                and context.cert_store_stats()["x509_ca"] == 0):
+            context.load_verify_locations(cafile="/etc/ssl/cert.pem")
+    return context
+
+
 def post(url, data, headers, expected_type, timeout):
     # A dedicated TLS connection has no environment proxy, cookies, redirects or credential helper.
     target = urlsplit(url)
     require(target.netloc == "app.codebook.work" and target.scheme == "https" and not target.query and not target.fragment
             and re.fullmatch("/kanban/api/run-here-git/[0-9a-f]{32}", target.path), "Invalid private Git transfer URL.")
     deadline = time.monotonic()+timeout
-    conn = http.client.HTTPSConnection(target.hostname, timeout=timeout)
+    try:
+        context = transfer_context()
+    except OSError:
+        raise Unavailable("The operator cannot load its TLS trust store. Check the Python CA bundle.") from None
+    conn = http.client.HTTPSConnection(target.hostname, timeout=timeout, context=context)
     try:
         conn.request("POST", target.path, body=data, headers=headers)
         sock = conn.sock
@@ -174,6 +192,8 @@ def post(url, data, headers, expected_type, timeout):
                 return bytes(body), reply.headers.get("X-CodeBook-Git-Receipt")
             body.extend(chunk)
             require(len(body) <= REPLY_LIMIT, "The private Git response exceeds the native size limit.")
+    except ssl.SSLCertVerificationError:
+        raise Unavailable("CodeBook TLS certificate verification failed. Check the operator's CA bundle before retrying.") from None
     except (OSError, http.client.HTTPException, ValueError):
         raise Unavailable("The private Git transfer was interrupted; inspect its recorded outcome.") from None
     finally:

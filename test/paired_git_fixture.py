@@ -26,6 +26,37 @@ def rejected(code, fn):
 
 def exercise(api):
     native, manager_type = api["paired_git"], api["Manager"]
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    defaults = SimpleNamespace(cafile=None, capath=None, openssl_cafile_env="SSL_CERT_FILE", openssl_capath_env="SSL_CERT_DIR")
+    with patch.object(native.sys, "platform", "darwin"), patch.object(native.ssl, "get_default_verify_paths", return_value=defaults), \
+            patch.object(native.ssl, "create_default_context") as create, patch.dict(os.environ, {}, clear=True):
+        ctx = create.return_value
+        ctx.cert_store_stats.return_value = {"x509_ca": 0}
+        assert native.transfer_context() is ctx
+        ctx.load_verify_locations.assert_called_once_with(cafile="/etc/ssl/cert.pem")
+        ctx.load_verify_locations.reset_mock()
+        for key in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+            with patch.dict(os.environ, {key: "operator-selected"}):
+                native.transfer_context()
+        defaults.capath = "selected"
+        native.transfer_context()
+        defaults.capath, defaults.cafile = None, "selected"
+        native.transfer_context()
+        defaults.cafile = None
+        ctx.cert_store_stats.return_value = {"x509_ca": 1}
+        native.transfer_context()
+        ctx.load_verify_locations.assert_not_called()
+    bad = Mock()
+    bad.request.side_effect = native.ssl.SSLCertVerificationError("private details")
+    with patch.object(native.http.client, "HTTPSConnection", return_value=bad):
+        try:
+            native.post(native.ORIGIN + "a" * 32, b"", {}, "application/octet-stream", 1)
+            raise AssertionError("certificate failure accepted")
+        except native.Unavailable as error:
+            assert "TLS certificate" in str(error) and "private" not in str(error)
+        bad.request.assert_called_once()
+        bad.close.assert_called_once()
     scope = {"factory": "test-factory", "workflow": "wf1"}
     branch = "codebook/SD-12"
     signer = """

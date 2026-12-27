@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.25 (2026-12-27)
+
+- Use the macOS system certificate bundle for paired Git only when Python has no configured trust store or CA roots. Keep operator-selected stores and report certificate failures separately from interrupted transfers.
+
 ## 0.68.24 (2026-12-27)
 
 - Keep the claim hook’s exact tool name when Claude Code checks its type.
