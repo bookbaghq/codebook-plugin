@@ -20,14 +20,25 @@ const MONTH_MS = 30 * 24 * 3600 * 1000
 
 function answer(event, data) {
   const folder = join(data, 'conversations')
-  const file = join(folder, `${String(event.session_id).replace(/[^\w-]/g, '_')}.json`)
+  const match = /^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(_qa_oauth_verification)?(?:__|[._]))(\w+)$/.exec(event.tool_name ?? '')
+  const tool = match?.[2]
+  const primary = join(folder, `${String(event.session_id).replace(/[^\w-]/g, '_')}.json`)
+  const qa = primary + '.qa'
+  const file = match?.[1] ? qa : primary
   const kept = () => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return {} } }
   const keep = (value) => { mkdirSync(folder, { recursive: true }); writeFileSync(file, JSON.stringify(value)) }
   const say = (...lines) => {
     const text = lines.filter(Boolean).join('\n')
     return text ? { hookSpecificOutput: { hookEventName: event.hook_event_name, additionalContext: text } } : null
   }
-  const forget = () => { const { workflow } = kept(); if (existsSync(file)) keep(workflow ? { workflow } : {}) }
+  const forget = () => {
+    for (const path of [primary, qa]) {
+      if (!existsSync(path)) continue
+      let workflow
+      try { workflow = JSON.parse(readFileSync(path, 'utf8')).workflow } catch { /* discard a partial guide */ }
+      writeFileSync(path, JSON.stringify(workflow ? { workflow } : {}))
+    }
+  }
 
   if (event.hook_event_name === 'PostCompact') { forget(); return null }
 
@@ -51,7 +62,7 @@ function answer(event, data) {
     )
   }
 
-  const tool = String(event.tool_name).replace(/^mcp__codex_apps__codebook(?:__|[._])/, 'mcp__codebook__').split('__').at(-1)
+  if (!tool) return null
   const input = event.tool_input ?? {}
   if (event.hook_event_name === 'PreToolUse') {
     // Never grant or rewrite a claim. A reservation can only deny an overlap.

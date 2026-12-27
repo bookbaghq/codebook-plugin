@@ -12,8 +12,10 @@ const renewals = new Set(['heartbeat_work', 'run_tasks', 'run_note', 'run_artifa
 
 export function trackClaim(folder, event, tool, reply) {
   const pre = event.hook_event_name === 'PreToolUse'
-  if (!/^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(?:__|[._]))/.test(event.tool_name)) return
-  if (tool !== 'claim_work' && (pre || (!renewals.has(tool) && tool !== 'complete_work'))) return
+  // One counter stream per thread, even across connectors. A receipt can only
+  // release the reservation belonging to the connector that issued it.
+  const qa = event.tool_name.startsWith('mcp__codex_apps__codebook_qa_oauth_verification')
+  if (tool !== 'claim_work' && (pre || (!renewals.has(tool) && tool !== 'complete_work' && tool !== 'request_person'))) return
   const { run, fence } = event.tool_input ?? {}
   if (!Number.isSafeInteger(run) || run < 1 || !event.session_id) return
   const id = createHash('sha256').update(JSON.stringify([event.session_id, event.agent_id || null])).digest('hex')
@@ -37,7 +39,7 @@ export function trackClaim(folder, event, tool, reply) {
       const now = Date.now()
       if (held && held.until <= now) held = null
       function save(value) {
-        writeFileSync(file + '.tmp', JSON.stringify(value), { mode: 0o600 })
+        writeFileSync(file + '.tmp', JSON.stringify({ ...value, qa }), { mode: 0o600 })
         renameSync(file + '.tmp', file)
       }
       if (pre) {
@@ -45,7 +47,7 @@ export function trackClaim(folder, event, tool, reply) {
         save({ run, until: now + 120000 })
         return
       }
-      if (held && held.run !== run) return
+      if (held && (held.run !== run || Boolean(held.qa) !== qa)) return
       if (tool === 'claim_work') {
         if (reply?.run === run && reply.where === 'here' && Number.isSafeInteger(reply.lease?.fence) && reply.lease.fence > 0) {
           const until = Date.parse(reply.lease.expires_at)
@@ -56,6 +58,8 @@ export function trackClaim(folder, event, tool, reply) {
         return
       }
       if (!held?.fence || fence !== held.fence || reply?.run !== run) return
+      if (tool === 'request_person' && reply.asked === true && reply.status === 'waiting_human' &&
+          ['waiting_for_manager', 'waiting_for_person'].includes(reply.state)) rmSync(file, { force: true })
       if (tool === 'complete_work' && reply.recorded === true && reply.where === 'here' &&
           ['completed', 'failed', 'blocked'].includes(reply.status)) rmSync(file, { force: true })
       if (renewals.has(tool) && reply.lease?.fence === fence) {

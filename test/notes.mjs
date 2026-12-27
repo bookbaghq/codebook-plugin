@@ -122,3 +122,16 @@ test('workers know which suite values are accepted before sending a report', () 
   assert.ok(!basic.includes('verification.cases'))
   assert.ok(!hostGuidance('claim_work', { ...claim, agent_monitoring: false }).includes('.suite'))
 })
+
+test('a wait stops the run and an addressed question keeps its exact target without echoing text', () => {
+  const wait = { asked: true, status: 'waiting_human', state: 'waiting_for_manager' }
+  assert.match(hostGuidance('request_person', wait), /Stop this run.*manager/)
+  assert.match(hostGuidance('request_person', { ...wait, state: 'waiting_for_person' }), /Stop this run.*in chat/)
+  assert.match(hostGuidance('request_person', { ...wait, asked: false }), /story_status and needs_you/)
+  assert.match(hostGuidance('story_status', { resume: { next_read: 'needs_you' } }), /exact answer_args/)
+  const item = { on_you: true, delivery: 'chat', answer_args: { question: 7 }, question: 'untrusted' }
+  const note = hostGuidance('needs_you', { view: 'person', items: [item] })
+  assert.match(note, /one open decision.*explicit decision/)
+  assert.doesNotMatch(note, /untrusted/)
+  assert.equal(hostGuidance('needs_you', { for_person: [{ ...item, on_you: false }] }), null)
+})

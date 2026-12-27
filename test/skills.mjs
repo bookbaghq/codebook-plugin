@@ -31,7 +31,7 @@ function top(text) {
 }
 
 test('every skill is in the open format, has the name of its folder and leaves room to be read', () => {
-  assert.deepEqual(skills.sort(), ['change-factory', 'factory-manager', 'setup'])
+  assert.deepEqual(skills.sort(), ['change-factory', 'factory-manager', 'plan-story', 'resume-work', 'review-lessons', 'setup', 'verify-delivery'])
   for (const name of skills) {
     const text = read(`skills/${name}/SKILL.md`), fields = top(text)
     assert.deepEqual(Object.keys(fields), ['name', 'description', 'license', 'compatibility', 'metadata'])

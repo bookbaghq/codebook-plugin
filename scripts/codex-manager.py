@@ -609,7 +609,7 @@ def prompt(scope, item, receipt=None):
             "and exact fence, heartbeating during work. Start with the server PR records and investigate only actual gaps, "
             "and finish using complete_work with your valid fence. Follow brief.factory_decisions and the live server response. "
             "For each posted inline PR finding use run_note with the brief's review comment fields and confirm the TokenFox receipt in story_status. "
-            'When decided_by: "manager", follow the manager route and continue within your fence. '
+            'When decided_by: "manager", route to the manager. A confirmed request_person wait for either audience ends the claim. Stop that run and claim afresh after the answer when eligible. '
             'Use the true reserved reason (e.g. spending). '
             'An asked: false can be a duplicate. For an ambiguous or lost result read story_status for this story '
             'and match its run/question to needs_you for this factory before retrying or surfacing it. '
@@ -618,7 +618,7 @@ def prompt(scope, item, receipt=None):
             "return complete_work with outcome blocked and that blocker with the full pushed head_sha. "
             'Preserve the confirmed personal approval or question, and continue independent work. '
             "If a call answers OWNER_APPROVAL_REQUIRED, CodeBook has written the owner's question: report the story, "
-            "its question id and proposed_action for the interactive manager, who asks the owner with ask_person and passes "
+            "its question id and proposed_action for the interactive manager, who presents this existing ask_person question in chat and passes "
             "their exact words to answer_question. Never answer for the owner and never repeat a declined call. "
             "Respect the approved scope and human gates. "
             "Inspect governance on claim, declare_work and heartbeat_work. Absent or not_asked governance approves nothing. Tell the manager about changed rules, "
@@ -720,11 +720,30 @@ def notify_manager_question(message="Your Factory manager has a question for you
         pass  # A headless host still delivers the question through manager status.
 
 
+def plugin_version():
+    try:
+        return read(Path(__file__).resolve().parents[1] / ".codex-plugin/plugin.json", {}).get("version")
+    except (ValueError, OSError):
+        return None
+
+
+def health(state, installed):
+    pending = list(state.get("usage_pending", {}).values())
+    unavailable = sum(bool(entry.get("unavailable")) for entry in pending)
+    version = state.get("manager_version")
+    return {"manager_version": version, "installed_version": installed,
+            "version_match": version == installed if version and installed else None,
+            "observation": state.get("observation"), "last_read": state.get("last_read"),
+            "pending_decisions": len(state.get("settings_questions", {})),
+            "usage_waiting": len(pending) - unavailable, "usage_unavailable": unavailable}
+
+
 class Manager:
     def __init__(self, folder, config, host, notify_question=None):
         self.folder, self.config, self.host = folder, config, host
         self.notify_question = notify_question
         self.state = read(folder / "status.json", {"cursor": 0, "notices": {}})
+        self.state["manager_version"] = plugin_version()
         self.state.setdefault("adopted", [])
         self.state.setdefault("lease_events", {})
         self.state.setdefault("workers", {})
@@ -812,14 +831,25 @@ class Manager:
             answers = item.get("answer_with") or []
             kind, run = item.get("kind"), item.get("run")
             binding = item.get("answer_args")
-            if isinstance(binding, dict) and binding.get("kind") in ("run", "escalation"):
+            if binding is not None:
+                # Current needs_you binds a factory question to its factory, never a synthetic story.
+                # A malformed binding must not fall through to the legacy unbound path.
+                if not isinstance(binding, dict) or binding.get("kind") not in ("run", "escalation"):
+                    continue
                 question_id, question = item.get("question_id"), item.get("question")
                 question_kind = binding["kind"]
-                if (story_in_scope and item.get("for") == "person" and isinstance(story, str) and story
-                        and type(question_id) is int and question_id > 0 and type(binding.get("question")) is int
-                        and binding == {"kind": question_kind, "story": story, "question": question_id}
-                        and (type(run) is int and run == question_id if question_kind == "run" else run is None)
-                        and isinstance(question, str) and question.strip() and not declined(item)):
+                if (item.get("for") != "person" or type(question_id) is not int or question_id <= 0
+                        or type(binding.get("question")) is not int or not isinstance(question, str)
+                        or not question.strip() or declined(item)):
+                    continue
+                if item.get("story") is None:
+                    if (kind == "question" and run is None and (workflow is None or same_workflow)
+                            and binding == {"kind": "escalation", "factory": scope["factory"], "question": question_id}):
+                        key = f"question:{scope['factory']}:escalation:{question_id}"
+                        questions[key] = owner_question(item, question, binding, question_id=question_id, answer_args=binding)
+                    continue
+                if (story_in_scope and binding == {"kind": question_kind, "story": story, "question": question_id}
+                        and (type(run) is int and run == question_id if question_kind == "run" else run is None)):
                     key = f"question:{story}:{question_kind}:{question_id}"
                     questions[key] = owner_question(item, question, binding, story=story, question_id=question_id,
                                                     answer_args=binding)
@@ -1767,7 +1797,7 @@ def main():
     if args.action == "status":
         state = read(folder/"status.json", {})
         config = read(folder/"control.json", {})
-        print(json.dumps({**state, "running": running(folder), "enabled": config.get("running", False),
+        print(json.dumps({**state, "health": health(state, plugin_version()), "running": running(folder), "enabled": config.get("running", False),
                           "stories": config.get("stories", []), "development_routes": config.get("development_routes", {}),
                           "git_pairings": config.get("git_pairings", {}),
                           "manage_ready": config.get("manage_ready", False),

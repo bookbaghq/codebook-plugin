@@ -252,7 +252,7 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
   assert.equal(results.length, 1)
   if (catchUp) return
   const said = JSON.stringify(asks.at(-1).input)
-  for (const words of ['automatic startup check passed', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory']) assert.ok(said.includes(words), words)
+  for (const words of ['automatic startup check passed', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory', 'codebook:plan-story', 'codebook:resume-work', 'codebook:review-lessons', 'codebook:verify-delivery']) assert.ok(said.includes(words), words)
 })
 
 test('one live counter stream per session and worker, including pending claims and stale completions', t => {
@@ -308,5 +308,46 @@ test('Desktop claim reservations survive compaction and expire after renewal', t
     assert.equal(before(data, '', {run:92}, more).permissionDecision, 'deny')
     after(data, '', { run, fence }, { run, where:'here', status:'completed', recorded:true }, { ...more, tool_name: name+'complete_work' })
     assert.equal(before(data, '', {run:92}, more), null)
+  }
+})
+
+test('Desktop and QA read hooks isolate guide state, honor compaction and never allow writes', t => {
+  const data = temporary(t)
+  const { PreToolUse, PostToolUse } = json('codex/hooks.json').hooks
+  const pre = new RegExp(PreToolUse[0].matcher), post = new RegExp(PostToolUse[0].matcher)
+  for (const sep of ['_', '.', '__']) {
+    const name = server => 'mcp__codex_apps__codebook' + server + sep
+    const main = name(''), qa = name('_qa_oauth_verification')
+    const event = tool_name => ({ tool_name, session_id: 'guide' + sep })
+    for (const prefix of [main, qa]) {
+      for (const tool of ['factory_guide', 'next_work', 'claim_work']) assert.match(prefix + tool, pre)
+      assert.match(prefix + 'request_person', post)
+      assert.doesNotMatch(prefix + 'answer_question', pre)
+    }
+    assert.doesNotMatch('mcp__unrelated_codebook_shadow__factory_guide', pre)
+    after(data, '', { workflow: 'wf2' }, guide('live'), event(main + 'factory_guide'))
+    assert.equal(before(data, '', {}, event(qa + 'next_work')).updatedInput.since, 'none')
+    after(data, '', { workflow: 'wf3' }, guide('sandbox', { workflow: { workflow: 'wf3' } }), event(qa + 'factory_guide'))
+    assert.equal(before(data, '', {}, event(main + 'next_work')).updatedInput.since, 'live')
+    assert.equal(before(data, '', {}, event(qa + 'factory_guide')).updatedInput.since, 'sandbox')
+    hook(data, { ...event(''), hook_event_name: 'PostCompact' })
+    assert.deepEqual(before(data, '', {}, event(qa + 'next_work')).updatedInput, { factory: 'f1', workflow: 'wf3', since: 'none' })
+    assert.equal(before(data, '', {}, event(main + 'next_work')).updatedInput.since, 'none')
+  }
+})
+
+test('a confirmed question releases only the matching reservation for immediate reclaim', t => {
+  for (const who of ['person','manager']) {
+    const data = temporary(t), run = 44, fence = 2
+    const asked = { run, asked: true, status: 'waiting_human', state: 'waiting_for_' + who }
+    const event = tool => ({ tool_name: 'mcp__codex_apps__codebook_qa_oauth_verification_' + tool })
+    before(data, '', { run }, event('claim_work'))
+    after(data, '', { run }, { run, where:'here', lease:{ fence } }, event('claim_work'))
+    after(data, '', { run, fence }, { ...asked, asked: false }, event('request_person'))
+    after(data, '', { run, fence: 1 }, asked, event('request_person'))
+    after(data, 'request_person', { run, fence }, asked)
+    assert.equal(before(data, '', { run }, event('claim_work')).permissionDecision, 'deny')
+    after(data, '', { run, fence }, asked, event('request_person'))
+    assert.equal(before(data, '', { run }, event('claim_work')), null)
   }
 })

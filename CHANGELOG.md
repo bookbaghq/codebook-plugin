@@ -3,6 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.69.0 (2026-12-27)
+
+- Add planning, resume, verification and lesson review skills with a [worked example](docs/story-workflows.md).
+- Include addressed factory settings questions with structured answer targets in supervisor and watcher snapshots. Keep decisions across restarts and report version and measurement gaps in manager status.
+- Recognize Codex desktop connector calls and isolate guide revisions per connection. Clear revisions after compaction. A confirmed question hands the run back so a quick answer can be followed by a fresh claim.
+- Review the changed Codex hooks after upgrading and restart older supervisors when their workers are safe to stop.
+
 ## 0.68.31 (2026-12-27)
 
 - The Codex helper allows 210 seconds for a single CodeBook reply. A request can wait for both the connector quota and the manager quota, then finish the approved action without resubmission.

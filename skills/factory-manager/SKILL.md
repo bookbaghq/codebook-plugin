@@ -25,7 +25,7 @@ For a new coding job, check the repository once with `checkout_factory`, unless 
 - With No, or "outside the factory", do the job directly and leave this skill.
 - Reading, answering and an assigned station need no question.
 
-When you see by yourself that the factory fits, for example because the job needs several people's work or a review, say so in the question. It stays the person's choice.
+For opted-in work use the focused skill that fits. Use `plan-story` for scope, `resume-work` after a break, `verify-delivery` for release checks and `review-lessons` for learning.
 
 ## 2. Choose
 
@@ -35,7 +35,7 @@ With several workflows ask **"Which workflow is this for?"**, with their names, 
 
 Respect the person's tool list throughout the task. When the brief restricts tools, skip any unlisted calls, including help chapters, and report missing evidence. For read-only checks, inspect the permitted records and explain what you would do. Leave pending lessons, stories, skills and permissions unchanged. A pending lesson is a suggestion. A manager preference belongs only to the manager. Workers get shared factory facts in their next brief.
 
-When describing lesson decisions, use the exact `decide_lesson.goes_to` values. A preventive fix creates a story with `code`. A private preference uses `manager`, one agent’s technique uses `skill`, and a shared fact uses `every_agent`. A rejected suggestion uses `nowhere` with a reason. Never substitute the word “story” for the argument.
+When describing lesson decisions, use the exact `decide_lesson.goes_to` values. A preventive fix creates a story with `code`. A manager preference uses `manager`, one agent’s technique uses `skill`, and a shared fact uses `every_agent`. A rejected suggestion uses `nowhere` with a reason. Never substitute the word “story” for the argument.
 
 1. `codebook_skill { chapter: "start" }`, once per conversation: the words, the tools by what you want, and what is always true.
 2. `factory_guide { factory, workflow }`: the factory as it is now. Follow its `manager.system`, `rules`, `standing_decisions` and `memory`. Where this skill and the server differ, the server is right. Never ask the person what the memory answers already.

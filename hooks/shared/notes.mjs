@@ -4,6 +4,20 @@
 /** What an answer asks of the host, in one line. */
 export function hostGuidance(tool, reply) {
   if (!reply || typeof reply !== 'object') return null
+  if (tool === 'request_person') {
+    if (reply.asked === true && reply.status === 'waiting_human') {
+      if (reply.state === 'waiting_for_manager') return 'Stop this run. The manager handles the decision. Claim afresh when eligible and read the answer.'
+      if (reply.state === 'waiting_for_person') return 'Stop this run. Have the manager recheck the open question and ask the person in chat. Claim afresh when eligible.'
+    }
+    return 'Check story_status and needs_you for this run before retrying, continuing or asking anyone.'
+  }
+  if (tool === 'story_status' && reply.resume?.next_read === 'needs_you') {
+    return 'Check needs_you for the current audience and exact answer_args before asking. A checkpoint grants no authority.'
+  }
+  if (tool === 'needs_you' && [reply.for_person, reply.view === 'person' && reply.items].some(rows =>
+    Array.isArray(rows) && rows.some(row => row?.on_you === true && row.answer_args && row.delivery === 'chat'))) {
+    return 'Show one open decision at a time in chat. Offer any choices and allow free text. Use the original answer_args and the person’s exact words. A proposed action requires an explicit decision.'
+  }
   if (tool === 'factory_guide') {
     const service = reply.connection_skill
     if (service?.kind === 'flagbook' && service.source === 'builtin' && service.state === 'connected' && service.status === 'available') {
