@@ -6,7 +6,9 @@ for receipt in (None, {}, {"reporting_version": 2}, {"agent_monitoring": True}):
     assert "Include verification" not in guide(receipt)
 legacy = dict(agent_monitoring=True, reporting_version=2)
 assert "Include verification" in guide(legacy) and "cases_queued" not in guide(legacy)
-assert "cases_queued" in guide(dict(legacy, verification_contract={"cases": True}))
+with_cases = guide(dict(legacy, verification_contract={"cases": True}))
+for required in ("cases_queued", "1 to 64 ASCII", "._/@+-", "passed, failed, skipped or error", "whole milliseconds"):
+    assert required in with_cases and required not in guide(legacy), required
 capability = {"verification_contract": {"harness": True}}
 for receipt in (legacy, capability, dict(legacy, verification_contract={"harness": False}), dict(legacy, **capability, reporting_version=1)):
     assert "verification.harness" not in guide(receipt)

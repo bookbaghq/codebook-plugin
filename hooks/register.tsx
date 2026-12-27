@@ -139,7 +139,7 @@ export const register: Register = on => {
   // Each Claude loop has one native usage stream. Reserve it across the
   // connector call so parallel tool requests cannot both see it as idle.
   const claiming = new Set<string>()
-  on('tool.call', { tool: OWN_TOOLS + 'claim_work' }, async ($, e, next) => {
+  on('tool.call', { tool: `${OWN_TOOLS}claim_work` as const }, async ($, e, next) => {
     const key = JSON.stringify([await claimsKey($), e.agentId || null])
     const deny = 'CodeBook: this worker is already claiming or running a station. Finish it first or use a separate worker for concurrent work.'
     if (claiming.has(key)) return { deny }

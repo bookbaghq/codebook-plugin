@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.24 (2026-12-27)
+
+- Keep the claim hook’s exact tool name when Claude Code checks its type.
+- Explain case labels, allowed results and timing units before workers submit verification. Keep long test names in reports with short, distinct case IDs.
+- Give local supervisors a connection check and receipt recovery step when Codex refuses a CodeBook MCP call. Keep upstream details private.
+
 ## 0.68.23 (2026-12-27)
 
 - Reserve each worker’s usage counters for one active station. Codex and Claude Code can still run separate workers in parallel. A second claim in the same worker gets guidance before it can displace a live meter.

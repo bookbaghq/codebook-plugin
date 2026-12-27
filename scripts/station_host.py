@@ -23,5 +23,6 @@ def station_guidance(receipt):
                          "Keep activity.agent as codex for the station session. ")
         if contract.get("cases") is True:
             guidance += ("Include sanitized cases, tester, plan and where_ran. Check verification_queued, cases_queued "
-                         "and story_status reports separately from the test outcome. ")
+                         "and story_status reports separately from the test outcome. "
+                         "For case names, suites, plan and tester use stable labels of 1 to 64 ASCII characters. Start with a letter or digit. The remaining characters can also include spaces and ._/@+-. Use distinct short IDs for long test titles and keep the mapping in the report. Never include private data. Case status must be passed, failed, skipped or error. Use whole milliseconds for duration_ms. ")
     return guidance
