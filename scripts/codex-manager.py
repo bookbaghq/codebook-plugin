@@ -190,6 +190,11 @@ class Host:
                 self.send({"id": msg["id"], "error": {"code": -32603, "message": "Operator interaction required."}})
             elif msg.get("id") == self.serial:
                 if "error" in msg:
+                    if method == "mcpServer/tool/call" and params.get("server") == "codebook":
+                        # The upstream error can contain request data. Report only fixed guidance.
+                        raise Refused("Codex could not complete a CodeBook MCP call. Check the connection with "
+                                      "scripts/check-codex-tools.py. If OAuth has expired, run codex mcp login codebook. "
+                                      "Check the station receipt before retrying.")
                     raise Refused(f"Codex refused {method} (RPC {msg['error'].get('code')}); inspect the dedicated thread.")
                 if (method == "mcpServer/tool/call" and params.get("server") == "codebook"
                         and params.get("tool") in ("claim_work", "complete_work", "heartbeat_work", "run_note", "run_artifact", "run_tasks", "declare_work")

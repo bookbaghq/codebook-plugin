@@ -688,6 +688,23 @@ def development_routing():
 
 
 
+def connector_hold():
+    import queue
+    api = runpy.run_path(str(SCRIPT))
+    host = object.__new__(api["Host"])
+    host.serial = 0
+    host.answers = queue.Queue()
+    sent = []
+    host.send = sent.append
+    host.answers.put({"id": 1, "error": {"code": -32603, "message": "private upstream information"}})
+    try:
+        host.call("mcpServer/tool/call", {"server": "codebook", "tool": "complete_work"})
+        raise AssertionError("missing connector hold")
+    except api["Refused"] as exc:
+        assert "check-codex-tools.py" in str(exc) and "station receipt" in str(exc)
+        assert "private" not in str(exc) and len(sent) == 1
+
+
 def signed_out_hold():
     api = runpy.run_path(str(SCRIPT))
     for account in (None, {"type": "apiKey"}):
@@ -1055,6 +1072,7 @@ if __name__ == "__main__":
         print("ok 5 - manage-ready continues eligible local station work after completion and restart")
         claim_before_model()
         print("ok 6 - Codex claims a station before spending a model turn")
+        connector_hold()
         signed_out_hold()
         print("ok 7 - codex manager holds as signed out and never starts a turn without a chatgpt account")
         developer_testing_prompt()

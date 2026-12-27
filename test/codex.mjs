@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const json = path => JSON.parse(readFileSync(join(ROOT, path), 'utf8'))
-const temporary = t => { const dir = mkdtempSync(join(tmpdir(), 'codebook-codex-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir }
+const temporary = t => { const dir = mkdtempSync(join(tmpdir(), 'codebook-codex-')); t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); return dir }
 const checkout = (dir, origin) => {
   const folder = join(dir, 'work'); mkdirSync(folder)
   execFileSync('git', ['init', '-q'], { cwd: folder }); execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: folder })
@@ -32,7 +32,7 @@ with open(${JSON.stringify(join(dir, 'checks'))},'a') as marker: marker.write('X
 print('CodeBook installed: 0.68.4')
 print('Official marketplace: 0.68.6')
 print('After update: 0.68.6')
-print('PASS codebook OAuth and live definitions (115 tools).')
+print('PASS codebook OAuth and live definitions (117 tools).')
 print('PASS skillboard OAuth and live definitions (7 tools).')
 `)
 }
@@ -81,7 +81,7 @@ test('a session is told once that the plugin is new, and which repository its fo
   assert.doesNotMatch(start('startup'), /just installed/)
   for (const source of ['startup', 'resume']) {
     const note = hook(data, { hook_event_name: 'SessionStart', source, cwd: tmpdir() }).additionalContext
-    assert.match(note, /automatic startup check passed.*0\.68\.6.*115 tools.*7 tools/)
+    assert.match(note, /automatic startup check passed.*0\.68\.6.*117 tools.*7 tools/)
     assert.doesNotMatch(note, /--ensure|check-codex-tools\.py/)
     assert.doesNotMatch(note, /checkout_factory/)
   }
@@ -153,7 +153,7 @@ test('startup checks are bounded, isolated and never repeat in helpers', t => {
 })
 
 test('a failed or incomplete check never reports success or exposes command output', () => {
-  const partial = 'CodeBook installed: 0.68.6\nOfficial marketplace: 0.68.6\nPASS codebook OAuth and live definitions (115 tools).\nPRIVATE'
+  const partial = 'CodeBook installed: 0.68.6\nOfficial marketplace: 0.68.6\nPASS codebook OAuth and live definitions (117 tools).\nPRIVATE'
   for (const result of [{status: 0, stdout: partial}, {status: 2, stdout: partial, stderr: 'PRIVATE'}, {status: 1, stdout: ''}, {error:{code:'ENOENT'}}]) {
     const note = checkAtStart({}, () => result)
     assert.doesNotMatch(note, /passed|PRIVATE/)
@@ -221,7 +221,7 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     response.end([{ type: 'response.created', response: { id } }, { type: 'response.output_item.done', item }, { type: 'response.completed', response: { id, usage } }].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
   })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close())
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => { server.close(); server.closeAllConnections() })
   const url = `http://127.0.0.1:${server.address().port}`, pack = join(dir, 'pack'), home = join(dir, 'home')
   mkdirSync(pack); mkdirSync(home)
   for (const name of readdirSync(ROOT)) if (!['.git', 'node_modules', 'log', 'test'].includes(name)) cpSync(join(ROOT, name), join(pack, name), { recursive: true })
@@ -246,7 +246,7 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
   ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
   assert.deepEqual(calls, [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', { factory: 'f1', workflow: 'wf2', since: 'r1' }]])
   assert.equal(readFileSync(join(dir, 'checks'), 'utf8'), 'X')
-  assert.match(JSON.stringify(asks[0].input), /automatic startup check passed.*115 tools.*7 tools/)
+  assert.match(JSON.stringify(asks[0].input), /automatic startup check passed.*117 tools.*7 tools/)
   const results = asks[0].input.filter(entry => entry.role === 'developer' &&
     entry.content.some(part => part.text?.startsWith('CodeBook automatic startup check passed.')))
   assert.equal(results.length, 1)
