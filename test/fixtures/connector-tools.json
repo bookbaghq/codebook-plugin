@@ -34,7 +34,7 @@
   "delete_memory": ["factory!","memory!","confirm_title!"],
   "delete_work_order": ["factory!","order!","confirm_title!"],
   "discard_proposal": ["proposal!","factory","stories","reason"],
-  "edit_agent": ["factory!","agent!","action","skill_id","skill_version","path","before","after","run","fence","name","specialty","skill","role","for","version_name","notes","version","revision","owner_approval"],
+  "edit_agent": ["factory!","agent!","action","skill_id","skill_version","path","add_file","before","after","run","fence","name","specialty","skill","role","for","version_name","notes","version","revision","owner_approval"],
   "edit_factory": ["factory!","name","description"],
   "edit_station": ["factory!","workflow","station!","name","instructions","contract","agent","handoffs","revision","on_pass","on_fail","max_tries","first","after","owner_approval"],
   "edit_workflow": ["factory!","workflow!","name!","owner_approval"],
@@ -115,5 +115,6 @@
   "use_connection": ["factory!","connection!","tool!","arguments","owner_approval"],
   "wait_for_story": ["story!","on!","reason!"],
   "work_orders": ["factory!","order","status"],
-  "workflow_skills": ["factory!","workflow","repository","include_folders"]
+  "workflow_skills": ["factory!","workflow","repository","include_folders","folder","skill_id","file"],
+  "write_skill": ["factory!","workflow!","folder!","action!","title","description","instructions","skill_id","skill_version","files","run","fence","owner_approval"]
 }

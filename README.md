@@ -661,6 +661,15 @@ If a call loses its response, check the saved question and current release befor
 doing anything else. In Claude Code, [check which connector is visible](#claude-code-shows-only-the-claudeai-connector)
 if the plugin tools are missing.
 
+**Standalone workflow skills.** Use `workflow_skills` with the connected folder ID,
+skill ID and file to read the current text and version. Use `write_skill` with the factory,
+workflow and folder. The `create` action takes a title, description and instructions.
+For `publish`, include the read skill ID and numeric version. A new file takes a path and
+text. An existing file takes a path and a unique before passage with its replacement.
+For an assigned agent, `edit_agent` can add a file using `add_file: true`, path and after.
+Get approval for the exact change and check the release state before relying on it.
+The installation check only inspects the available fields.
+
 **Sharing workflow skills.** Call `workflow_skills { factory, workflow, include_folders: true }` to see
 the current folders. With owner approval, use `connect_workflow_skills { factory, workflow, folder }` to link
 an existing folder. For a folder in another writable Skillboard factory, pass its `target_factory_id` too.

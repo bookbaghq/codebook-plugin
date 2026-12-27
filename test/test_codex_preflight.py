@@ -19,6 +19,9 @@ def status(key, **changes):
     tools = {name: {"name": name, "inputSchema": {"properties": {k: {"type": v} for k, v in fields.items()}}}
              for name, fields in check["EXPECTED"][key].items()}
     if key == "codebook":
+        shared = tools["write_skill"]["inputSchema"]["properties"]
+        shared["action"]["enum"] = ["create", "publish"]
+        shared["files"]["items"] = {"properties": {f: {"type": "string"} for f in ("path", "text", "before", "after")}}
         tools["edit_agent"]["inputSchema"]["properties"]["action"] = {"type": "string", "enum": ["update", "publish"]}
         for name in ("report_native_usage", "complete_work", "report_agent_job"):
             activity = tools[name]["inputSchema"]["properties"]["activity"]
@@ -38,6 +41,17 @@ def host_for(*servers):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_standalone_skill_contract_is_checked_without_publishing(self):
+        tools = status("codebook")["tools"]
+        self.assertEqual(check["missing"]("codebook", tools), [])
+        fields = tools["write_skill"]["inputSchema"]["properties"]
+        fields["action"]["enum"].remove("create")
+        del fields["files"]["items"]["properties"]["text"]
+        del tools["workflow_skills"]["inputSchema"]["properties"]["file"]
+        del tools["edit_agent"]["inputSchema"]["properties"]["add_file"]
+        self.assertCountEqual(check["missing"]("codebook", tools), [
+            "workflow_skills.file", "edit_agent.add_file", "write_skill.action.create", "write_skill.files.text"])
+
     def test_creation_approval_and_read_back_must_be_available(self):
         for server, names in [
             ("codebook", ("create_agent", "answer_question")),
