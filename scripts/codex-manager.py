@@ -180,10 +180,10 @@ class Host:
     def call(self, method, params):
         self.serial += 1
         self.send({"id": self.serial, "method": method, "params": params})
-        # A connector round trip can include server startup and OAuth renewal.
+        # Allow both one-minute admission queues, execution and transport overhead.
         # Wait for the original reply, never send a second request on timeout.
         connector = method == "mcpServer/tool/call" and params.get("server") == "codebook"
-        end = time.monotonic() + (120 if connector else 30)
+        end = time.monotonic() + (210 if connector else 30)
         while time.monotonic() < end:
             try:
                 msg = self.answers.get(timeout=max(0, end-time.monotonic()))
