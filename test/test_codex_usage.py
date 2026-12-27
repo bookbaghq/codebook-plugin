@@ -94,6 +94,81 @@ class MeterTests(unittest.TestCase):
         self.file.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return list(meter.reports(self.file, THREAD))
 
+    def compacted(self):
+        record = dict(thread_id=THREAD, turn_id="turn", response_id="unique",
+                      usage=tick(1)["payload"]["info"]["total_token_usage"],
+                      thread_token_usage=tick(3)["payload"]["info"]["total_token_usage"])
+        return [dict(type="token_usage_record", timestamp=STAMP, payload=record),
+                dict(type="compacted", timestamp=STAMP, payload=dict(window_id="window",
+                     compaction_response_id="unique", latest_token_usage_record=copy.deepcopy(record))),
+                tick(2)]
+
+    def test_compaction_native_response_corrects_repeated_snapshot_once(self):
+        prefix = self.rows[:6]
+        prefix[4] = call(4, native=True)
+        rows = prefix + self.compacted() + self.compacted() + [tick(3), event("turn_aborted")]
+        report, = self.read(rows)
+        self.assertEqual(report["usage"]["total_tokens"], 30)
+        self.assertEqual(report["activity"]["requests"]["count"], 3)
+        self.assertEqual(self.read(rows), [report])
+        self.assertNotIn("unique", json.dumps(report))
+        for ending in ([event("turn_aborted")], []):
+            report, = self.read(prefix + self.compacted() + ending)
+            self.assertEqual(report["usage"]["total_tokens"], 20)
+            self.assertEqual(report["activity"]["requests"]["count"], 2)
+
+    def test_compaction_evidence_is_scoped_and_does_not_duplicate_caught_up_snapshots(self):
+        prefix = self.rows[:6]
+        prefix[4] = call(4, native=True)
+        for key, val in (("thread_id", "another"), ("turn_id", "old"), ("response_id", "other"),
+                         ("thread_token_usage", {}), ("usage", None)):
+            chunk = self.compacted()
+            chunk[0]["payload"][key] = val
+            chunk[1]["payload"]["latest_token_usage_record"][key] = val
+            report, = self.read(prefix + chunk)
+            self.assertEqual(report["usage"]["total_tokens"], 10)
+        chunk = self.compacted()
+        chunk[1]["payload"]["latest_token_usage_record"]["usage"] = {}
+        report, = self.read(prefix + chunk)
+        self.assertEqual(report["usage"]["total_tokens"], 10)
+        report, = self.read(prefix + self.compacted()[:-1] + [tick(3)])
+        self.assertEqual(report["usage"]["total_tokens"], 20)
+        report, = self.read(prefix + self.compacted()[1:])
+        self.assertEqual(report["usage"]["total_tokens"], 10)
+
+    def test_supervised_compaction_followed_by_another_turn(self):
+        from native_usage import turn_usage
+        rows = self.rows[:4] + [tick(2)] + self.compacted() + [tick(3), event("task_complete")]
+        rows += [dict(type="event_msg", payload=dict(type="task_started", turn_id="next")),
+                 tick(4), dict(type="event_msg", payload=dict(type="task_complete", turn_id="next"))]
+        self.read(rows)
+        activity = {}
+        usage = turn_usage(self.file, THREAD, "turn", activity, attempt=dict(run=4, fence=5))
+        self.assertEqual(usage["total_tokens"], 40)
+        self.assertEqual(activity["requests"]["count"], 4)
+        self.assertEqual(turn_usage(self.file, THREAD, "next")["total_tokens"], 10)
+
+    def test_supervisor_measurements_require_requested_switches(self):
+        from native_usage import turn_usage
+        now = meter.native_usage.unix_ms(STAMP)
+        switches = dict(version=1, compactions=True, active_seconds=True, edit_accepted=False,
+                        edit_rejected=False, tool_timings=True, request_timings=False)
+        end = "2026-12-15T01:02:04.000Z"
+        tool = event("item_completed", item=dict(type="CommandExecution", status="completed",
+                     exit_code=0, duration=dict(secs=1, nanos=0)), started_at_ms=now, completed_at_ms=now+1000)
+        tool["timestamp"] = end
+        rows = self.rows[:4] + [event("item_completed", item=dict(type="ContextCompaction")), tool,
+                               event("task_complete")]
+        self.read(rows)
+        for enabled in [True, False]:
+            attempt = dict(run=4, fence=5, expires=now+1000, activity_measurements=switches if enabled else {})
+            activity = {}
+            turn_usage(self.file, THREAD, "turn", activity, True, attempt=attempt)
+            self.assertEqual(activity.get("compactions"), 1 if enabled else None)
+            self.assertEqual(activity.get("active_seconds"), 1 if enabled else None)
+            self.assertEqual(activity.get("tool_timings"), [{"duration_ms": 1000, "name": "shell"}] if enabled else None)
+            self.assertEqual(activity["tools"][0]["calls"], 1)
+
     def test_rollout_compaction_inside_lease_survives_abort_without_content(self):
         switches = dict(version=1, compactions=True, active_seconds=False, edit_accepted=False,
                         edit_rejected=False, tool_timings=False, request_timings=False)

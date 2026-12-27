@@ -21,6 +21,73 @@ def counts(raw):
         return values
 
 
+def reconciled_rows(stream, thread):
+    """Some Codex builds omit a compaction response from the legacy token counter.
+    Require the original response, matching rollover and exact native delta.
+    Feed corrected counters through the usual lease and interruption checks.
+    """
+    zero = (0,) * len(METERS)
+    offset = zero
+    previous = turn = response = marker = None
+    seen = set()
+    for line in stream:
+        prefix = line[:180]
+        if not line.endswith("\n") or not any(t in prefix for t in (
+                '"token_usage_record"', '"compacted"', '"token_count"', '"task_started"',
+                '"task_complete"', '"turn_aborted"')):
+            yield line
+            continue
+        row = json.loads(line)
+        kind, p = row.get("type"), row.get("payload")
+        if not isinstance(p, dict):
+            yield line
+            continue
+        if kind == "token_usage_record":
+            response = marker = None
+            ident = p.get("response_id")
+            stamp = unix_ms(row.get("timestamp"))
+            if (turn and stamp and p.get("thread_id") == thread and p.get("turn_id") == turn
+                    and isinstance(ident, str) and ident and ident not in seen):
+                seen.add(ident)
+                response = (p, stamp)
+        elif kind == "compacted":
+            marker = None
+            if (response and p.get("compaction_response_id") == response[0]["response_id"]
+                    and p.get("latest_token_usage_record") == response[0]
+                    and p.get("thread_id", thread) == thread and p.get("turn_id", turn) == turn
+                    and isinstance(p.get("window_id"), str) and p["window_id"]):
+                marker = unix_ms(row.get("timestamp"))
+        elif kind == "event_msg" and p.get("type") in ("task_started", "task_complete", "turn_aborted"):
+            turn = p.get("turn_id") if p["type"] == "task_started" else None
+            response = marker = None
+        elif kind == "event_msg" and p.get("type") == "token_count":
+            info = p.get("info") or {}
+            raw = info.get("total_token_usage") or {}
+            current = counts(raw)
+            if current and response:
+                record, start = response
+                step = counts(record["usage"]) if isinstance(record.get("usage"), dict) else None
+                full = record.get("thread_token_usage")
+                native = counts(full) if isinstance(full, dict) else None
+                at = unix_ms(row.get("timestamp"))
+                if (native and step and step[3] and previous and at and marker and start <= marker <= at
+                        and p.get("thread_id", thread) == thread and p.get("turn_id", turn) == turn
+                        and current == previous and all(n == c + d + s for n, c, d, s in zip(native, current, offset, step))):
+                    offset = tuple(d + s for d, s in zip(offset, step))
+                    info["last_token_usage"] = dict(zip(METERS, step))
+                    # A flat legacy bill cannot establish the price of this extra response.
+                    if any(key in raw for key in ("cost_usd", "billed_cost_usd", "cost_source")):
+                        info["last_token_usage"]["cost_source"] = None
+                elif native == current and offset != zero:
+                    # Newer snapshots may have already absorbed the missing delta.
+                    offset = zero
+            previous, response, marker = current, None, None
+            if current and offset != zero:
+                raw.update(zip(METERS, (n + d for n, d in zip(current, offset))))
+                line = json.dumps(row, separators=(",", ":")) + "\n"
+        yield line
+
+
 def spawn(starts, item, parent, since):
     # Never follow a wait, a copied report, or a message sent to an existing worker.
     if not since:
@@ -90,7 +157,7 @@ def helper(stream, parent, child, since, until, authorized, markers):
     starts = {}
     turn = model = None
     requests = measured = 0
-    for line in own_rows(stream, child, meta):
+    for line in reconciled_rows(own_rows(stream, child, meta), child):
         if not line.endswith("\n"):
             break
         if not any(t in line[:140] for t in ('"event_msg"', '"session_meta"', '"turn_context"')):

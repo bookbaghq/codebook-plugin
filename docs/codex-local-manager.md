@@ -174,6 +174,11 @@ connector ID. A hosted connector reply must carry CodeBook's server identity. Af
 turn, a later turn must present a matching successful
 fenced operation before counting resumes. An intervening conversation stays out.
 
+Starting in 0.68.18, Codex workers reconcile a repeated token snapshot against the matching
+local compaction response. The response ID, thread, turn, window and exact token increase must
+agree. The reporter sends cumulative counts only. It leaves unverified cost unknown. Supervised
+workers also keep claim settings for compaction events, active seconds and tool durations.
+
 Starting in 0.68.17, claims that request active seconds get the combined time of completed
 tools with a recorded duration and matching start and end times inside the lease. Overlapping
 intervals count once. This is a lower bound on agent work. Gaps, model time and missing

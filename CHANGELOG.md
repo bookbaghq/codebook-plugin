@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.18 (2026-12-27)
+
+- Count a missing Codex compaction request when the local response, rollover and native token totals agree. Ignore duplicate markers and leave already counted requests alone.
+- Carry requested compaction and tool timing measurements into supervised station reports. Existing claims without measurement settings keep their original scope.
+
 ## 0.68.17 (2026-12-27)
 
 - Count desktop context rollovers inside monitored Codex claims, including the last one before an interruption. Ignore duplicate windows and keep conversation content local.
