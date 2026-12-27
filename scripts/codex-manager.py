@@ -1055,6 +1055,29 @@ class Manager:
                 self.usage_thread.start()
                 break
 
+    def note_station_result(self, key, turn):
+        # A new lease gets a new wake key. It must not reset the empty-turn
+        # limit for the same station run. A partial host view proves nothing.
+        items = turn.get("items")
+        ident = turn.get("id")
+        if (not isinstance(items, list) or not isinstance(ident, str) or not ident
+                or turn.get("status") not in {"failed", "completed", "interrupted"}):
+            return
+        base = key.partition(":expiry:")[0]
+        streaks = self.state.setdefault("empty_station_turns", {})
+        if any(item.get("type") != "userMessage" for item in items):
+            streaks.pop(base, None)
+            return
+        seen = streaks.setdefault(base, [])
+        if ident in seen or base in self.holds:
+            return
+        seen.append(ident)
+        if len(seen) >= MAX_ATTEMPTS:
+            del streaks[base]
+            self.hold_for_operator(base)
+        elif len(streaks) > 128:
+            del streaks[next(iter(streaks))]
+
     def observe_workers(self):
         for key, worker in list(self.state["workers"].items()):
             try:
@@ -1071,6 +1094,8 @@ class Manager:
             ended = next((t for t in page["data"] if t["id"] == worker["turn"] and t["status"] != "inProgress"), None)
             if ended:
                 self.queue_usage(worker, ended)
+                if worker.get("agent_monitoring"):
+                    self.note_station_result(key, ended)
                 self.approvals()
                 del self.state["workers"][key]
 
@@ -1128,6 +1153,8 @@ class Manager:
                 return True
             if target.get("run"):
                 self.queue_usage(active, turn)
+                if active.get("agent_monitoring") and current.get("run") == target["run"]:
+                    self.note_station_result(active["key"], turn)
             # A pre-upgrade backlog turn cannot establish ownership from a model transcript.
             progressed = (current.get("run") != target["run"] or waiting.get("claimed") is True
                           or current.get("status") in {"completed", "blocked", "failed", "cancelled"}
