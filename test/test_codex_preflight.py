@@ -38,6 +38,33 @@ def host_for(*servers):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_creation_approval_and_read_back_must_be_available(self):
+        for server, names in [
+            ("codebook", ("create_agent", "answer_question")),
+            ("skillboard", ("find_skill", "open_skill", "new_skill", "suggest_change")),
+        ]:
+            for name in names:
+                with self.subTest(tool=name):
+                    tools = status(server)["tools"]
+                    tools.pop(name, None)
+                    self.assertEqual(check["missing"](server, tools), [name])
+
+    def test_wrong_publication_argument_types_fail_without_invoking_tools(self):
+        codebook, board = status("codebook"), status("skillboard")
+        for server, name, key in [
+            (codebook, "create_agent", "workflow"),
+            (codebook, "answer_question", "approve"),
+            (board, "open_skill", "skill"),
+            (board, "suggest_change", "base"),
+        ]:
+            server["tools"][name]["inputSchema"]["properties"][key] = {"type": "object"}
+        host = host_for(codebook, board)
+        with self.assertRaises(Hold) as caught:
+            verify(host)
+        for arg in ("create_agent.workflow", "answer_question.approve", "open_skill.skill", "suggest_change.base"):
+            self.assertIn(arg, str(caught.exception))
+        self.assertNotIn("mcpServer/tool/call", [call.args[0] for call in host.call.call_args_list])
+
     def test_shared_file_edits_require_read_path_publish_action_and_claim_fields(self):
         tools = status("codebook")["tools"]
         self.assertEqual(check["missing"]("codebook", tools), [])
