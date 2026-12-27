@@ -42,6 +42,14 @@ The first command reads the official Git marketplace release and the live OAuth 
 
 The check covers `workflow_skills` with `include_folders`, `connect_workflow_skills` with `target_factory_id` and `disconnect`, `install_agent` with `another`, `suggest_memory`, `lessons`, `decide_lesson`, `agent_versions`, `edit_agent` and `factory_memory`. The check also verifies nested activity counters and timings in `report_native_usage`, `complete_work` and `report_agent_job`. Skillboard serves `list_skill_folders`, `move_skills` and `move_skill_file` through its own connection.
 
+### Propose a change to a shared Skillboard file
+
+In Codex or Claude Code, ask CodeBook to read an existing text file with `agent` and its `file` argument. For example, ask “Show me the testing instructions in this agent’s SKILL.md and propose a clearer example. Wait for me to review it.”
+
+For an approved edit, use `edit_agent` with `action` set to `publish`. Supply the factory, agent, `skill_id`, numeric Skillboard `skill_version`, and file `path`. Use an exact passage that occurs once as `before` and the replacement as `after`. Workers on a claimed run also supply the current `run` and `fence`. Owner approval applies to the specific change. If the file has changed, read it again and review the new proposal.
+
+Check `skill_change.state` before reporting success. Only `released` means the change is published. A draft or pending review leaves the previous release in use. Already claimed runs keep their original instructions.
+
 ### Connect Skillboard
 
 Use the server name `skillboard` in each client. If it already connects at `https://app.skillboard.work/mcp` under that name, skip setup.

@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.27 (2026-12-27)
+
+- Update the full CodeBook catalog check for the eight optional arguments used to read and propose edits to shared Skillboard files. Document which version to use and how to confirm publication.
+
 ## 0.68.26 (2026-12-27)
 
 - Keep active workers running when monitoring fails to receive a CodeBook MCP reply. Allow 65 seconds for the original call, prioritize native work and usage receipts, and reconcile state on the next poll. Timed-out writes are never resent by the transport.
