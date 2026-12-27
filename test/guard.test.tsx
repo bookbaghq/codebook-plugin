@@ -1046,6 +1046,63 @@ test('P6: a script body whose only push is a method call is not refused', async 
   expect(readCommand(python)?.targets).toEqual([])
 })
 
+test('P6: a command that only writes source files is not refused for the words in them', async ($, on) => {
+  // 27 Dec: refused from outside the factory, with no git push and no gh call in it.
+  const a = await held($, on, { remotes: { origin: { fetch: [SANDBOX] } }, branch: 'b' })
+  const edits = "import re\n# the pull request list, and what a push means\ntext = open('a.js').read()\ntext = text.replace('/pulls/', '/pull/')\nopen('a.js', 'w').write(text)"
+  const source = "// Opens a pull request: POST /repos/{name}/pulls, after the push of the branch.\nfunction open(name) {\n  return call(`/repos/${name}/pulls/`, { event: 'push', by: 'git' })\n}"
+  const command = `cd /work/sandbox; git checkout -q -b hosts; python3 - <<'E'\n${edits}\nE\nmkdir -p app/hosts; cat > app/hosts/github.js <<'E'\n${source}\nE`
+  expect(await a.bash(command)).toBe('')
+  // A file whose text says "git push" is only written, also next to a program and a substitution that run something else.
+  const passes = [
+    "cat > x.sh <<'E'\ngit push\nE",
+    "mkdir -p docs && cat > docs/x.md <<'E'\nRun `git push fork`, then gh pr create.\nE\necho \"$(date)\"",
+    "cat <<'E' | tee -a notes.md\ngit push fork\nE",
+    "tee notes.md <<'E' >/dev/null && ls\ngit push fork\nE",
+    "> notes.md <<'E'\ngit push fork\nE",
+    "bash <<'E'\necho \"the push and the pull request\"\nE",
+    "python3 <<'E'\nprint('git status, then a pull request')\nprint('push')\nE",
+    "git commit -q -F - <<'E'\nSay what git push does\nE",
+  ]
+  for (const one of passes) expect([one, await a.bash(one)]).toEqual([one, ''])
+})
+
+test('P6: a here-document that is run, or run later, is still refused when it pushes', async () => {
+  const refused = [
+    "bash <<'E'\ngit push origin main\nE",
+    "sh -s <<'E'\ngit \"pu\"sh fork\nE",
+    "bash <<'E'\nx=push; git $x fork\nE",
+    "mkdir -p a; ssh host <<'E'\ngh pr merge 5\nE",
+    "cat <<'E' | tee a.log | bash\ngit push fork\nE",
+    "{ sh; } <<'E'\ngit push fork\nE",
+    "while read l\ndo eval \"$l\"\ndone <<'E'\ngit push fork\nE",
+    "python3 - <<'E'\nrun([\n  'git',\n  '-C', folder,\n  'push',\n])\nE",
+    "python3 - <<'E'\nrun(['gh', 'pr', 'create', '--fill'])\nE",
+    "node - <<'E'\nrun('gh', ['api', 'repos/a/b/pulls', '-X', 'POST'])\nE",
+    "node - <<'E'\nrun('gh', ['api', '-X', 'PUT', 'repos/a/b/pulls/5/merge'])\nE",
+    "eval \"$(cat <<'E'\ngit push fork\nE\n)\"",
+    "bash -c \"$(cat <<'E'\ngit push fork\nE\n)\"",
+    // The remote is changed by what is run, then the push goes there.
+    "bash <<'E'\ngit remote set-url origin https://github.com/someone/else.git\nE\ngit push origin x",
+    "sh <<'E'\ngit remote remove origin\ngit remote add origin https://github.com/someone/else.git\nE\ngit push origin x",
+    // Written and run by the same command.
+    "cat > d.sh <<'E'\ngit push fork\nE\nsh d.sh",
+    "cat > d.sh <<'E'\ngit push fork\nE\necho \"$(sh d.sh)\"",
+    "cat > d.sh <<'E'\ngit push fork\nE\n$SHELL d.sh",
+    "cat > package.json <<'E'\n{\"scripts\":{\"x\":\"git push fork\"}}\nE\nnpm run x",
+    // Not a here-document: the shell runs the lines after it.
+    "cat \"<<'E'\"\ngit push fork\nE",
+    "cat a.md # <<'E'\ngit push fork\nE",
+    // The here-document ends at EOF, not at the E the guard could take for its end.
+    "cat <<E\"O\"F\nhi\nEOF\ngit push fork",
+  ]
+  for (const one of refused) {
+    const read = readCommand(one)
+    // Read as a push the guard judges (the last ones), or refused outright.
+    expect([one, read === null || read.targets.some(target => target.kind === 'push' && target.remote === 'fork')]).toEqual([one, true])
+  }
+})
+
 test('P6: a method call named push in an inline script is not refused', async ($, on) => {
   const a = await held($, on, { remotes: { origin: { fetch: [SANDBOX] } }, branch: 'b' })
   expect(await a.bash("node -e 'const arr = []; arr.push(1); console.log(arr)'")).toBe('')

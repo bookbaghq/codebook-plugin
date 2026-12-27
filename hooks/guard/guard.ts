@@ -444,60 +444,115 @@ const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh',
 const INERT = new Set(['echo', 'printf', 'true', 'false', ':'])
 
 /** Programs that read a here-document's body as text (a file, a pull request's body, a commit message). */
-const TEXT_READERS = new Set(['cat', 'tee', 'gh', 'git', 'cd', 'pushd'])
+const TEXT_READERS = new Set(['cat', 'tee', 'gh', 'git'])
 
-const HEREDOC = /(?<!<)<<(?!<)(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|\\([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))/g
+/** The shells: a here-document they get is commands, read as this file reads a command. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'eval', 'source', '.'])
+
+const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*((?=[A-Za-z_'"\\])(?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\`])+)/g
+
+/** Stands for a here-document among a command's words. */
+const HERE = '\u0000'
+
+/** A command that runs a file, in a command too unusual to read: a program with a folder, a variable, or one of these. */
+const RUNS_A_FILE = /(?:^|[\n;&|(`{]|\b(?:do|then|else|env|command|exec|nohup|time)\s)\s*(?:\w+=\S*\s+)*["']?(?:\$|[^\s;&|()`]*\/|(?:sh|bash|zsh|dash|ksh|fish|source|\.|eval|python3?|node|perl|ruby|deno|tsx|bun|npx|npm|pnpm|yarn|g?make|xargs|sudo|timeout|nice)(?![\w-]))/
+
+/** Changes where a push goes, in text that is run. */
+const MOVES_REMOTES = /set-url|\bremote\.\w|\burl\.\S|insteadof|\bremote["'`,\s]+(?:add|rename|remove|rm)\b/i
+
+/** What stripHeredocs finds. `text`: the command without the bodies. The rest: what a body that is run, or written, does. */
+type Stripped = { text: string; runsPush: boolean; writesPush: boolean; movesRemotes: boolean }
 
 /**
- * The command without its here-documents' bodies, and whether a body is run rather than read. A quoted delimiter
- * (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) makes the body plain text, such as a pull request's description with backticks in
- * it; and `"$(cat <<'EOF' … EOF)"`, the usual way to pass such a body as one argument, becomes one word. An unquoted
- * delimiter expands `$(...)` and backticks in its body, so a body with either keeps a `$(` for targetsOf to refuse;
- * and a push-like body fed to a shell or another program that runs it (`bash <<'EOF'`) is commands: unreadable.
+ * The command without its here-documents' bodies, and what those bodies do. A quoted delimiter (`<<'EOF'`,
+ * `<<"EOF"`, `<<\EOF`) makes the body plain text, such as a pull request's description with backticks in it; and
+ * `"$(cat <<'EOF' … EOF)"`, the usual way to pass such a body as one argument, becomes one word. Text that goes to
+ * `cat`, `tee`, a file, git or gh runs nothing, whatever words are in it; only a script written that way counts, when
+ * the same command could run it. A body that goes to a shell or another program is run: it counts when something in
+ * it pushes or opens or merges a pull request, not for the words alone. An unquoted delimiter expands `$(...)` and
+ * backticks in its body, so a body with either is run too, and keeps a `$(` for readCommand to refuse.
  */
-function stripHeredocs(command: string): { text: string; isRun: boolean; bodyPushes: boolean } {
+function stripHeredocs(command: string): Stripped {
   const lines = command.split('\n')
-  const out: string[] = []
-  let isRun = false
-  let bodyPushes = false
+  let out = ''
+  let runsPush = false
+  let writesPush = false
+  let movesRemotes = false
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at] ?? ''
-    out.push(line)
+    const above = out
+    out += `${line}\n`
     for (const start of line.matchAll(HEREDOC)) {
-      const quoted = start[2] ?? start[3] ?? start[4]
-      const delimiter = quoted ?? start[5] ?? ''
+      const from = start.index ?? 0
+      const word = start[2] ?? ''
+      const to = readerOf(above + line.slice(0, from), line.slice(from + start[0].length))
+      if (to === null) continue
+      const delimiter = word.replace(/'([^']*)'|"([^"]*)"|\\(.)/g, (_, single, double, one) => single ?? double ?? one ?? '')
       const body: string[] = []
-      while (at + 1 < lines.length) {
+      let isClosed = false
+      while (at + 1 < lines.length && !isClosed) {
         const next = lines[++at] ?? ''
-        if ((start[1] ? next.replace(/^\t+/, '') : next) === delimiter) break
-        body.push(next)
+        isClosed = (start[1] ? next.replace(/^\t+/, '') : next) === delimiter
+        if (!isClosed) body.push(next)
       }
       const text = body.join('\n')
-      // A body that reads as a git push or a pull request (a script the command writes, then perhaps runs) keeps the
-      // command push-like; any other body is only text (#144).
-      if (scriptPushes(text)) bodyPushes = true
-      if (quoted === undefined && /\$\(|`/.test(text)) out.push('$(')
-      else if (isPushLike(text) && !readsAsText(line, start.index ?? 0)) isRun = true
+      const expands = word === delimiter && /\$\(|`/.test(text)
+      if (expands) out += '$(\n'
+      // Without its end the body may be commands the shell runs: judged as those.
+      if (to.isText && isClosed && !expands) {
+        if (scriptPushes(text)) writesPush = true
+        continue
+      }
+      if (scriptPushes(text) || buildsPush(text) || ((to.isShell || !isClosed) && shellPushes(text))) runsPush = true
+      if (MOVES_REMOTES.test(text)) movesRemotes = true
     }
   }
-  const text = out.join('\n').replace(/\$\(\s*cat\s+<<-?\s*(?:'[^'\n]+'|"[^"\n]+"|\\[A-Za-z_][A-Za-z0-9_]*)\s*\n\s*\)/g, 'BODY')
-  return { text, isRun, bodyPushes }
+  const text = out.replace(/\$\(\s*cat\s+<<-?\s*(?:'[^'\n]+'|"[^"\n]+"|\\[A-Za-z_][A-Za-z0-9_]*)\s*\n\s*\)/g, 'BODY')
+  return { text, runsPush, writesPush, movesRemotes }
 }
 
-/** Whether the here-document starting at `at` on `line` goes to programs that only read it (cat, tee, gh, git). */
-function readsAsText(line: string, at: number): boolean {
-  if (/\$\(\s*cat\s+$/.test(line.slice(0, at))) return true
-  const simple = simpleCommands(line)
-  if (simple === null) return false
-  return simple.every(one => {
-    const argv = commandWords(one.words).argv
-    return argv.length === 0 || TEXT_READERS.has(program(argv[0]))
-  })
+/**
+ * Who reads the here-document that stands between `before` and `after` (the rest of its line): programs that only read
+ * it as text, or anything else, and whether a shell is among them. null when it is none: a `<<` in quotes, in a
+ * comment or in arithmetic.
+ */
+function readerOf(before: string, after: string): { isText: boolean; isShell: boolean } | null {
+  // `--body "$(cat <<'EOF'`: read by the program that gets it as an argument.
+  const outer = after.trim() === '' ? before.replace(/"?\$\(\s*cat\s+$/, '') : before
+  const isArgument = outer !== before
+  let read = simpleCommands(`${outer} ${HERE}`)
+  if (read === null && isArgument) read = simpleCommands(`${outer} ${HERE}"`)
+  if (read === null) return /\$\(|`/.test(before) ? { isText: false, isShell: true } : null
+  const isHere = (one: Simple): boolean => one.words.some(word => word.includes(HERE))
+  if (/\(\([^)]*$/.test(before) || !read.some(isHere)) return null
+  if (!isArgument) read = simpleCommands(`${outer} ${HERE} ${after}`)
+  if (read === null) return { isText: false, isShell: true }
+  // The command it goes to, and those its output is piped to.
+  const first = read.findIndex(isHere)
+  const readers = read.slice(first, 1 + read.findIndex((one, at) => at >= first && one.after !== '|'))
+  if (readers.length === 0) return { isText: false, isShell: true }
+  return {
+    isText: readers.every(one => {
+      const { argv, keywords } = commandWords(one.words.filter(word => !word.includes(HERE)))
+      if (one.hasParen) return false
+      return argv.length === 0 ? keywords.length === 0 : TEXT_READERS.has(program(argv[0])) || INERT.has(program(argv[0]))
+    }),
+    isShell: readers.some(one => one.words.some(word => SHELLS.has(program(word)))),
+  }
 }
 
-/** For a caller that wants only the text: the command without its here-documents' bodies. */
-export function withoutHeredocs(command: string): string {
-  return stripHeredocs(command).text
+/** Whether a program's text names git and push, or gh and a pull request, as words it puts a command together from. */
+function buildsPush(text: string): boolean {
+  const names = (words: string): boolean => new RegExp(String.raw`(["'\x60])\s*(?:${words})\s*\1`).test(text)
+  if (names('git') && names('push|send-pack')) return true
+  if (/mergepullrequest/i.test(text)) return true
+  return names('gh') && ((names('pr') && names('create|new|merge|ready')) || (names('api') && /\bpulls\b|\bmerges?\b|git\/refs|graphql/.test(text)))
+}
+
+/** Whether shell commands push or open or merge a pull request, or run git or gh in a way that cannot be read. */
+function shellPushes(text: string): boolean {
+  const read = readCommand(text)
+  return read === null ? /\b(?:git|gh)\b/.test(text) : read.targets.length > 0 || read.merges.length > 0 || read.readies.length > 0
 }
 
 /** One simple command: its words (quotes removed, redirections dropped) and the operators around it. */
@@ -987,25 +1042,28 @@ export function targetsOf(full: string): Target[] | null {
  */
 export function readCommand(full: string): Reading | null {
   // Push-like is decided on the command without its here-documents' bodies (#144): a python3 script's `list.push(x)` or
-  // a pull request's description is text. A body that is run, or that reads as a push, still counts.
-  const { text: command, isRun, bodyPushes } = stripHeredocs(full)
-  const pushLike = isRun || bodyPushes || isPushLike(command)
+  // a pull request's description is text. A body that is run and pushes cannot be followed.
+  const { text: command, runsPush, writesPush, movesRemotes } = stripHeredocs(full)
+  if (runsPush) return null
+  const pushLike = isPushLike(command)
   const checks: Check[] = []
   const targets: Target[] = []
   // What cannot be read is refused when it pushes, or when a shell function or eval wraps git or gh: a function body
   // (`f(){ git "$1"sh …; }; f pu`) or an eval may hide a push without saying "push".
-  const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh)\b|\b(?:git|gh)\b[\s\S]*\beval\b/.test(full)
+  const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh)\b|\b(?:git|gh)\b[\s\S]*\beval\b/.test(command)
+  // A script that pushes, written here: what cannot be read may run it.
+  const mayRunIt = writesPush && RUNS_A_FILE.test(command)
   const programs: string[] = []
   const merges: Merge[] = []
   const readies: Merge[] = []
   const comments: Comment[] = []
-  const unreadable = (): Reading | null => (pushLike || hidesGit ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], comments: [] })
-  if (pushLike && (isRun || /\$\(|`|<\(|>\(/.test(command))) return null
+  const unreadable = (): Reading | null => (pushLike || hidesGit || mayRunIt ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], comments: [] })
+  if ((pushLike || mayRunIt) && /\$\(|`|<\(|>\(/.test(command)) return null
   const simple = simpleCommands(command)
   if (simple === null) return unreadable()
   let cwd: string | null = null
   let isLost = false
-  let isTainted = false
+  let isTainted = movesRemotes
   let ghRepo: string | null = null
   let ghRepoUnset = false
   let ghAliasChanged = false
@@ -1047,7 +1105,7 @@ export function readCommand(full: string): Reading | null {
       continue
     }
     // An expansion as the program or as git's or gh's command word (`git ${x}sh`): what runs cannot be read.
-    if (/\$/.test(argv[0] ?? '') || ((name === 'git' || name === 'gh') && /\$/.test(firstWordOf(argv) ?? ''))) return pushLike || /\b(?:git|gh)\b/.test(full) ? null : unreadable()
+    if (/\$/.test(argv[0] ?? '') || ((name === 'git' || name === 'gh') && /\$/.test(firstWordOf(argv) ?? ''))) return pushLike || writesPush || /\b(?:git|gh)\b/.test(command) ? null : unreadable()
     if (name !== 'git' && name !== 'gh' && !INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
     if (INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
     if (name === 'gh' && (argv[1] === 'alias' && ['set', 'import', 'delete'].includes(argv[2] ?? ''))) ghAliasChanged = true
@@ -1109,7 +1167,14 @@ export function readCommand(full: string): Reading | null {
   // Text that pushes handed to a program that is not git push or gh pr create (`npm pkg set scripts.x="git push …"`,
   // `echo 'git push …' > d.sh`) in a command that then runs a script: what the script will say cannot be read now.
   if (pushLike && feedsPush && checks.some(check => check.kind === 'file' || check.kind === 'npm' || check.kind === 'make')) return null
+  // The same for a script a here-document writes, when it is the one that runs (`cat > d.sh <<'EOF' … EOF; sh d.sh`).
+  const isWrittenHere = (check: Check): boolean => {
+    if (check.kind === 'npm') return /package\.json/.test(command)
+    if (check.kind === 'make') return /makefile|\.mk\b/i.test(command)
+    return check.kind === 'file' && command.split(program(check.path)).length > 2
+  }
+  if (writesPush && checks.some(isWrittenHere)) return null
   // Any git command runs the repository's hooks (pre-commit, pre-push): resolve.ts reads them.
   if (sawGit) checks.push({ kind: 'hooks', cwd: gitCwd, isLost })
-  return { targets, checks, programs, pushLike, merges, makesReady, readies, comments }
+  return { targets, checks, programs, pushLike: pushLike || writesPush, merges, makesReady, readies, comments }
 }
