@@ -13,7 +13,7 @@ Respect the person’s tool list before any fallback check. When commands are ex
 
 If this older session has no startup result, run `python3 -B scripts/check-codex-tools.py --ensure` using the absolute path from the installed plugin. Use `python` on Windows. Omit `--ensure` for a read-only check. For an incomplete result, resolve the reported issue before retrying. Respect retry intervals.
 
-For a missing SkillBook server, when setup is requested, use `codex mcp add skillbook --url https://skills.bookbag.ai/mcp`. If sign-in is still pending, use `codex mcp login skillbook`. Never remove or replace an existing connection. When the menu is stale, [check the live tools](../../README.md#current-tools-in-codex), refresh where available and verify again. Only a step needing an unavailable tool has to wait.
+For a missing Skillboard server, when setup is requested, use `codex mcp add skillbook --url https://app.skillboard.work/mcp`. If sign-in is still pending, use `codex mcp login skillbook`. Never remove or replace an existing connection. When the menu is stale, [check the live tools](../../README.md#current-tools-in-codex), refresh where available and verify again. Only a step needing an unavailable tool has to wait.
 
 1. **Sign in.** Call `list_factories`. Check which connector is available first. If it needs authentication, use the host’s sign-in flow.
    - In Claude Code open `/mcp` and check for **plugin:codebook:codebook**. If only the claude.ai connection is visible, follow the [duplicate connector steps](../../README.md#claude-code-shows-only-the-claudeai-connector). If the private plugin asks for sign-in, choose **Authenticate**.

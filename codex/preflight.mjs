@@ -66,11 +66,11 @@ export function checkAtStart(event, run = spawnSync) {
   const cb = output.match(/^PASS codebook OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
   const sb = output.match(/^PASS skillbook OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
   if (result.status === 0 && version && version === latest && cb && sb) {
-    return `${prefix} passed. Installed version ${version} matches the marketplace. OAuth and live tool definitions verified for CodeBook (${cb} tools) and SkillBook (${sb} tools). Report this briefly for CodeBook work and continue. If the chat menu is stale, use the installed live catalog helper. Never replay a write.`
+    return `${prefix} passed. Installed version ${version} matches the marketplace. OAuth and live tool definitions verified for CodeBook (${cb} tools) and Skillboard (${sb} tools). Report this briefly for CodeBook work and continue. If the chat menu is stale, use the installed live catalog helper. Never replay a write.`
   }
   const failed = []
   if (!version || version !== latest || result.status === 1) failed.push('marketplace version')
   if (!cb) failed.push('CodeBook connection or tools')
-  if (!sb) failed.push('SkillBook connection or tools')
+  if (!sb) failed.push('Skillboard connection or tools')
   return `${prefix} incomplete. Installed version ${version ?? 'unknown'}. Unverified checks include ${failed.join(', ') || 'checker completion'}. ${advice}`
 }

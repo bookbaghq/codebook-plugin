@@ -24,7 +24,7 @@ export function hostGuidance(tool, reply) {
     const choose = Array.isArray(reply.folders)
       ? 'choose an eligible folder by ID or name a new one.'
       : 'list destinations with workflow_skills { factory, workflow, include_folders: true }.'
-    return 'To share a SkillBook folder, ' + choose +
+    return 'To share a Skillboard folder, ' + choose +
       ' Use connect_workflow_skills with owner approval. For a folder in another writable factory, pass target_factory_id. The new folder becomes the default for new skills. Existing skills stay in place. Use disconnect with a folder ID to unlink it from this workflow only.'
   }
   if (tool === 'lessons' && Array.isArray(reply.waiting) && reply.waiting.length) {

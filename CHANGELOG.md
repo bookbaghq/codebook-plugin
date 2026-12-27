@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.68.20 (2026-12-27)
+
+- Use the Skillboard MCP endpoint for shared skills. Reconnect the skillbook server at https://app.skillboard.work/mcp if it still uses the former address.
+
 ## 0.68.19 (2026-12-27)
 
 - Hold a monitored station after three consecutive turns end with no worker output, even when a fresh lease is issued each time. Other runs can continue.

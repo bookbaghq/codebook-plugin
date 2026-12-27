@@ -7,7 +7,7 @@ description: "Change how a CodeBook factory works: its workflows, columns, stati
 
 Respect the person’s tool list before any fallback check. When commands are excluded, use only the permitted tools. Skip scripts and unlisted help chapters. Report unavailable evidence without widening access. For read-only checks that allow commands, omit `--ensure`.
 
-In local Codex, use the automatic CodeBook and SkillBook startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. Continue the assignment with the available tools.
+In local Codex, use the automatic CodeBook and Skillboard startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. Continue the assignment with the available tools.
 
 How to change a factory comes from CodeBook, so it is always as new as the factory.
 
