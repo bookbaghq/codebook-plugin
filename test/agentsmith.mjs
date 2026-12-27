@@ -212,3 +212,16 @@ test('the manager keeps personal questions separate from skill loading and appro
   assert.doesNotMatch(advice, /untrusted/)
   assert.match(answered('story_status', {}, { resume: {next_read: 'needs_you'} }, lead()), /current audience/)
 })
+
+test('a whole-file write uses a reason stored on the exact helper claim', () => {
+  const write = run => beforeCall({ tool_name: 'write_file', tool_input:{path:'src/receipt.ts'}, run })
+  assert.equal(write(lead()),null)
+  claim(helper())
+  assert.equal(write(helper()).hookSpecificOutput.permissionDecision,'deny')
+  assert.equal(write(lead()), null)
+  const input = { run:12,fence:3,text:'New file: src/receipt.ts | Exercise different recipients.' }
+  answered('run_note',input,{run:12,comment:{id:16}},lead())
+  assert.equal(write(helper()).hookSpecificOutput.permissionDecision,'deny')
+  answered('run_note',input,{run:12,comment:{id:17}},helper())
+  assert.equal(write(helper()),null)
+})

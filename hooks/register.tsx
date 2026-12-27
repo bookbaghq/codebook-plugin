@@ -33,7 +33,7 @@ import { contextBlock, hearAnswer, promptNote } from './phases/load'
 import { askAtStart } from './phases/repository'
 import { isFirstUse, welcome } from './phases/setup'
 import { sweep } from './phases/sweep'
-import { OWN_TOOLS, argsFor, beforeClaim, keepAnswer, notesFor, payloadOf } from './phases/work'
+import { OWN_TOOLS, argsFor, beforeClaim, keepAnswer, newFileCheck, notesFor, payloadOf } from './phases/work'
 import { agentEstimate, beginStep, bindHelper, checkpointTool, finishStep, helperStep, loopKey, modelStep, notePrompt, noteRequestError, noteTool, spawningOwner } from './usage/monitoring'
 import { flushUsage, settleUsage, unverifiedConnector } from './usage/native-usage'
 import { recoverPrintWorker } from './usage/resume-usage'
@@ -135,6 +135,11 @@ export const register: Register = on => {
       ? { decision: 'allow', reason: 'The CodeBook Factory pane following the story you chose (read only).' }
       : next(e)
   }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => {
+    const why = await newFileCheck($, e.agentId || undefined, e.file_path)
+    return why ? { deny: why } : next(e)
+  }).catch(($, e, next) => next.called ? next(e) : { deny: 'Check the CodeBook claim and file path before retrying.' })
 
   // Each Claude loop has one native usage stream. Reserve it across the
   // connector call so parallel tool requests cannot both see it as idle.

@@ -3,6 +3,12 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.70.0 (2026-12-27)
+
+- Check for a saved file rationale before supported new-file operations during an active CodeBook coding claim. See [scope and limits](docs/story-workflows.md#before-creating-a-file).
+- Release Claude worker claims on confirmed questions. Verify compact completion references in Codex and OpenAgent.
+- Expand requirements discovery, targeted test-first work, click-path checks, optional independent review rounds and lesson trials.
+
 ## 0.69.2 (2026-12-27)
 
 - In OpenAgent (AgentSmith), a confirmed personal or manager question releases the helper’s claim. Ending that helper no longer asks it to complete a paused station.

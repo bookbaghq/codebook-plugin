@@ -7,7 +7,7 @@
 // - PostCompact: it no longer holds the guide.
 //
 // UserPromptSubmit catches conversations already open when Codex loads this release.
-import { trackClaim } from './claims.mjs'
+import { checkPatch, trackClaim } from './claims.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -62,6 +62,7 @@ function answer(event, data) {
     )
   }
 
+  if (event.hook_event_name === 'PreToolUse' && event.tool_name === 'apply_patch') return checkPatch(folder, event)
   if (!tool) return null
   const input = event.tool_input ?? {}
   if (event.hook_event_name === 'PreToolUse') {
