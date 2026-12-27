@@ -705,6 +705,57 @@ def connector_hold():
         assert "private" not in str(exc) and len(sent) == 1
 
 
+def connector_timeout_recovery():
+    import queue
+    from unittest.mock import Mock
+    api = runpy.run_path(str(SCRIPT))
+    host = object.__new__(api["Host"])
+    host.serial, host.approval_threads, host.answers = 0, set(), queue.Queue()
+    sent = []
+    host.send = sent.append
+    params = {"server": "codebook", "tool": "complete_work"}
+    def timeout(*, timeout):
+        assert 60 < timeout <= 65
+        raise queue.Empty
+    with patch.object(host.answers, 'get', timeout):
+        try:
+            host.call("mcpServer/tool/call", params)
+            raise AssertionError("timed-out write treated as confirmed")
+        except api["ConnectorInterrupted"] as error:
+            failed = error
+    host.answers.put({"id": 1, "result": {"recorded": True}})
+    host.answers.put({"id": 2, "result": {"status": "active"}})
+    assert host.call("mcpServer/tool/call", {"server": "codebook", "tool": "story_status"}) == {"status": "active"}
+    assert [m['params']['tool'] for m in sent] == ["complete_work", "story_status"]
+    with tempfile.TemporaryDirectory() as scratch:
+        host.close = Mock()
+        isolated = Mock(approval_threads=set())
+        manager = api["Manager"](Path(scratch), dict(SCOPE, running=True), host)
+        manager.development_hosts["dev"] = isolated
+        manager.state["active"] = {"thread": "station", "turn": "turn1", "key": "s:1"}
+        assert manager.handle_failure(failed, 1) == 5
+        manager.state["workers"]["s:1"] = manager.state.pop("active")
+        assert manager.handle_failure(failed, 5) == 30
+        assert manager.host is host and manager.development_hosts["dev"] is isolated
+        host.close.assert_not_called()
+        isolated.close.assert_not_called()
+        assert "s:1" in json.loads((Path(scratch)/"status.json").read_text())["workers"]
+        order = []
+        manager.service_git = lambda: order.append("git")
+        manager.observe_workers = lambda: order.append("workers")
+        manager.report_usage = lambda: order.append("usage")
+        manager.observe = Mock(side_effect=failed)
+        try:
+            manager.tick()
+            raise AssertionError("monitor failure ignored")
+        except api["ConnectorInterrupted"]:
+            assert order == ["git", "workers", "usage"]
+        manager.state["workers"].clear()
+        assert manager.handle_failure(failed, 1) == 60
+        host.close.assert_called_once()
+        isolated.close.assert_called_once()
+
+
 def signed_out_hold():
     api = runpy.run_path(str(SCRIPT))
     for account in (None, {"type": "apiKey"}):
@@ -1073,6 +1124,7 @@ if __name__ == "__main__":
         claim_before_model()
         print("ok 6 - Codex claims a station before spending a model turn")
         connector_hold()
+        connector_timeout_recovery()
         signed_out_hold()
         print("ok 7 - codex manager holds as signed out and never starts a turn without a chatgpt account")
         developer_testing_prompt()
