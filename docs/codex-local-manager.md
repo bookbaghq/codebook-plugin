@@ -46,7 +46,7 @@ When asked to handle an ordinary worker question in interactive Codex, read the 
    ```sh
    python3 -IB scripts/codex-question.py --factory FACTORY_ID --workflow WORKFLOW_ID --story STORY_ID --run RUN_NUMBER
    ```
-2. Wait for `ready`. Present its title and options unchanged as a single `request_user_input_async` question. The short code separates this request from earlier prompts. Keep the turn open and wait for the helper's result. The click is the reply.
+2. Wait for `ready`. Present its title and options unchanged as a single `request_user_input_async` question. The title identifies the story, the effect of either choice and the question. The short code separates this request from earlier prompts. If someone asks for more detail, explain what the worker needs and check that the question is still open before starting a fresh prompt. Keep the turn open and wait for the helper's result. The click is the reply.
 3. The helper reads new items in this turn through Codex for up to five minutes. It accepts only a matching structured user reply. It rechecks ownership, choices, time and original arguments through the signed-in CodeBook connection and calls `answer_question` once. It stores no transcript and sends no other chat content. It cannot approve a proposed action or a station.
 4. After `answered`, check `story_status`. A connected worker claims the eligible run again and reads `brief.answers`. An idle workflow still needs a runner. Never repeat a write after a timeout, interruption or competing answer. Check `needs_you` and story status first. For custom replies, unsupported hosts and other decisions, follow the regular manager path for an open question.
 

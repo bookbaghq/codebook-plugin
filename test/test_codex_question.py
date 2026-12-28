@@ -10,7 +10,7 @@ api = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-qu
 Hold, forward = api["Hold"], api["forward"]
 scope = ("thread", "f1", "wf9", "card", 10)
 args = {"story": "card", "kind": "run", "question": 10}
-row = dict(kind="question", run=10, question_id=10, story={"story": "card"}, factory={"factory":"f1","name":"Lab"},
+row = dict(kind="question", run=10, question_id=10, story={"story": "card","title":"Test","reference":"#2"}, factory={"factory":"f1","name":"Lab"},
            workflow={"workflow":"wf9","name":"QA"}, on_you=True, delivery="chat", answer_args=args,
            answer_with=["answer_question"], since="now", prompt="Ready?", choices=["Yes","No"],
            question="Ready?\n\nChoices:\n1. Yes\n2. No", **{"for":"person"})
@@ -33,7 +33,8 @@ class Questions(unittest.TestCase):
     def test_click_sends_exactly_one_answer_on_both_choices(self):
         for choice in ["Yes", "No"]:
             h = self.host()
-            msg = click("Lab · QA · Run 10 · nonce\n\nReady?", choice)
+            msg = click("Test (#2)\n\nReady?\n\nChoose Yes or No to send that answer to CodeBook and let the waiting worker continue. "
+                        "A written clarification leaves the question open.\n\nLab · QA · Run 10 · nonce", choice)
             h.call.side_effect = [{"data":[{"turnId":"t","item":{"id":"last"}}]},
                                   {"data":[{"turnId":"t","item":{**msg,"type":"agentMessage"}},
                                            {"turnId":"t","item":msg}]}]
@@ -64,6 +65,14 @@ class Questions(unittest.TestCase):
         with patch("time.sleep"),patch("builtins.print"),self.assertRaises(Hold):
             forward(h,*scope)
         self.assertEqual(h.tool.call_count,1)
+
+    def test_clarification_never_submits_or_resumes(self):
+        h = self.host()
+        h.call.side_effect = [{"data": [{"turnId": "t", "item": {"id": "last"}}]},
+                              {"data": [{"turnId": "t", "item": click("Question", "Please explain")}]}]
+        with patch("time.sleep"), patch("builtins.print"), self.assertRaisesRegex(Hold, "No matching"):
+            api["listen"](h, "thread", "Question")
+        h.tool.assert_not_called()
 
     def test_uncertain_write_never_retried(self):
         h=self.host()

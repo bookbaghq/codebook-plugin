@@ -91,8 +91,10 @@ def listen(host, thread, title, timeout=300):
 def forward(host, thread, factory, workflow, story, run):
     scope = (factory, workflow, story, run)
     first = pending(host, *scope)
-    title = (f'{first["factory"]["name"]} · {first["workflow"]["name"]} · '
-             f'Run {run} · {secrets.token_hex(4)}\n\n{first["prompt"]}')
+    title = (f'{first["story"]["title"]} ({first["story"]["reference"]})\n\n{first["prompt"]}\n\n'
+             'Choose Yes or No to send that answer to CodeBook and let the waiting worker continue. '
+             'A written clarification leaves the question open.\n\n'
+             f'{first["factory"]["name"]} · {first["workflow"]["name"]} · Run {run} · {secrets.token_hex(4)}')
     answer = listen(host, thread, title)
     current = pending(host, *scope)
     if current != first:
