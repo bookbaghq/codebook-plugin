@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.71.4 (2026-12-28)
+
+- The Codex supervisor checks the inbox when a station asks a person or gets an answer. An answered run can now resume on its original ID even when the supervisor already recorded its first claim. Repeated events and ordinary comments cannot dispatch another worker.
+
 ## 0.71.3 (2026-12-28)
 
 - Codex can send a native Yes/No reply directly to a waiting worker. The plugin checks the active turn and original question again before submitting a single reply. Proposed actions and station approvals keep their existing confirmation flow.

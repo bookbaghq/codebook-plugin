@@ -50,6 +50,10 @@ When asked to handle an ordinary worker question in interactive Codex, read the 
 3. The helper reads new items in this turn through Codex for up to five minutes. It accepts only a matching structured user reply. It rechecks ownership, choices, time and original arguments through the signed-in CodeBook connection and calls `answer_question` once. It stores no transcript and sends no other chat content. It cannot approve a proposed action or a station.
 4. After `answered`, check `story_status`. A connected worker claims the eligible run again and reads `brief.answers`. An idle workflow still needs a runner. Never repeat a write after a timeout, interruption or competing answer. Check `needs_you` and story status first. For custom replies, unsupported hosts and other decisions, follow the regular manager path for an open question.
 
+### After you answer
+
+CodeBook can return a paused run to the same supervisor with its original run number. The supervisor refreshes the inbox when it sees a request or an answer. Before starting a new worker it verifies the workflow, story, runner assignment and unclaimed state, then obtains a fresh claim. Duplicate events, unrelated comments and existing operator holds cannot authorize a second worker. Check the card history for a single answer followed by another claim on that run. If delivery is uncertain, check the card and inbox before doing anything else.
+
 ### Notifications with an older supervisor
 
 To receive notifications alongside an older supervisor, run these commands from the updated plugin package. The watcher uses the saved manager checkout and follows its current story and workflow ownership. It reads the signed-in person’s questions every three minutes. Starting and stopping the watcher leaves station controls and workers alone.
