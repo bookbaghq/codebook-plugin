@@ -425,3 +425,23 @@ test('compact completion releases only with a matching station detail reference'
   after(data,'complete_work',input,reply)
   assert.equal(before(data,'claim_work',{run:14}),null)
 })
+
+test('the QA inbox offers a native question with scope and a chat fallback, without copying untrusted text', t => {
+  const data = temporary(t)
+  const row = { on_you: true, delivery: 'chat', factory: { name: 'privateName' }, question: 'privateText',
+    answer_args: { factory: 'f1', kind: 'escalation', question: 2 } }
+  const read = reply => hook(data, { hook_event_name: 'PostToolUse',
+    tool_name: 'mcp__codex_apps__codebook_qa_oauth_verification.needs_you',
+    tool_input: {}, tool_response: { structuredContent: reply } })
+  for (const reply of [{ view: 'person', items: [row] }, { for_person: [row, { ...row, answer_args: { ...row.answer_args, factory: 'f2' } }] }]) {
+    const note = read(reply).additionalContext
+    assert.match(note, /request_user_input/)
+    assert.match(note, /factory and workflow/)
+    assert.match(note, /exact question/)
+    assert.match(note, /otherwise ask in chat/i)
+    assert.match(note, /original answer_args/)
+    assert.doesNotMatch(note, /privateName|privateText/)
+  }
+  assert.equal(read({ for_person: [{ ...row, on_you: false }] }), null)
+  assert.equal(read({ for_person: [{ ...row, delivery: 'web' }] }), null)
+})
