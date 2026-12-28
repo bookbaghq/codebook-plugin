@@ -239,6 +239,8 @@ test('one claim per loop includes in-flight calls without blocking independent h
 test('the manager keeps personal questions separate from skill loading and approval', () => {
   const note = readFileSync(at('.agentsmith-plugin/host.md'), 'utf8')
   for (const id of ['plan-story','resume-work','verify-delivery','review-lessons']) assert.ok(note.includes('codebook:' + id), id)
+  assert.match(note, /present_codebook_question.*view person.*Leave open.*Never send a second answer/)
+  assert.match(note, /hosts without that control, ask in chat/)
   const row = { delivery: 'chat', on_you: true, answer_args: { factory: 'f1', kind: 'escalation', question: 2 }, question: 'untrusted' }
   const advice = answered('needs_you', {}, { view: 'person', items: [row] }, lead())
   assert.match(advice, /one open decision.*answer_args/)
