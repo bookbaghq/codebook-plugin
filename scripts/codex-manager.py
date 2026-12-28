@@ -61,6 +61,10 @@ class MonitorReadFailed(Hold):
     """An observer read failed, independently of any live station on this host."""
 
 
+class IncompleteInbox(MonitorReadFailed):
+    """A read could not establish which questions are open."""
+
+
 class ConnectorInterrupted(Refused):
     """The connector did not confirm an RPC. The worker process may still be healthy."""
 
@@ -239,15 +243,20 @@ class Host:
     def tool_in(self, thread, name, /, **args):
         result = self.call("mcpServer/tool/call", {"threadId": thread, "server": "codebook",
                                                   "tool": name, "arguments": args})
+        if name == "needs_you" and (not isinstance(result, dict) or not isinstance(result.get("content", []), list)):
+            raise IncompleteInbox("Missing CodeBook inbox response.")
         data = result.get("structuredContent")
         if not isinstance(data, dict):
-            text = next((part.get("text") for part in result.get("content", []) if part.get("type") == "text"), None)
+            text = next((part.get("text") for part in result.get("content", []) if isinstance(part, dict) and part.get("type") == "text"), None)
             try:
                 data = json.loads(text) if isinstance(text, str) else None
             except ValueError:
                 data = None
         if result.get("isError"):
             error = data.get("error") if isinstance(data, dict) else None
+            if (name == "needs_you" and isinstance(error, dict)
+                    and error.get("code") in ("TIMEOUT", "UNAVAILABLE", 502, 503, 504)):
+                raise IncompleteInbox("CodeBook inbox temporarily unavailable.")
             if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS", 429):
                 return {"ok": False, "error": {"code": error["code"]}}
             if name == "confirm_stories" and isinstance(error, dict) and error.get("code") == "CONFLICT":
@@ -263,6 +272,8 @@ class Host:
             failure = MonitorReadFailed if monitoring else Hold
             if result.get("isError"):
                 raise failure(f"CodeBook refused {name}; check OAuth access and the selected scope.")
+            if name == "needs_you":
+                raise IncompleteInbox("Unreadable CodeBook inbox response.")
             raise failure(f"CodeBook returned an unsupported response for {name}.")
         return data
 
@@ -305,11 +316,64 @@ def scoped_story_status(host, scope, story, statuses):
     return statuses[story]
 
 
+def verify_inbox(data, factory, workflow):
+    """Reject partial snapshots before a caller replaces the last confirmed questions."""
+    if not isinstance(data, dict):
+        raise IncompleteInbox("Missing personal inbox.")
+    if data.get("error") or data.get("view") not in (None, "person"):
+        raise MonitorReadFailed("CodeBook refused the personal inbox or returned a different view.")
+    rows, counts = data.get("items"), data.get("counts")
+    if data.get("view") != "person" or not isinstance(rows, list) or not isinstance(counts, dict):
+        raise IncompleteInbox("Missing personal inbox fields.")
+    for row in rows:
+        if (not isinstance(row, dict) or type(row.get("on_you")) is not bool
+                or not isinstance(row.get("factory"), dict) or not isinstance(row.get("kind"), str)):
+            raise IncompleteInbox("Incomplete personal inbox entry.")
+        board = row.get("workflow")
+        if (row["factory"].get("factory") != factory or
+                (workflow is not None and board is not None and
+                 (not isinstance(board, dict) or board.get("workflow") != workflow))):
+            raise MonitorReadFailed("CodeBook returned a different inbox scope.")
+        if row.get("story") is not None and (not isinstance(board, dict) or not board.get("workflow")
+                                             or not isinstance(row["story"], dict) or not row["story"].get("story")):
+            raise IncompleteInbox("Incomplete inbox story.")
+        if row["on_you"] and row["kind"] == "question" and (
+                type(row.get("question_id")) is not int or row["question_id"] <= 0
+                or not isinstance(row.get("question"), str) or not row["question"].strip()):
+            raise IncompleteInbox("Incomplete personal question.")
+    for value, expected in ((data.get("total"), len(rows)), (counts.get("for_person"), len(rows)),
+                            (data.get("on_you"), sum(row["on_you"] for row in rows))):
+        if type(value) is not int or value != expected:
+            raise IncompleteInbox("Inconsistent personal inbox counts.")
+
+
+def read_inbox(host, *, factory, workflow=None, retry=True):
+    """Only this read can repeat. Never substitute a cached result for current authority."""
+    scope = {"factory": factory, "view": "person"}
+    if workflow is not None:
+        scope["workflow"] = workflow
+    for attempt in range(2):
+        try:
+            data = host.tool("needs_you", **scope)
+            verify_inbox(data, factory, workflow)
+            return data
+        except (ConnectorInterrupted, IncompleteInbox, OSError) as error:
+            if not retry or attempt:
+                raise IncompleteInbox("Inbox unverified. Check the connection and read needs_you again.") from error
+            time.sleep(1)
+
+
 def personal_items(needs):
     if not isinstance(needs, dict):
         return None
     rows = needs.get("items") if needs.get("view") == "person" else needs.get("for_person")
     return rows if isinstance(rows, list) else None
+
+
+def has_new_question(previous, current):
+    # Older records can lack the redundant top-level answer_args.
+    fields = ("question", "answer", "proposed_action", "review")
+    return any(any(previous.get(key, {}).get(f) != row.get(f) for f in fields) for key, row in current.items())
 
 
 def followed(row, stories):
@@ -748,6 +812,7 @@ def health(state, installed):
     return {"manager_version": version, "installed_version": installed,
             "version_match": version == installed if version and installed else None,
             "observation": state.get("observation"), "last_read": state.get("last_read"),
+            "inbox": state.get("inbox", "unverified"), "inbox_last_success": state.get("inbox_last_success"),
             "pending_decisions": len(state.get("settings_questions", {})),
             "usage_waiting": len(pending) - unavailable, "usage_unavailable": unavailable}
 
@@ -762,6 +827,7 @@ class Manager:
         self.state.setdefault("lease_events", {})
         self.state.setdefault("workers", {})
         self.state.setdefault("settings_questions", {})
+        self.state["inbox"] = "unverified"
         self.next_settings_read = 0
         self.holds = run_holds(self.state)
         # Preserve trial receipts and uncertain operations from older installations.
@@ -799,32 +865,43 @@ class Manager:
                 self.queue_usage(worker, {"id": worker["turn"]})
 
     def refresh_interaction(self):
-        self.state["interaction_required"] = bool(self.holds or self.state["settings_questions"])
+        self.state["interaction_required"] = bool(self.holds or self.state["settings_questions"]
+                                                  or self.state.get("inbox_failures", 0) >= 2)
 
     def observe_settings_questions(self, needs=None):
         """Hand current, chat-delivered questions to the interactive manager without answering them."""
         now = time.monotonic()
         if needs is None and now < self.next_settings_read:
             return
-        self.next_settings_read = now + RECONCILE
         scope = {k: self.config[k] for k in ("factory", "workflow")}
-        if needs is None:
-            try:
-                needs = self.host.tool("needs_you", factory=scope["factory"])
-            except (Hold, OSError):
-                return
-        rows = personal_items(needs)
-        if rows is None:
+        try:
+            # Include factory-wide decisions. Do not block live workers on a second long RPC.
+            if needs is None:
+                needs = read_inbox(self.host, factory=scope["factory"], retry=False)
+            rows = personal_items(needs)
+            if rows is None:
+                raise IncompleteInbox("Missing personal inbox.")
+        except (Hold, OSError) as error:
+            self.next_settings_read = time.monotonic() + INTERVAL
+            self.state["inbox"] = "unavailable" if isinstance(error, IncompleteInbox) else "refused"
+            failures = self.state.get("inbox_failures", 0) + 1
+            self.state["inbox_failures"] = failures
+            self.refresh_interaction()
+            self.record("Inbox unverified. Keeping the last confirmed questions until the next read.")
+            if failures == 2 and self.notify_question:
+                self.notify_question("CodeBook cannot check for questions. Check the connection in your manager chat.")
             return
+        self.next_settings_read = now + RECONCILE
+        self.state.update(inbox="current", inbox_last_success=int(time.time()), inbox_failures=0)
         questions = self.scoped_questions(self.host, scope, rows, set(self.config["stories"]) | set(self.state["adopted"]),
                                           self.config["manage_ready"])
-        new_question = bool(questions.keys() - self.state["settings_questions"].keys())
+        new_question = has_new_question(self.state["settings_questions"], questions)
         self.state["settings_questions"] = questions
         self.refresh_interaction()
         if new_question and self.notify_question:
-            self.record("The Factory manager has an approval question for you.")
+            self.record("The Factory manager has a question for you.")
             watcher = self.folder / "questions"
-            if not watcher.is_dir() or not running(watcher):
+            if not watcher.is_dir() or not running(watcher) or read(watcher / "status.json", {}).get("phase") != "watching":
                 self.notify_question()
 
     @staticmethod
@@ -1560,7 +1637,15 @@ class Manager:
             self.record(self.state.get("reason", "Waiting for a CodeBook event."))
             return
         self.last_scan = time.monotonic()
-        ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, on_brief=self.note_brief)
+        try:
+            ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, on_brief=self.note_brief)
+        except ConnectorInterrupted:
+            # On startup the guide can be interrupted before it advertises question support.
+            # A scoped personal read is independent. Never infer permission to dispatch.
+            if not self.supports_approval_questions and (self.config["manage_ready"] or self.config["stories"] or self.state["adopted"]):
+                self.observe_settings_questions()
+            self.last_scan = 0
+            raise
         for item in ready:
             # Keep the persisted suffix for both kinds of lease release so existing
             # deduplication, operator holds and receipt recovery share one identity.
@@ -1744,14 +1829,12 @@ def watch_questions(watcher):
                 if host is None:
                     host = Host(config["cwd"])
                     host.open(config["cwd"])
-                needs = host.tool("needs_you", **scope, view="person")
-                rows = personal_items(needs)
-                if rows is None:
-                    raise Hold("CodeBook returned an unsupported personal questions list.")
+                rows = read_inbox(host, **scope)["items"]
                 station = read(folder / "status.json", {})
                 owned = set(config.get("stories", [])) | set(station.get("adopted", []))
                 questions = Manager.scoped_questions(host, scope, rows, owned, config.get("manage_ready", False))
-                new_questions = questions.keys() - state.get("settings_questions", {}).keys()
+                previous = state.get("settings_questions", {})
+                new_questions = has_new_question(previous, questions)
                 state.update(phase="watching", settings_questions=questions, last_read=int(time.time()))
                 state.pop("reason", None)
                 save(watcher / "status.json", state)
@@ -1763,7 +1846,7 @@ def watch_questions(watcher):
                     host = None
                 state.update(phase="waiting", reason=str(error) if isinstance(error, Hold) else "Codex is unavailable.")
                 save(watcher / "status.json", state)
-            for _ in range(RECONCILE):
+            for _ in range(INTERVAL if state["phase"] == "waiting" else RECONCILE):
                 if stop.wait(1) or not read(watcher / "control.json", {}).get("running"):
                     break
     finally:

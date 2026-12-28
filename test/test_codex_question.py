@@ -16,6 +16,11 @@ row = dict(kind="question", run=10, question_id=10, story={"story": "card","titl
            question="Ready?\n\nChoices:\n1. Yes\n2. No", **{"for":"person"})
 
 
+def inbox(rows):
+    return {"view":"person","items":rows,"total":len(rows),"counts":{"for_person":len(rows)},
+            "on_you":sum(x.get("on_you") is True for x in rows)}
+
+
 def click(title, value):
     body = [{"questionItemId": json.dumps(["request_user_input_async","call_abc",0]), "question":title,"answer":value}]
     return {"type":"userMessage", "id":"reply", "content":[{"type":"text","text":
@@ -25,8 +30,8 @@ def click(title, value):
 class Questions(unittest.TestCase):
     def host(self, after=None):
         h = Mock()
-        h.tool.side_effect = [{"items":[row], "view":"person"},
-                              {"items":[deepcopy(row)] if after is None else after, "view":"person"},
+        h.tool.side_effect = [inbox([row]),
+                              inbox([deepcopy(row)] if after is None else after),
                               {"kind":"run","answered":True,"run":10,"question":10,"resumed":"runner"}]
         return h
 
@@ -74,9 +79,24 @@ class Questions(unittest.TestCase):
             api["listen"](h, "thread", "Question")
         h.tool.assert_not_called()
 
+    @patch("time.sleep")
+    def test_interrupted_recheck_uses_fresh_item_and_writes_only_once(self, sleep):
+        for after in [inbox([row]), inbox([]), inbox([dict(row, since="new")]), OSError()]:
+            h = self.host()
+            h.tool.side_effect = [inbox([row]), OSError(), after,
+                                  {"kind":"run","answered":True,"run":10,"question":10,"resumed":"runner"}]
+            with patch.dict(forward.__globals__, listen=lambda *a: "Yes"):
+                if after == inbox([row]):
+                    self.assertEqual(forward(h, *scope)["status"], "answered")
+                else:
+                    with self.assertRaises(Hold):
+                        forward(h, *scope)
+            self.assertEqual([c.args[0] for c in h.tool.call_args_list],
+                             ["needs_you"]*3 + (["answer_question"] if after == inbox([row]) else []))
+
     def test_uncertain_write_never_retried(self):
         h=self.host()
-        h.tool.side_effect=[{"items":[row],"view":"person"}]*2+[Hold("lost response")]
+        h.tool.side_effect=[inbox([row])]*2+[Hold("lost response")]
         with patch.dict(forward.__globals__,listen=lambda *a:"Yes"),self.assertRaisesRegex(Hold,'Do not retry'):
             forward(h,*scope)
         self.assertEqual(h.tool.call_count,3)

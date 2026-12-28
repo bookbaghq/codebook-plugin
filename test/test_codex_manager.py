@@ -1107,7 +1107,6 @@ def question_watcher_lifecycle():
                         "question": "Turn on Send to TokenFox for this factory?"}
         cfg = {"questions_only": True, "questions": [row, factory_wide, row, factory_wide,
                 {**factory_wide, "delivery": None, "question_id": 13}, {**row, "on_you": False, "question_id": 8},
-                {**row, "workflow": {"workflow": "wf2"}, "question_id": 9},
                 {**row, "story": {"story": "unowned"}, "question_id": 10}]}
         write(root / "factory.json", cfg)
         write(root / "turns.json", [])

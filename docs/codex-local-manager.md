@@ -38,6 +38,18 @@ To manage the whole local workflow, add `--manage-ready` when starting the super
 
 The supervisor lists pending station decisions, budget and governance holds, draft publication and personal story questions for followed stories or the managed workflow under `settings_questions` in `status`. It refreshes these from CodeBook. On a macOS or Linux desktop with notifications enabled, the notification tells you that a decision is waiting. The question itself appears in your chat. Continue your CodeBook-connected Factory manager chat in Codex or ChatGPT as usual. On its next Factory turn the manager reads addressed questions, shows what each one would authorize and asks for your answer. An idle chat stays idle until its next turn. The `questions_in_chat` field in `status` gives the exact connector call for this workflow and works with the supervisor stopped.
 
+### Inbox recovery
+
+After a reconnect or compaction, check the personal inbox independently of the guide. Use the same factory and workflow for the read. In a local Codex session that permits shell reads, run this from the installed CodeBook plugin.
+
+```sh
+python3 -IB scripts/codex-tool.py inbox --factory FACTORY_ID --workflow WORKFLOW_ID
+```
+
+The command and the native reply helper check the view and counts. Each retries an interrupted or incomplete read once. If verification fails, the question remains unresolved. Never resubmit an answer to diagnose a failed read. For a chat restricted to the connector, request `needs_you` with the same IDs and `view: "person"`. Retry a temporary failure once. Report an unavailable inbox if the retry fails. Stop on a permission refusal.
+
+Supervisor status reports `health.inbox` and `health.inbox_last_success`. Only a current read confirms what is pending. During a failure the supervisor retains the previous list, retries on the next monitoring cycle (normally 30 seconds) and warns after two consecutive failures. A successful read clears the warning. Review a changed question again even when its run ID is unchanged.
+
 ### Native replies
 
 When asked to handle an ordinary worker question in interactive Codex, read the current personal inbox. Only use this path if the question is addressed to the signed-in person, the original answer target is a run, its choices are exactly Yes and No, and no action is proposed. Respect read-only sessions and tool restrictions. Ask one question at a time.
