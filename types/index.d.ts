@@ -86,7 +86,7 @@ export type CodebookWatch = {
   question: string | null
 }
 
-/** A CodeBook run this session holds, and the repositories its brief lets it change (`owner/name`). */
+/** A CodeBook run this session holds, and the repositories its brief lets it change (`owner/name`, with the host before it when it is not github.com). */
 export type CodebookClaim = {
   fence?: number
   explainedFiles?: string[]

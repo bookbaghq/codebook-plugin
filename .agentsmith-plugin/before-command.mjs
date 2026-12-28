@@ -2,7 +2,7 @@
 // only in the repositories its brief lists, plainly, and never on the default branch; a loop that holds none stays out of
 // the repositories the held runs work on. hooks/guard/guard.ts reads the command, as it does in Claude Code. A hook here has no
 // computer, so it cannot ask git where a remote goes: a push names its address. It cannot see inside a script either.
-import { carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf } from '../hooks/guard/guard.ts'
+import { carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, placeOf, pushSpecOf, pushedOf, readCommand, repoNamed, repoOf, toldApart } from '../hooks/guard/guard.ts'
 import { claims, live } from './runs.mjs'
 
 /** Why the command may not run, or null. */
@@ -13,9 +13,10 @@ export function refusal(command, loop) {
   const own = held.filter(one => one.agentId === loop)
   const repos = lease.kind === 'worker' ? lease.allowed : lease.held
   const repo = repos[0] ?? '<owner>/<name>'
+  const place = placeOf(repo)
   const branch = own.find(one => one.branch)?.branch ?? '<your story branch>'
   const how = lease.kind === 'worker'
-    ? ` Push plainly: git push https://github.com/${repo}.git ${branch}. Open the pull request with gh pr create --draft --repo ${repo}.`
+    ? ` Push plainly: git push https://${place.host}/${place.name}.git ${branch}. Open the pull request with gh pr create --draft --repo ${repo}.`
     : ` The helper that claimed the run pushes there, until it calls complete_work or its claim runs out.`
   const say = why => `While CodeBook run ${lease.runs.join(', ')} is worked here, this was not run: ${why}.${how}`
 
@@ -26,8 +27,9 @@ export function refusal(command, loop) {
 
   for (const target of reading.targets) {
     const named = target.kind === 'push' ? target.remote : target.repo
-    const reached = named ? repoOf(named) : null
-    if (reached === null || (target.kind === 'push' && !/[:/]/.test(named))) return say(target.kind === 'push' ? 'the push does not name its repository\'s GitHub address' : 'the pull request does not name its repository')
+    const reached = !named ? null : target.kind === 'push' ? repoOf(named) : repoNamed(named)
+    if (reached === null) return say(target.kind === 'push' ? 'the push does not name its repository\'s address' : 'the pull request does not name its repository')
+    if (lease.kind !== 'worker' && toldApart(held, reached) === null) return say(`it reaches ${reached}, which may be a second address of ${repos.join(', ')}`)
     if (!mayReach(lease, reached)) return say(`it reaches ${reached}, and ${lease.kind === 'worker' ? `the run may only reach ${repos.join(', ') || 'no repository'}` : 'that run works there'}`)
     if (target.kind !== 'push') continue
     const listing = held.filter(one => one.repos.includes(reached))
@@ -42,7 +44,8 @@ export function refusal(command, loop) {
     if (foreign) return say(`branch ${foreign} is not this run's own`)
   }
   for (const comment of reading.comments) {
-    if (!mayReach(lease, comment.repo)) return say(`it comments on ${comment.repo}`)
+    const reached = repoNamed(comment.repo)
+    if (!mayReach(lease, reached)) return say(`it comments on ${reached}`)
     if (lease.kind === 'worker' && comment.review && !/^(?:COMMENT|REQUEST_CHANGES)$/i.test(comment.review.event ?? '')) {
       return say('a station may not approve a pull request, so its review says event=COMMENT or event=REQUEST_CHANGES in the command')
     }

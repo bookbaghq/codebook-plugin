@@ -6,25 +6,37 @@ export const QUESTION = 'Use the factory for this?'
 /** Phase 4: when a factory has several workflows. */
 export const WORKFLOW_QUESTION = 'Which workflow is this for?'
 
-/** `{ host, name }` from an origin in any spelling; null for a folder, a bundle or anything that is not a host's repository. */
+/** The port each kind of address means when it names none. */
+const PORTS = { https: '443', http: '80', ssh: '22', 'git+ssh': '22', git: '9418' }
+
+/**
+ * An address of a repository in any spelling git takes, as `{ host, port, name, password }`: `port` is '' unless it is
+ * another one than usual, `password` whether the address carries one. Null for a folder, a bundle, and an address that two
+ * programs could read in two ways (`..`, an encoded character, a `#` or a second `@` before the host): it is never guessed.
+ */
+export function addressOf(address) {
+  const text = address.trim()
+  const url = /^(https?|ssh|git|git\+ssh):\/\/(?:([^@/?#\\\s]*)@)?([a-z0-9.-]+)(?::(\d+))?\/(.+)$/i.exec(text)
+  const scp = url ? null : /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?([A-Za-z0-9][A-Za-z0-9.-]*):(.+)$/.exec(text)
+  if (!url && !scp) return null
+  const way = url ? url[1].toLowerCase() : 'ssh'
+  const path = url ? url[5] : scp[2]
+  let host = (url ? url[3] : scp[1]).toLowerCase()
+  let port = url?.[4] ?? PORTS[way]
+  if (host === 'www.github.com') host = 'github.com'
+  // http and git are not encrypted, so any server can answer there. Only GitHub is known to send them on.
+  if (port === PORTS[way] && (host === 'github.com' || !['http', 'git'].includes(way))) port = ''
+  // GitHub takes SSH on port 443 too, at a host of its own.
+  if (host === 'ssh.github.com' && way === 'ssh' && ['', '443'].includes(port)) [host, port] = ['github.com', '']
+  // `host:/path` is a folder of that computer, but GitHub has none and reads it as the repository.
+  if (scp && path.startsWith('/') && host !== 'github.com') return null
+  const parts = path.replace(/^\/|\/+$/g, '').replace(/\.git$/i, '').split('/')
+  if (parts.length < 2 || parts.some(part => !/^~?[A-Za-z0-9._-]+$/.test(part) || part === '.' || part === '..')) return null
+  return { host, port, name: parts.join('/'), password: Boolean(url?.[2]?.includes(':')) }
+}
+
+/** `{ host, name }` from an origin in any spelling, or null for anything that is not a host's repository. */
 export function remoteOf(origin) {
-  const text = origin.trim()
-  if (text === '' || /\s/.test(text)) return null
-  let host = ''
-  let path = ''
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(text)
-  const scp = url ? null : /^(?:[^@/:]+@)?([A-Za-z0-9.-]+):(?!\/)(.+)$/.exec(text)
-  if (url) {
-    if (!/^(?:https?|ssh|git|git\+ssh):/i.test(text)) return null
-    host = url[1] ?? ''
-    path = url[2] ?? ''
-  } else if (scp) {
-    host = scp[1] ?? ''
-    path = scp[2] ?? ''
-  } else return null
-  const segments = path.replace(/\/+$/, '').replace(/\.git$/i, '').split('/').filter(part => part !== '')
-  if (segments.length < 2 || segments.some(part => !/^[A-Za-z0-9._~-]+$/.test(part))) return null
-  host = host.toLowerCase().replace(/^www\./, '')
-  if (host === 'ssh.github.com') host = 'github.com'
-  return { host, name: segments.join('/') }
+  const at = addressOf(origin)
+  return at && { host: at.host.replace(/^www\./, ''), name: at.name }
 }

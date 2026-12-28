@@ -449,7 +449,9 @@ that claimed it) any `git push` or `gh pr create` that reaches a repository the 
 everyone else in the session a push or pull request to the repositories held runs work on: only a run's worker has its
 lease (and CodeBook refuses to link a pull request from anywhere else). The rest of the session is not held back: a
 push to a repository no held run works on goes through, as with no run held. The guard reads each command in its own folder (`git -C <folder>`, `cd <folder> &&`,
-`gh … --repo`), so pushes from your checkout and its worktrees go through and anything else is refused. A push it cannot
+`gh … --repo`), so pushes from your checkout and its worktrees go through and anything else is refused. A repository is its host and
+its name: GitHub over HTTPS, SSH or SSH on port 443, a GitHub Enterprise server, and GitLab with nested groups. The same
+name on another host or port is another repository, and so is an address that only looks like it. A push it cannot
 attribute with confidence (through a wrapper such as `timeout` or `xargs`, a subshell, a shell or script, git
 configuration or a remote changed in the same command, or a `gh api` write to pull requests) is refused too, with the
 plain `git -C <checkout> push <remote> <branch>` or `gh pr create --repo <owner/name>` to run instead.

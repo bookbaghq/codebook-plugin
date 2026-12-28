@@ -66,15 +66,15 @@ export async function argsFor($: EngineInterface, call: Call): Promise<Args> {
 }
 
 /** A connector result as a tool call answers it: the structured payload, else its text as JSON. */
-export async function payloadOf($: EngineInterface, ran: { result?: unknown; text?: string }, boundary: boolean): Promise<unknown> {
+export async function payloadOf($: EngineInterface, ran: { result?: unknown; text?: string }, mayBeSaved: boolean): Promise<unknown> {
   const structured = (ran.result as { structuredContent?: unknown } | undefined)?.structuredContent
   if (structured !== undefined) return structured
   try {
     return ran.text ? JSON.parse(ran.text) : null
   } catch {
-    // A large claim may be replaced by a host note. Reuse the exact session
-    // and tool-results path checks that already protect pane calls.
-    const saved = boundary && ran.text && savedAnswer(ran.text)
+    // Claude Code saves a large answer and hands over a note that names the file. Reuse the
+    // exact session and tool-results path checks that already protect pane calls.
+    const saved = mayBeSaved && ran.text && savedAnswer(ran.text)
     if (!saved) return null
     try {
       const owned = await ownSavedAnswer($, saved)

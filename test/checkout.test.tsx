@@ -10,7 +10,7 @@ import { readCommand } from '../hooks/guard/guard'
 import { WELCOME } from '../hooks/phases/setup'
 import { DATA_NOW, STORE_DATA } from '../hooks/pane/factory'
 import { forgetShell } from '../hooks/guard/resolve'
-import { isComputerFile } from './fixtures/computer-disk'
+import { isComputerFile, plainPath } from './fixtures/computer-disk'
 
 const OWN = 'mcp__plugin_codebook_codebook__'
 const INSTRUCTIONS = 'This is a checkout of acme/shop, which the CodeBook factory "Shop" works on (workflow "Delivery").\n\nWhat to do here:\n- A request that changes code becomes a story first.'
@@ -50,6 +50,8 @@ type World = {
   /** What a connector call of the model's answers instead of the usual, and the calls as they went out. */
   reply: (tool: string, args: Answer) => Answer | null
   sent: { tool: string; args: Answer }[]
+  /** The note that stands in place of an answer Claude Code saved instead of handing it over. */
+  large?: (tool: string, args: Answer) => string
   toasts: string[]
 }
 
@@ -106,6 +108,7 @@ function world(on: On, start: Partial<World> = {}, kept: Record<string, unknown>
     }
     const { tool: _tool, agentId: _agent, tool_use_id: _id, ...args } = e as unknown as Answer
     if (tool.startsWith(OWN)) w.sent.push({ tool: tool.slice(OWN.length), args })
+    if (w.large) return { result: {} as never, text: w.large(tool.slice(OWN.length), args) }
     const data = w.reply(tool.slice(OWN.length), args) ?? (tool === OWN + 'claim_work' ? { run: 811, where: 'here', lease: { fence: 1 }, brief: { run_here: { repository: { name: 'acme/shop' } } } }
       : tool === OWN + 'checkout_factory' ? factoryAnswer()
         : { recorded: true, run: 811 })
@@ -138,7 +141,8 @@ test('an origin is read as a host and a name, whatever its spelling, and never k
   expect(remoteOf('git@github.com:acme/shop.git')).toEqual({ host: 'github.com', name: 'acme/shop' })
   expect(remoteOf('ssh://git@git.example.com:2222/group/sub/project')).toEqual({ host: 'git.example.com', name: 'group/sub/project' })
   expect(remoteOf('git@ssh.github.com:acme/shop.git')).toEqual({ host: 'github.com', name: 'acme/shop' })
-  for (const bad of ['/Users/me/code/shop', '../shop', 'file:///tmp/shop/x', 'origin', '']) expect(remoteOf(bad)).toBeNull()
+  expect(remoteOf('ssh://git@ssh.github.com:443/acme/shop.git')).toEqual({ host: 'github.com', name: 'acme/shop' })
+  for (const bad of ['/Users/me/code/shop', '../shop', 'file:///tmp/shop/x', 'origin', '', 'https://github.com/acme/../shop', 'https://evil.example#@github.com/acme/shop']) expect(remoteOf(bad)).toBeNull()
 })
 
 test('gh pr merge is read like a push and a pull request: where it runs and the repository it names', async () => {
@@ -632,6 +636,79 @@ test('every new story asks only for what changed; a compacted conversation is gi
   await send($, 'factory_guide', { factory: 'f1', station: 'Build' })
   expect(w.sent.at(-1)!.args).toEqual({ factory: 'f1', station: 'Build' })
   await blockOf($)
+  await send($, 'next_work')
+  expect(w.sent.at(-1)!.args.since).toBe('none')
+})
+
+/**
+ * Where Claude Code keeps this session's files, on a stand-in disk. `put` saves an answer over 50,000 characters there (or
+ * in another folder) and gives the note that Claude Code hands over instead. `read`: the saved answers that were read.
+ */
+async function savedAnswers($: Engine, on: On) {
+  const folder = '/Users/me/.claude/projects/-work-shop/session-a/tool-results'
+  const disk = new Map<string, string>(), folders = new Set([folder]), read: string[] = []
+  on('fs.stat', (_, e) => {
+    const path = plainPath(e.path), text = disk.get(path)
+    if (text === undefined && !folders.has(path)) return { deny: 'ENOENT' } as never
+    return { value: { kind: text === undefined ? 'dir' : 'file', size: text?.length ?? 0, mtimeMs: 0, isLink: false, ...(e.resolve && { realPath: e.path }) } } as never
+  })
+  on('fs.read', (_, e) => {
+    const path = plainPath(e.path), text = disk.get(path)
+    if (text === undefined) return { deny: 'ENOENT' } as never
+    read.push(path)
+    return { value: text } as never
+  })
+  on('classic.SessionStart', () => ({}))
+  await $.classic.SessionStart({ source: 'startup', session_id: 'session-a', transcript_path: folder.replace('/tool-results', '.jsonl') } as never)
+  const put = (data: Answer, where = folder) => {
+    const json = JSON.stringify(data), path = `${where}/toolu_${disk.size + 1}.txt`
+    expect(json.length).toBeGreaterThan(50_000)
+    folders.add(where)
+    disk.set(path, json)
+    return `<persisted-output>\nOutput too large (${(json.length / 1024).toFixed(1)}KB). Full output saved to: ${path}\n\nPreview (first 2KB):\n${json.slice(0, 2000)}\n...\n</persisted-output>`
+  }
+  return { read, put }
+}
+const LONG = { manager: { instructions: 'instruction '.repeat(5000) } }
+
+test('a guide too large to hand over is remembered too, and so is the one that comes with a new story', async ($, on) => {
+  let revision = 'r1'
+  const w = world(on, shop(DELIVERY))
+  const saved = await savedAnswers($, on)
+  await start($)
+  await answered($, 'Use the factory for this?')
+  w.large = (tool, args) => {
+    const whole = guide(args, revision, { ...LONG, ...(args.since ? { changed: args.since === revision ? [] : ['memory', 'workflow'] } : {}) })
+    return saved.put(tool === 'factory_guide' ? whole : { recorded: true, guide: whole })
+  }
+  await send($, 'factory_guide', { factory: 'f1' })
+  await send($, 'confirm_stories', { proposal: 'p1' })
+  expect(w.sent.at(-1)!.args.since).toBe('r1')
+  for (const tool of ['next_work', 'start_story', 'confirm_stories']) {
+    const before = revision
+    revision += 'x'
+    const told = await send($, tool, { factory: 'f1' })
+    expect([tool, w.sent.at(-1)!.args.since]).toEqual([tool, before])
+    expect((told.context ?? []).join('\n')).toContain('The factory changed since you last read it (memory, workflow).')
+  }
+  await send($, 'next_work')
+  expect(w.sent.at(-1)!.args.since).toBe(revision)
+})
+
+test('a large guide is read only from this session\'s own folder, and only for the main conversation', async ($, on) => {
+  const w = world(on, shop(DELIVERY))
+  const saved = await savedAnswers($, on)
+  await start($)
+  await answered($, 'Use the factory for this?')
+  for (const elsewhere of ['/tmp/tool-results', '/Users/me/.claude/projects/-work-shop/session-b/tool-results']) {
+    w.large = (_, args) => saved.put(guide(args, 'r1', LONG), elsewhere)
+    await send($, 'factory_guide', { factory: 'f1' })
+    await send($, 'next_work')
+    expect(w.sent.at(-1)!.args.since).toBe('none')
+  }
+  w.large = (_, args) => saved.put(guide(args, 'r1', LONG))
+  await send($, 'factory_guide', { factory: 'f1', agentId: 'worker-1' })
+  expect(saved.read).toEqual([])
   await send($, 'next_work')
   expect(w.sent.at(-1)!.args.since).toBe('none')
 })

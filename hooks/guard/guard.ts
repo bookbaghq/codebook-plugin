@@ -4,6 +4,7 @@
 // with confidence they answer `null`, and the guard refuses rather than guesses.
 
 import type { CodebookClaim } from '../../types'
+import { addressOf } from '../shared/asking.mjs'
 
 /**
  * One push or pull request a command would make, and how to find the repository it reaches. A push's `remote` is null
@@ -34,44 +35,74 @@ export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; 
 export type Merge = { cwd: string | null; repo: string | null }
 
 /**
- * A review comment a command posts through `gh api` (run 3240): the repository its endpoint names, as `owner/name`, and
+ * A review comment a command posts through `gh api` (run 3240): the repository its endpoint names, as gh names it, and
  * for a review (`…/pulls/<n>/reviews`) what says whether it approves: its `event` field as written (null when none is
  * given) and its `--input` file (null when none), read from the folder it runs in.
  */
 export type Comment = { cwd: string | null; repo: string; endpoint: string; review: { event: string | null; input: string | null } | null }
 
-/** `github.com/owner/name` from any spelling of a GitHub remote (https, ssh, scp-like, with or without .git). */
-export function repoOf(remote: string): string | null {
-  const match = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/\s]+@)?(?:www\.)?github\.com(?::\d+)?[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(remote.trim())
-  if (match) return `${match[1]}/${match[2]}`.toLowerCase()
-  const bare = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(remote.trim())
-  return bare ? `${bare[1]}/${bare[2]}`.toLowerCase() : null
+/**
+ * The repository a git address reaches: `owner/name` on github.com, and with its host before it anywhere else
+ * (`ghe.example/owner/name`, `gitlab.com/group/sub/project`), as gh writes them. Two addresses are the same repository only
+ * when these are equal, so a port that is not the usual one stays in it. Null for what is no address or cannot be read
+ * with confidence. A password in the address is taken for github.com alone, where people already have one in their origin.
+ */
+export function repoOf(address: string): string | null {
+  const at = addressOf(address)
+  if (at === null) return null
+  const name = at.name.toLowerCase()
+  if (at.host === 'github.com') return at.port === '' && /^[\w.-]+\/[\w.-]+$/.test(name) ? name : null
+  return at.password ? null : `${at.host}${at.port && `:${at.port}`}/${name}`
 }
 
-/** The repositories a brief allows, as `owner/name`: `run_here.repositories` (G5b) or the one `repository` (G2). */
+/** The repository a gh command names: `owner/name` on `host` (where gh goes by itself), `host/owner/name`, or an address. */
+export function repoNamed(named: string, host = 'github.com'): string | null {
+  const text = named.trim()
+  if (/[:@]/.test(text)) return repoOf(text)
+  return repoOf(`https://${text.split('/').length === 2 ? `${host}/` : ''}${text}`)
+}
+
+/** Where a repository is, and what it is called there. */
+export function placeOf(repo: string): { host: string; name: string } {
+  const [host = '', ...name] = repo.split('/')
+  return name.length === 1 ? { host: 'github.com', name: repo } : { host, name: name.join('/') }
+}
+
+/**
+ * A repository a loop without a run reaches, or null when it may be one of the held runs' under a second name: the same
+ * owner and name at another host can be an SSH alias of it, or another port of the same server.
+ */
+export function toldApart(claims: CodebookClaim[], repo: string | null): string | null {
+  if (repo === null || claims.some(one => one.repos.includes(repo))) return repo
+  return claims.some(one => one.repos.some(held => placeOf(held).name === placeOf(repo).name)) ? null : repo
+}
+
+type Listed = { name?: string; full_name?: string; url?: string | null; default_branch?: unknown }
+
+/** A repository as a brief lists it. Its address says the host. Without one, the name is `owner/name` on github.com. */
+function listedRepo(one: unknown): string | null {
+  const listed = (typeof one === 'string' ? { name: one } : one) as Listed | null
+  if (listed?.url) return repoOf(listed.url)
+  const name = listed?.name ?? listed?.full_name ?? ''
+  return name.split('/').length === 2 ? repoNamed(name) : repoOf(name)
+}
+
+/** The repositories a brief allows, as repoOf names them: `run_here.repositories` (G5b) or the one `repository` (G2). */
 export function allowedOf(brief: unknown): string[] {
   const here = (brief as { run_here?: { repository?: unknown; repositories?: unknown } } | null)?.run_here
   const listed = Array.isArray(here?.repositories) ? here.repositories : here?.repository ? [here.repository] : []
-  const names = listed
-    .map(one => {
-      const repo = one as { name?: string; full_name?: string; url?: string } | string
-      if (typeof repo === 'string') return repoOf(repo)
-      return repoOf(repo.name ?? repo.full_name ?? '') ?? repoOf(repo.url ?? '')
-    })
-    .filter((name): name is string => name !== null)
-  return [...new Set(names)]
+  return [...new Set(listed.map(listedRepo).filter((name): name is string => name !== null))]
 }
 
-/** Each repository's default branch a brief names (`default_branch` on `repositories` and `repository`), by `owner/name`. */
+/** Each repository's default branch a brief names (`default_branch` on `repositories` and `repository`), as repoOf names it. */
 export function defaultsOf(brief: unknown): Record<string, string> {
   const here = (brief as { run_here?: { repository?: unknown; repositories?: unknown } } | null)?.run_here
   const listed = [...(Array.isArray(here?.repositories) ? here.repositories : []), ...(here?.repository ? [here.repository] : [])]
   const out: Record<string, string> = {}
   for (const one of listed) {
-    if (typeof one !== 'object' || one === null) continue
-    const repo = one as { name?: string; full_name?: string; url?: string; default_branch?: unknown }
-    const name = repoOf(repo.name ?? repo.full_name ?? '') ?? repoOf(repo.url ?? '')
-    if (name && typeof repo.default_branch === 'string' && repo.default_branch.trim() !== '') out[name] = repo.default_branch.trim()
+    const name = listedRepo(one)
+    const branch = (one as Listed | null)?.default_branch
+    if (name && typeof branch === 'string' && branch.trim() !== '') out[name] = branch.trim()
   }
   return out
 }
@@ -413,60 +444,115 @@ const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh',
 const INERT = new Set(['echo', 'printf', 'true', 'false', ':'])
 
 /** Programs that read a here-document's body as text (a file, a pull request's body, a commit message). */
-const TEXT_READERS = new Set(['cat', 'tee', 'gh', 'git', 'cd', 'pushd'])
+const TEXT_READERS = new Set(['cat', 'tee', 'gh', 'git'])
 
-const HEREDOC = /(?<!<)<<(?!<)(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|\\([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))/g
+/** The shells: a here-document they get is commands, read as this file reads a command. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'eval', 'source', '.'])
+
+const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*((?=[A-Za-z_'"\\])(?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\`])+)/g
+
+/** Stands for a here-document among a command's words. */
+const HERE = '\u0000'
+
+/** A command that runs a file, in a command too unusual to read: a program with a folder, a variable, or one of these. */
+const RUNS_A_FILE = /(?:^|[\n;&|(`{]|\b(?:do|then|else|env|command|exec|nohup|time)\s)\s*(?:\w+=\S*\s+)*["']?(?:\$|[^\s;&|()`]*\/|(?:sh|bash|zsh|dash|ksh|fish|source|\.|eval|python3?|node|perl|ruby|deno|tsx|bun|npx|npm|pnpm|yarn|g?make|xargs|sudo|timeout|nice)(?![\w-]))/
+
+/** Changes where a push goes, in text that is run. */
+const MOVES_REMOTES = /set-url|\bremote\.\w|\burl\.\S|insteadof|\bremote["'`,\s]+(?:add|rename|remove|rm)\b/i
+
+/** What stripHeredocs finds. `text`: the command without the bodies. The rest: what a body that is run, or written, does. */
+type Stripped = { text: string; runsPush: boolean; writesPush: boolean; movesRemotes: boolean }
 
 /**
- * The command without its here-documents' bodies, and whether a body is run rather than read. A quoted delimiter
- * (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) makes the body plain text, such as a pull request's description with backticks in
- * it; and `"$(cat <<'EOF' … EOF)"`, the usual way to pass such a body as one argument, becomes one word. An unquoted
- * delimiter expands `$(...)` and backticks in its body, so a body with either keeps a `$(` for targetsOf to refuse;
- * and a push-like body fed to a shell or another program that runs it (`bash <<'EOF'`) is commands: unreadable.
+ * The command without its here-documents' bodies, and what those bodies do. A quoted delimiter (`<<'EOF'`,
+ * `<<"EOF"`, `<<\EOF`) makes the body plain text, such as a pull request's description with backticks in it; and
+ * `"$(cat <<'EOF' … EOF)"`, the usual way to pass such a body as one argument, becomes one word. Text that goes to
+ * `cat`, `tee`, a file, git or gh runs nothing, whatever words are in it; only a script written that way counts, when
+ * the same command could run it. A body that goes to a shell or another program is run: it counts when something in
+ * it pushes or opens or merges a pull request, not for the words alone. An unquoted delimiter expands `$(...)` and
+ * backticks in its body, so a body with either is run too, and keeps a `$(` for readCommand to refuse.
  */
-function stripHeredocs(command: string): { text: string; isRun: boolean; bodyPushes: boolean } {
+function stripHeredocs(command: string): Stripped {
   const lines = command.split('\n')
-  const out: string[] = []
-  let isRun = false
-  let bodyPushes = false
+  let out = ''
+  let runsPush = false
+  let writesPush = false
+  let movesRemotes = false
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at] ?? ''
-    out.push(line)
+    const above = out
+    out += `${line}\n`
     for (const start of line.matchAll(HEREDOC)) {
-      const quoted = start[2] ?? start[3] ?? start[4]
-      const delimiter = quoted ?? start[5] ?? ''
+      const from = start.index ?? 0
+      const word = start[2] ?? ''
+      const to = readerOf(above + line.slice(0, from), line.slice(from + start[0].length))
+      if (to === null) continue
+      const delimiter = word.replace(/'([^']*)'|"([^"]*)"|\\(.)/g, (_, single, double, one) => single ?? double ?? one ?? '')
       const body: string[] = []
-      while (at + 1 < lines.length) {
+      let isClosed = false
+      while (at + 1 < lines.length && !isClosed) {
         const next = lines[++at] ?? ''
-        if ((start[1] ? next.replace(/^\t+/, '') : next) === delimiter) break
-        body.push(next)
+        isClosed = (start[1] ? next.replace(/^\t+/, '') : next) === delimiter
+        if (!isClosed) body.push(next)
       }
       const text = body.join('\n')
-      // A body that reads as a git push or a pull request (a script the command writes, then perhaps runs) keeps the
-      // command push-like; any other body is only text (#144).
-      if (scriptPushes(text)) bodyPushes = true
-      if (quoted === undefined && /\$\(|`/.test(text)) out.push('$(')
-      else if (isPushLike(text) && !readsAsText(line, start.index ?? 0)) isRun = true
+      const expands = word === delimiter && /\$\(|`/.test(text)
+      if (expands) out += '$(\n'
+      // Without its end the body may be commands the shell runs: judged as those.
+      if (to.isText && isClosed && !expands) {
+        if (scriptPushes(text)) writesPush = true
+        continue
+      }
+      if (scriptPushes(text) || buildsPush(text) || ((to.isShell || !isClosed) && shellPushes(text))) runsPush = true
+      if (MOVES_REMOTES.test(text)) movesRemotes = true
     }
   }
-  const text = out.join('\n').replace(/\$\(\s*cat\s+<<-?\s*(?:'[^'\n]+'|"[^"\n]+"|\\[A-Za-z_][A-Za-z0-9_]*)\s*\n\s*\)/g, 'BODY')
-  return { text, isRun, bodyPushes }
+  const text = out.replace(/\$\(\s*cat\s+<<-?\s*(?:'[^'\n]+'|"[^"\n]+"|\\[A-Za-z_][A-Za-z0-9_]*)\s*\n\s*\)/g, 'BODY')
+  return { text, runsPush, writesPush, movesRemotes }
 }
 
-/** Whether the here-document starting at `at` on `line` goes to programs that only read it (cat, tee, gh, git). */
-function readsAsText(line: string, at: number): boolean {
-  if (/\$\(\s*cat\s+$/.test(line.slice(0, at))) return true
-  const simple = simpleCommands(line)
-  if (simple === null) return false
-  return simple.every(one => {
-    const argv = commandWords(one.words).argv
-    return argv.length === 0 || TEXT_READERS.has(program(argv[0]))
-  })
+/**
+ * Who reads the here-document that stands between `before` and `after` (the rest of its line): programs that only read
+ * it as text, or anything else, and whether a shell is among them. null when it is none: a `<<` in quotes, in a
+ * comment or in arithmetic.
+ */
+function readerOf(before: string, after: string): { isText: boolean; isShell: boolean } | null {
+  // `--body "$(cat <<'EOF'`: read by the program that gets it as an argument.
+  const outer = after.trim() === '' ? before.replace(/"?\$\(\s*cat\s+$/, '') : before
+  const isArgument = outer !== before
+  let read = simpleCommands(`${outer} ${HERE}`)
+  if (read === null && isArgument) read = simpleCommands(`${outer} ${HERE}"`)
+  if (read === null) return /\$\(|`/.test(before) ? { isText: false, isShell: true } : null
+  const isHere = (one: Simple): boolean => one.words.some(word => word.includes(HERE))
+  if (/\(\([^)]*$/.test(before) || !read.some(isHere)) return null
+  if (!isArgument) read = simpleCommands(`${outer} ${HERE} ${after}`)
+  if (read === null) return { isText: false, isShell: true }
+  // The command it goes to, and those its output is piped to.
+  const first = read.findIndex(isHere)
+  const readers = read.slice(first, 1 + read.findIndex((one, at) => at >= first && one.after !== '|'))
+  if (readers.length === 0) return { isText: false, isShell: true }
+  return {
+    isText: readers.every(one => {
+      const { argv, keywords } = commandWords(one.words.filter(word => !word.includes(HERE)))
+      if (one.hasParen) return false
+      return argv.length === 0 ? keywords.length === 0 : TEXT_READERS.has(program(argv[0])) || INERT.has(program(argv[0]))
+    }),
+    isShell: readers.some(one => one.words.some(word => SHELLS.has(program(word)))),
+  }
 }
 
-/** For a caller that wants only the text: the command without its here-documents' bodies. */
-export function withoutHeredocs(command: string): string {
-  return stripHeredocs(command).text
+/** Whether a program's text names git and push, or gh and a pull request, as words it puts a command together from. */
+function buildsPush(text: string): boolean {
+  const names = (words: string): boolean => new RegExp(String.raw`(["'\x60])\s*(?:${words})\s*\1`).test(text)
+  if (names('git') && names('push|send-pack')) return true
+  if (/mergepullrequest/i.test(text)) return true
+  return names('gh') && ((names('pr') && names('create|new|merge|ready')) || (names('api') && /\bpulls\b|\bmerges?\b|git\/refs|graphql/.test(text)))
+}
+
+/** Whether shell commands push or open or merge a pull request, or run git or gh in a way that cannot be read. */
+function shellPushes(text: string): boolean {
+  const read = readCommand(text)
+  return read === null ? /\b(?:git|gh)\b/.test(text) : read.targets.length > 0 || read.merges.length > 0 || read.readies.length > 0
 }
 
 /** One simple command: its words (quotes removed, redirections dropped) and the operators around it. */
@@ -778,7 +864,7 @@ const GH_API_FLAGS = new Set(['-i', '--include', '--silent', '--verbose'])
 /**
  * One `gh api` write (its words after "api") read as a review comment, or null when it is anything else or cannot be
  * read with confidence: an endpoint other than REVIEW_ENDPOINT (or with an expansion in it), a method other than POST,
- * a whole-word expansion (`$args`, which may be any option), another host than github.com, an option it does not know,
+ * a whole-word expansion (`$args`, which may be any option), a `--hostname` that is no host, an option it does not know,
  * or a second endpoint. The caller then refuses it as before.
  */
 function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
@@ -786,6 +872,7 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
   let method: string | null = null
   let input: string | null = null
   let event: string | null = null
+  let host = ''
   for (let at = 0; at < raw.length; at++) {
     const word = raw[at] ?? ''
     if (/^\$(?:\w+|[@*#?!$-]|\{[^}]*\})$/.test(word)) return null
@@ -799,8 +886,9 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
     else if (word === '--input') input = raw[++at] ?? ''
     else if (word.startsWith('--input=')) input = word.slice('--input='.length)
     else if (word === '--hostname' || word.startsWith('--hostname=')) {
-      const host = word === '--hostname' ? raw[++at] ?? '' : word.slice('--hostname='.length)
-      if (!/^(?:www\.)?github\.com$/i.test(host)) return null
+      const named = word === '--hostname' ? raw[++at] ?? '' : word.slice('--hostname='.length)
+      if (!/^[a-z0-9.-]+$/i.test(named)) return null
+      host = `${named}/`
     } else if (GH_API_SHOWS.has(word)) at++
     else if (/^--(?:header|jq|template)=/.test(word) || /^-[Hqt]\S/.test(word) || GH_API_FLAGS.has(word)) continue
     else if (word.startsWith('-')) return null
@@ -817,9 +905,9 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
   }
   if (method !== null && method.toUpperCase() !== 'POST') return null
   const match = REVIEW_ENDPOINT.exec(endpoint ?? '')
-  if (!match || [match[1], match[2]].some(part => part === '.' || part === '..')) return null
-  const repo = repoOf(`${match[1]}/${match[2]}`)
-  if (repo === null) return null
+  if (!match) return null
+  const repo = `${host}${match[1]}/${match[2]}`.toLowerCase()
+  if (repoNamed(repo) === null) return null
   return { repo, endpoint: endpoint ?? '', review: match[3] === 'reviews' ? { event, input } : null }
 }
 
@@ -954,25 +1042,28 @@ export function targetsOf(full: string): Target[] | null {
  */
 export function readCommand(full: string): Reading | null {
   // Push-like is decided on the command without its here-documents' bodies (#144): a python3 script's `list.push(x)` or
-  // a pull request's description is text. A body that is run, or that reads as a push, still counts.
-  const { text: command, isRun, bodyPushes } = stripHeredocs(full)
-  const pushLike = isRun || bodyPushes || isPushLike(command)
+  // a pull request's description is text. A body that is run and pushes cannot be followed.
+  const { text: command, runsPush, writesPush, movesRemotes } = stripHeredocs(full)
+  if (runsPush) return null
+  const pushLike = isPushLike(command)
   const checks: Check[] = []
   const targets: Target[] = []
   // What cannot be read is refused when it pushes, or when a shell function or eval wraps git or gh: a function body
   // (`f(){ git "$1"sh …; }; f pu`) or an eval may hide a push without saying "push".
-  const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh)\b|\b(?:git|gh)\b[\s\S]*\beval\b/.test(full)
+  const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh)\b|\b(?:git|gh)\b[\s\S]*\beval\b/.test(command)
+  // A script that pushes, written here: what cannot be read may run it.
+  const mayRunIt = writesPush && RUNS_A_FILE.test(command)
   const programs: string[] = []
   const merges: Merge[] = []
   const readies: Merge[] = []
   const comments: Comment[] = []
-  const unreadable = (): Reading | null => (pushLike || hidesGit ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], comments: [] })
-  if (pushLike && (isRun || /\$\(|`|<\(|>\(/.test(command))) return null
+  const unreadable = (): Reading | null => (pushLike || hidesGit || mayRunIt ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], comments: [] })
+  if ((pushLike || mayRunIt) && /\$\(|`|<\(|>\(/.test(command)) return null
   const simple = simpleCommands(command)
   if (simple === null) return unreadable()
   let cwd: string | null = null
   let isLost = false
-  let isTainted = false
+  let isTainted = movesRemotes
   let ghRepo: string | null = null
   let ghRepoUnset = false
   let ghAliasChanged = false
@@ -991,7 +1082,7 @@ export function readCommand(full: string): Reading | null {
     }
     for (const [name] of [...assigns, ...exports]) if (isRiskyGitVar(name)) isTainted = true
     for (const [name, value] of exports) if (name === 'GH_REPO') ghRepo = value
-    // GH_HOST sends `gh api` to another host, where `repos/<owner>/<name>` is not the GitHub repository it reads as.
+    // GH_HOST sends gh to another host, where `<owner>/<name>` is not the repository it reads as.
     if ([...assigns, ...exports].some(([name]) => name === 'GH_HOST')) ghHostSet = true
     // `GH_REPO=x gh …` sets it for that gh only; a bare `GH_REPO=x;` is not exported, so gh never sees it.
     const prefixGhRepo = assigns.find(([name]) => name === 'GH_REPO')?.[1] ?? null
@@ -1014,7 +1105,7 @@ export function readCommand(full: string): Reading | null {
       continue
     }
     // An expansion as the program or as git's or gh's command word (`git ${x}sh`): what runs cannot be read.
-    if (/\$/.test(argv[0] ?? '') || ((name === 'git' || name === 'gh') && /\$/.test(firstWordOf(argv) ?? ''))) return pushLike || /\b(?:git|gh)\b/.test(full) ? null : unreadable()
+    if (/\$/.test(argv[0] ?? '') || ((name === 'git' || name === 'gh') && /\$/.test(firstWordOf(argv) ?? ''))) return pushLike || writesPush || /\b(?:git|gh)\b/.test(command) ? null : unreadable()
     if (name !== 'git' && name !== 'gh' && !INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
     if (INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
     if (name === 'gh' && (argv[1] === 'alias' && ['set', 'import', 'delete'].includes(argv[2] ?? ''))) ghAliasChanged = true
@@ -1039,16 +1130,16 @@ export function readCommand(full: string): Reading | null {
       if (read.isUnreadable) return unreadable()
       if (read.ready) {
         makesReady = true
-        if (isLost) return unreadable()
+        if (isLost || ghHostSet) return unreadable()
         readies.push({ cwd, repo: read.ready.repo ?? prefixGhRepo ?? ghRepo })
       }
       if (read.other) checks.push({ kind: 'gh', name: read.other })
       if (read.pr) {
-        if (isLost) return unreadable()
+        if (isLost || ghHostSet) return unreadable()
         targets.push({ kind: 'pr', cwd, repo: read.pr.repo ?? prefixGhRepo ?? ghRepo, ...(ghRepoUnset ? { ghRepoUnset: true } : {}) })
       }
       if (read.merge) {
-        if (isLost) return unreadable()
+        if (isLost || ghHostSet) return unreadable()
         merges.push({ cwd, repo: read.merge.repo ?? prefixGhRepo ?? ghRepo })
       }
       if (read.comment) {
@@ -1076,7 +1167,14 @@ export function readCommand(full: string): Reading | null {
   // Text that pushes handed to a program that is not git push or gh pr create (`npm pkg set scripts.x="git push …"`,
   // `echo 'git push …' > d.sh`) in a command that then runs a script: what the script will say cannot be read now.
   if (pushLike && feedsPush && checks.some(check => check.kind === 'file' || check.kind === 'npm' || check.kind === 'make')) return null
+  // The same for a script a here-document writes, when it is the one that runs (`cat > d.sh <<'EOF' … EOF; sh d.sh`).
+  const isWrittenHere = (check: Check): boolean => {
+    if (check.kind === 'npm') return /package\.json/.test(command)
+    if (check.kind === 'make') return /makefile|\.mk\b/i.test(command)
+    return check.kind === 'file' && command.split(program(check.path)).length > 2
+  }
+  if (writesPush && checks.some(isWrittenHere)) return null
   // Any git command runs the repository's hooks (pre-commit, pre-push): resolve.ts reads them.
   if (sawGit) checks.push({ kind: 'hooks', cwd: gitCwd, isLost })
-  return { targets, checks, programs, pushLike, merges, makesReady, readies, comments }
+  return { targets, checks, programs, pushLike: pushLike || writesPush, merges, makesReady, readies, comments }
 }

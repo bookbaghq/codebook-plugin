@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { allowedOf, carriesKey, claimOf, expiresOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoOf, sentBranchOf, targetsOf } from '../hooks/guard/guard'
+import { allowedOf, carriesKey, claimOf, expiresOf, leaseOf, mayReach, ownedOf, pushSpecOf, pushedOf, readCommand, repoNamed, repoOf, sentBranchOf, targetsOf } from '../hooks/guard/guard'
 import { forgetShell } from '../hooks/guard/resolve'
 import { isComputerFile } from './fixtures/computer-disk'
 
@@ -11,14 +11,74 @@ const OWN = 'mcp__plugin_codebook_codebook__'
 test('remotes are read as owner/name', async () => {
   expect(repoOf('https://github.com/BookbagHQ/codebook-plugin-sandbox.git')).toBe('bookbaghq/codebook-plugin-sandbox')
   expect(repoOf('git@github.com:bookbaghq/codebook-plugin-sandbox.git')).toBe('bookbaghq/codebook-plugin-sandbox')
-  expect(repoOf('bookbaghq/codebook-plugin-sandbox')).toBe('bookbaghq/codebook-plugin-sandbox')
   expect(repoOf('origin')).toBeNull()
+  // To git `owner/name` is a folder or a remote's name. Only gh takes it for a repository.
+  expect(repoOf('bookbaghq/codebook-plugin-sandbox')).toBeNull()
+  expect(repoNamed('bookbaghq/codebook-plugin-sandbox')).toBe('bookbaghq/codebook-plugin-sandbox')
+})
+
+test('every way to write one repository is that repository, on its own host', async () => {
+  const same: Record<string, string[]> = {
+    'acme/shop': [
+      'https://github.com/Acme/Shop', 'https://github.com/acme/shop.git', 'https://github.com/acme/shop.git/', 'https://github.com:443/acme/shop.git', 'https://www.github.com/acme/shop', 'http://github.com/acme/shop',
+      'git@github.com:acme/shop.git', 'git@github.com:/acme/shop.git', 'ssh://git@github.com/acme/shop.git', 'ssh://git@github.com:22/acme/shop.git',
+      // GitHub's SSH over port 443, for networks that close port 22.
+      'ssh://git@ssh.github.com:443/acme/shop.git', 'ssh://git@ssh.github.com/acme/shop.git', 'git@ssh.github.com:acme/shop.git',
+      'https://someone@github.com/acme/shop.git', 'https://x-access-token:made-up@github.com/acme/shop.git',
+    ],
+    'ghe.example/acme/shop': [
+      'https://ghe.example/acme/shop', 'https://GHE.example/Acme/Shop.git', 'https://ghe.example:443/acme/shop.git', 'https://someone@ghe.example/acme/shop.git',
+      'git@ghe.example:acme/shop.git', 'ssh://git@ghe.example/acme/shop.git', 'ssh://git@ghe.example:22/acme/shop.git',
+    ],
+    'ghe.example:8443/acme/shop': ['https://ghe.example:8443/acme/shop.git'],
+    'gitlab.com/group/sub/project': ['git@gitlab.com:group/sub/project.git', 'https://gitlab.com/group/sub/project.git', 'ssh://git@gitlab.com/group/sub/project'],
+  }
+  for (const [repo, addresses] of Object.entries(same)) for (const address of addresses) expect([address, repoOf(address)]).toEqual([address, repo])
+  // gh writes another host before the owner.
+  expect([repoNamed('ghe.example/acme/shop'), repoNamed('github.com/acme/shop'), repoNamed('git@ghe.example:acme/shop.git'), repoNamed('acme/shop', 'ghe.example')])
+    .toEqual(['ghe.example/acme/shop', 'acme/shop', 'ghe.example/acme/shop', 'ghe.example/acme/shop'])
+})
+
+test('an address that only looks like an allowed one reaches nothing', async () => {
+  const lease = leaseOf([{ run: 1, repos: ['acme/shop', 'ghe.example/acme/shop', 'gitlab.com/group/sub/project'] }], undefined)
+  for (const address of [
+    // Another host. The i in the fourth is a Cyrillic letter.
+    'https://github.com.evil.example/acme/shop.git', 'https://evil-github.com/acme/shop.git', 'https://evil.example/github.com/acme/shop.git', 'https://g\u0456thub.com/acme/shop.git',
+    'https://ghe.example.evil.example/acme/shop.git', 'https://www.ghe.example/acme/shop.git', 'git@ghe:acme/shop.git', 'git@github.com-work:acme/shop.git',
+    'https://gitlab.com/acme/shop.git', 'https://github.com/group/sub/project.git',
+    // The allowed host as a user name or a password, or after the end of the real host. A password for another host than github.com.
+    'https://github.com@evil.example/acme/shop.git', 'https://github.com:443@evil.example/acme/shop.git', 'https://evil.example#@github.com/acme/shop.git',
+    'https://evil.example?@github.com/acme/shop.git', 'https://evil.example\\@github.com/acme/shop.git', 'https://a@evil.example@github.com/acme/shop.git',
+    'https://someone:made-up@ghe.example/acme/shop.git', 'https://someone:@gitlab.com/group/sub/project.git',
+    // Another port, and what is not encrypted.
+    'http://ghe.example/acme/shop.git', 'http://ghe.example:443/acme/shop.git', 'git://ghe.example/acme/shop.git', 'http://github.com:8080/acme/shop.git',
+    'https://github.com:8443/acme/shop.git', 'ssh://git@github.com:443/acme/shop.git', 'ssh://git@ssh.github.com:2222/acme/shop.git', 'ssh://git@evil.example:443/acme/shop.git',
+    'https://ssh.github.com:443/acme/shop.git', 'https://ghe.example:8443/acme/shop.git', 'ssh://git@ghe.example:2222/acme/shop.git', '[git@ghe.example:2222]:acme/shop.git',
+    // Another path.
+    'https://github.com/acme/../evil/shop.git', 'https://github.com/evil/../acme/shop.git', 'https://ghe.example/acme/shop/../evil.git', 'https://ghe.example/./acme/shop.git',
+    'https://github.com/acme/%73hop.git', 'https://github.com/acme%2Fshop.git', 'https://ghe.example/acme/shop/%2e%2e/evil', 'https://ghe.example/acme//shop.git',
+    'https://github.com/acme/shop.git/evil', 'https://github.com/acme/shop/tree/main', 'https://ghe.example/acme/shop/evil', 'https://ghe.example/evil/acme/shop',
+    'https://github.com/acme/shop.git?x=1', 'https://github.com/acme/shop.git#x', 'https://ghe.example/acme/shop.git;x', 'https://gitlab.com/group/project.git', 'https://gitlab.com/sub/project.git',
+    // No address of a host at all.
+    'file:///acme/shop', '/acme/shop', '../acme/shop', 'acme/shop', 'ghe.example/acme/shop', 'ext::sh -c evil', 'ext::https://github.com/acme/shop.git', '',
+  ]) expect([address, mayReach(lease, repoOf(address))]).toEqual([address, false])
 })
 
 test('a brief allows its repositories, the G2 one or the G5b list', async () => {
   expect(allowedOf({ run_here: { repository: { name: 'acme/payments', url: 'https://github.com/acme/payments' } } })).toEqual(['acme/payments'])
   expect(allowedOf({ run_here: { repositories: [{ name: 'acme/a' }, { url: 'https://github.com/acme/b' }] } })).toEqual(['acme/a', 'acme/b'])
   expect(allowedOf({ run_here: { repository: null } })).toEqual([])
+})
+
+test('a brief allows a repository on the host its address names; a name alone is github.com', async () => {
+  const listed = (...repositories: unknown[]) => allowedOf({ run_here: { repositories } })
+  expect(listed({ name: 'acme/shop', url: 'https://ghe.example/acme/shop' })).toEqual(['ghe.example/acme/shop'])
+  expect(listed({ name: 'group/sub/project', url: 'https://gitlab.com/group/sub/project' })).toEqual(['gitlab.com/group/sub/project'])
+  expect(listed({ name: 'acme/shop', url: null })).toEqual(['acme/shop'])
+  // An address that cannot be read is no reason to fall back to github.com, and a name of three parts names no host.
+  expect(listed({ name: 'acme/shop', url: 'https://ghe.example/acme/../shop' }, { name: 'group/sub/project' }, 'ghe.example/acme/shop')).toEqual([])
+  const brief = { run_here: { may_change_code: true, repository: { name: 'acme/shop', url: 'https://ghe.example/acme/shop', default_branch: 'trunk' } } }
+  expect(claimOf(1, brief, undefined).defaults).toEqual({ 'ghe.example/acme/shop': 'trunk' })
 })
 
 test('commands are read for their pushes and pull requests', async () => {
@@ -631,8 +691,8 @@ test('git push: the repository on the command line wins over --repo, and option 
   expect(targetsOf(`git push -u -- ${EVIL} main`)).toEqual([{ kind: 'push', cwd: null, remote: EVIL }])
   expect(targetsOf('git push origin main 2>&1 | tail -5')).toEqual([{ kind: 'push', cwd: null, remote: 'origin' }])
   expect(targetsOf('git push > /tmp/push.log origin main')).toEqual([{ kind: 'push', cwd: null, remote: 'origin' }])
-  // A GitHub address is read only as github.com itself, never a github.com path on another host.
-  expect(repoOf('https://evil.example/github.com/bookbaghq/codebook-plugin-sandbox.git')).toBeNull()
+  // A GitHub address is read only as github.com itself: a github.com path on another host is that host's.
+  expect(repoOf('https://evil.example/github.com/bookbaghq/codebook-plugin-sandbox.git')).toBe('evil.example/github.com/bookbaghq/codebook-plugin-sandbox')
   expect(repoOf('ssh://git@github.com:22/bookbaghq/codebook-plugin-sandbox.git')).toBe('bookbaghq/codebook-plugin-sandbox')
 })
 
@@ -986,6 +1046,63 @@ test('P6: a script body whose only push is a method call is not refused', async 
   expect(readCommand(python)?.targets).toEqual([])
 })
 
+test('P6: a command that only writes source files is not refused for the words in them', async ($, on) => {
+  // 27 Dec: refused from outside the factory, with no git push and no gh call in it.
+  const a = await held($, on, { remotes: { origin: { fetch: [SANDBOX] } }, branch: 'b' })
+  const edits = "import re\n# the pull request list, and what a push means\ntext = open('a.js').read()\ntext = text.replace('/pulls/', '/pull/')\nopen('a.js', 'w').write(text)"
+  const source = "// Opens a pull request: POST /repos/{name}/pulls, after the push of the branch.\nfunction open(name) {\n  return call(`/repos/${name}/pulls/`, { event: 'push', by: 'git' })\n}"
+  const command = `cd /work/sandbox; git checkout -q -b hosts; python3 - <<'E'\n${edits}\nE\nmkdir -p app/hosts; cat > app/hosts/github.js <<'E'\n${source}\nE`
+  expect(await a.bash(command)).toBe('')
+  // A file whose text says "git push" is only written, also next to a program and a substitution that run something else.
+  const passes = [
+    "cat > x.sh <<'E'\ngit push\nE",
+    "mkdir -p docs && cat > docs/x.md <<'E'\nRun `git push fork`, then gh pr create.\nE\necho \"$(date)\"",
+    "cat <<'E' | tee -a notes.md\ngit push fork\nE",
+    "tee notes.md <<'E' >/dev/null && ls\ngit push fork\nE",
+    "> notes.md <<'E'\ngit push fork\nE",
+    "bash <<'E'\necho \"the push and the pull request\"\nE",
+    "python3 <<'E'\nprint('git status, then a pull request')\nprint('push')\nE",
+    "git commit -q -F - <<'E'\nSay what git push does\nE",
+  ]
+  for (const one of passes) expect([one, await a.bash(one)]).toEqual([one, ''])
+})
+
+test('P6: a here-document that is run, or run later, is still refused when it pushes', async () => {
+  const refused = [
+    "bash <<'E'\ngit push origin main\nE",
+    "sh -s <<'E'\ngit \"pu\"sh fork\nE",
+    "bash <<'E'\nx=push; git $x fork\nE",
+    "mkdir -p a; ssh host <<'E'\ngh pr merge 5\nE",
+    "cat <<'E' | tee a.log | bash\ngit push fork\nE",
+    "{ sh; } <<'E'\ngit push fork\nE",
+    "while read l\ndo eval \"$l\"\ndone <<'E'\ngit push fork\nE",
+    "python3 - <<'E'\nrun([\n  'git',\n  '-C', folder,\n  'push',\n])\nE",
+    "python3 - <<'E'\nrun(['gh', 'pr', 'create', '--fill'])\nE",
+    "node - <<'E'\nrun('gh', ['api', 'repos/a/b/pulls', '-X', 'POST'])\nE",
+    "node - <<'E'\nrun('gh', ['api', '-X', 'PUT', 'repos/a/b/pulls/5/merge'])\nE",
+    "eval \"$(cat <<'E'\ngit push fork\nE\n)\"",
+    "bash -c \"$(cat <<'E'\ngit push fork\nE\n)\"",
+    // The remote is changed by what is run, then the push goes there.
+    "bash <<'E'\ngit remote set-url origin https://github.com/someone/else.git\nE\ngit push origin x",
+    "sh <<'E'\ngit remote remove origin\ngit remote add origin https://github.com/someone/else.git\nE\ngit push origin x",
+    // Written and run by the same command.
+    "cat > d.sh <<'E'\ngit push fork\nE\nsh d.sh",
+    "cat > d.sh <<'E'\ngit push fork\nE\necho \"$(sh d.sh)\"",
+    "cat > d.sh <<'E'\ngit push fork\nE\n$SHELL d.sh",
+    "cat > package.json <<'E'\n{\"scripts\":{\"x\":\"git push fork\"}}\nE\nnpm run x",
+    // Not a here-document: the shell runs the lines after it.
+    "cat \"<<'E'\"\ngit push fork\nE",
+    "cat a.md # <<'E'\ngit push fork\nE",
+    // The here-document ends at EOF, not at the E the guard could take for its end.
+    "cat <<E\"O\"F\nhi\nEOF\ngit push fork",
+  ]
+  for (const one of refused) {
+    const read = readCommand(one)
+    // Read as a push the guard judges (the last ones), or refused outright.
+    expect([one, read === null || read.targets.some(target => target.kind === 'push' && target.remote === 'fork')]).toEqual([one, true])
+  }
+})
+
 test('P6: a method call named push in an inline script is not refused', async ($, on) => {
   const a = await held($, on, { remotes: { origin: { fetch: [SANDBOX] } }, branch: 'b' })
   expect(await a.bash("node -e 'const arr = []; arr.push(1); console.log(arr)'")).toBe('')
@@ -1284,4 +1401,81 @@ test('default branch stays protected in any claimed repository', async ($, on) =
     'git -C /Users/me/code/other push origin main',
     'git -C /Users/me/code/other push --force origin main',
   ])
+})
+
+// ── Repositories on another host than github.com ─────────────────────────────
+
+const ENTERPRISE = { name: 'acme/shop', url: 'https://ghe.example/acme/shop', default_branch: 'trunk' }
+const ON_GITHUB = { name: 'acme/shop', url: 'https://github.com/acme/shop' }
+type Caller = { tool: { call: (e: never) => Promise<{ deny?: string; text?: string }> } }
+
+/** A folder whose origin is `origin`, and a run held on `repository` by `agentId` (the main conversation when left out). */
+async function onHost($: Caller, on: On, origin: string, repository: Record<string, unknown>, more: Partial<World> = {}, agentId?: string) {
+  const claimed = { run: 9, where: 'here', lease: { fence: 1 }, brief: { run_here: { may_change_code: true, repository, repositories: [repository] } } }
+  const ran = world(on, {
+    cwd: '/work/shop', repoOf: () => ({ remotes: { origin: { fetch: [origin] } }, branch: 'codebook/SD-9-x' }), connector: name => (name === 'claim_work' ? claimed : undefined), ...more,
+  })
+  await $.tool.call({ tool: OWN + 'claim_work', run: 9, ...(agentId ? { agentId } : {}) } as never)
+  const bash = async (command: string) => String((await $.tool.call({ tool: 'Bash', command } as never)).deny ?? '')
+  return { ran, bash }
+}
+
+test('a worker pushes over GitHub\'s SSH on port 443', async ($, on) => {
+  const { bash } = await onHost($, on, 'ssh://git@ssh.github.com:443/acme/shop.git', ON_GITHUB)
+  expect(await bash('git push -u origin codebook/SD-9-x')).toBe('')
+  expect(await bash('git push ssh://git@ssh.github.com:443/acme/other.git codebook/SD-9-x')).toContain('reaches acme/other')
+})
+
+test('a worker pushes to its repository on a GitHub Enterprise server, and not to the one of that name on github.com', async ($, on) => {
+  const { ran, bash } = await onHost($, on, 'git@ghe.example:acme/shop.git', ENTERPRISE)
+  const fine = ['git push -u origin codebook/SD-9-x', 'git push https://ghe.example/acme/shop.git codebook/SD-9-x', 'gh pr create --draft --title x', 'gh pr create --draft --repo ghe.example/acme/shop']
+  for (const command of fine) expect([command, await bash(command)]).toEqual([command, ''])
+  expect(await bash('git push https://github.com/acme/shop.git codebook/SD-9-x')).toContain('reaches acme/shop. While CodeBook run 9 is worked here, the factory allows ghe.example/acme/shop')
+  expect(await bash('gh pr create --draft --repo acme/shop')).toContain('reaches acme/shop')
+  expect(await bash('git push https://ghe.example/acme/other.git codebook/SD-9-x')).toContain('reaches ghe.example/acme/other')
+  // The rules of a held repository hold there too: its default branch, no force, no merge.
+  expect(await bash('git push origin trunk')).toContain('would update the default branch trunk of ghe.example/acme/shop')
+  expect(await bash('git push --force origin codebook/SD-9-x')).toContain('as a force push')
+  expect(await bash('gh pr merge 3 --repo ghe.example/acme/shop')).toContain('It reaches ghe.example/acme/shop')
+  expect(ran).toEqual(fine)
+})
+
+test('a run on GitLab reaches its project in its groups, and no other', async ($, on) => {
+  const { bash } = await onHost($, on, 'git@gitlab.com:group/sub/project.git', { name: 'group/sub/project', url: 'https://gitlab.com/group/sub/project' })
+  expect(await bash('git push origin codebook/SD-9-x')).toBe('')
+  expect(await bash('git push git@gitlab.com:group/project.git codebook/SD-9-x')).toContain('reaches gitlab.com/group/project')
+})
+
+test('GH_HOST sends gh to another host, and a name without a host is read there', async ($, on) => {
+  const { bash } = await onHost($, on, 'git@github.com:acme/shop.git', ON_GITHUB, { shellEnv: { GH_HOST: 'ghe.example' } })
+  expect(await bash('gh pr create --draft --repo acme/shop')).toContain('reaches ghe.example/acme/shop')
+  expect(await bash('gh api repos/acme/shop/pulls/3/comments -f body=x')).toContain('on ghe.example/acme/shop')
+  expect(await bash('gh pr create --draft --repo github.com/acme/shop')).toBe('')
+  expect(await bash('gh api repos/acme/shop/pulls/3/comments --hostname github.com -f body=x')).toBe('')
+  expect(await bash('GH_HOST=other.example gh pr create --draft --repo acme/shop')).toContain('cannot tell where this command pushes')
+})
+
+test('gh\'s default repository named on a remote is on that remote\'s host', async ($, on) => {
+  const { bash } = await onHost($, on, '', ON_GITHUB, { repoOf: () => ({
+    remotes: { origin: { fetch: ['git@github.com:acme/shop.git'] }, work: { fetch: ['git@ghe.example:me/shop.git'] } }, branch: 'b', config: { 'remote.work.gh-resolved': 'acme/shop' },
+  }) })
+  expect(await bash('gh pr create --draft')).toContain('reaches ghe.example/acme/shop')
+})
+
+test('a remote whose name reads as an allowed repository goes where git sends it', async ($, on) => {
+  const { bash } = await held($, on, { remotes: { [SAND]: { fetch: [ELSEWHERE] }, [ALLOWED]: { fetch: [ELSEWHERE] } }, branch: 'b' })
+  expect(await bash(`git push ${SAND} b`)).toContain('reaches someone/elsewhere')
+  expect(await bash(`git push ${ALLOWED} b`)).toContain('reaches someone/elsewhere')
+  expect(await bash(`git push ${SANDBOX} b`)).toBe('')
+})
+
+test('a loop that holds no run: another host is its own business, but not a second name for a held repository', async ($, on) => {
+  const { ran, bash } = await onHost($, on, 'git@gitlab.com:group/sub/project.git', ENTERPRISE, {}, 'worker-1')
+  expect(await bash('git push origin main')).toBe('')
+  expect(await bash('git push https://ghe.example/acme/shop.git x')).toContain('which CodeBook run 9 works on in this session')
+  // An SSH alias, a second port and an address that cannot be read may all be the held repository.
+  for (const address of ['git@work:acme/shop.git', 'ssh://git@ghe.example:2222/acme/shop.git', 'https://someone:made-up@ghe.example/acme/shop.git']) {
+    expect([address, (await bash(`git push ${address} x`)).includes('the guard cannot tell it is not one of those')]).toEqual([address, true])
+  }
+  expect(ran).toEqual(['git push origin main'])
 })
