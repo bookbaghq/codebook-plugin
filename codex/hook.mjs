@@ -87,7 +87,7 @@ function answer(event, data) {
     }
     // The reporting that `native_usage_version` announces is Claude Code's. Codex's supervisor counts for itself.
     const { native_usage_version: _, ...rest } = said
-    return say(read && changedLine(said), hostGuidance(tool, rest), governanceNote(tool, said, !event.agent_id))
+    return say(read && changedLine(said), hostGuidance(tool, rest, 'codex'), governanceNote(tool, said, !event.agent_id))
   }
   return null
 }

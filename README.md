@@ -416,6 +416,8 @@ on this computer for the session and repository (the latest replaces the earlier
 **ChatGPT and Codex** can both present the Factory manager's owner questions through the CodeBook connector.
 For a managed operation such as publishing a blocked draft PR or changing a Factory setting, the manager
 shows the proposed change, asks for your decision, and uses your answer for that change.
+Codex asks one question at a time using its question control when available. Otherwise it asks in chat.
+The factory and workflow identify which decision you are answering, even when two questions have the same wording.
 The shell hook that intercepts a direct `git push`, `gh pr create` or `gh pr merge` runs in Claude Code.
 
 Codex reads the manager's instructions from CodeBook through `checkout_factory` and `factory_guide`.

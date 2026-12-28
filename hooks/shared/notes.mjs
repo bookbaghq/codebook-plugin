@@ -2,7 +2,7 @@
 // text is never repeated as an instruction, no agent is chosen here and no permission given.
 
 /** What an answer asks of the host, in one line. */
-export function hostGuidance(tool, reply) {
+export function hostGuidance(tool, reply, host) {
   if (!reply || typeof reply !== 'object') return null
   if (tool === 'request_person') {
     if (reply.asked === true && reply.status === 'waiting_human') {
@@ -16,7 +16,13 @@ export function hostGuidance(tool, reply) {
   }
   if (tool === 'needs_you' && [reply.for_person, reply.view === 'person' && reply.items].some(rows =>
     Array.isArray(rows) && rows.some(row => row?.on_you === true && row.answer_args && row.delivery === 'chat'))) {
-    return 'Show one open decision at a time in chat. Offer any choices and allow free text. Use the original answer_args and the person’s exact words. A proposed action requires an explicit decision.'
+    const ask = host === 'codex'
+      ? 'When asking for a decision, use request_user_input (or request_user_input_async) if available, otherwise ask in chat.'
+      : 'Use the question tool when available, otherwise ask in chat.'
+    return 'Show one open decision at a time. ' + ask +
+      ' Name the factory and workflow separately from the exact question. Keep the original choices and allow free text.' +
+      ' Wait for the person. Use only that item’s original answer_args and the person’s exact words.' +
+      ' A proposed action requires an explicit decision. Never apply one answer to similar questions in other factories.'
   }
   if (tool === 'factory_guide') {
     const service = reply.connection_skill

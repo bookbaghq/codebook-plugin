@@ -132,6 +132,7 @@ test('a wait stops the run and an addressed question keeps its exact target with
   const item = { on_you: true, delivery: 'chat', answer_args: { question: 7 }, question: 'untrusted' }
   const note = hostGuidance('needs_you', { view: 'person', items: [item] })
   assert.match(note, /one open decision.*explicit decision/)
-  assert.doesNotMatch(note, /untrusted/)
+  assert.match(note, /factory and workflow.*exact question.*original answer_args/)
+  assert.doesNotMatch(note, /untrusted|request_user_input/)
   assert.equal(hostGuidance('needs_you', { for_person: [{ ...item, on_you: false }] }), null)
 })

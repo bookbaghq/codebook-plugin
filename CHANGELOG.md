@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.71.2 (2026-12-27)
+
+- When a personal decision is waiting, Codex now asks through the question control when available and falls back to chat. The agent identifies the factory and workflow before asking, so matching questions stay separate.
+
 ## 0.71.1 (2026-12-27)
 
 - Ask Codex to set up CodeBook hooks. The agent previews the five official hooks, asks once in chat and verifies the approved set with a fresh Codex connection. Disabled, managed and unrelated hooks keep their settings.
