@@ -116,7 +116,7 @@ Other shell commands have no verified boundaries. Check **Cost and token reports
 Counters vary by client. The session report excludes prompt text, commands, tool output and raw errors.
 The reporting API accepts prompt counts and tool denials. It has no fields for individual prompt lengths
 or a full approval history. Unmeasured costs stay unknown. If part of a Claude turn lacks usage,
-the hook omits the token total for the claim. Measured zeros remain zero.
+the plugin sends no more reports for that claim: what CodeBook had until then stays. Measured zeros remain zero.
 
 **Cost per claim.** On monitored v2 claims advertising `activity_cost_source: true`, the plugin sends
 `activity.cost_usd` and `activity.cost_source` together. A provider charge is labeled `provider`, a cost
@@ -128,8 +128,8 @@ CodeBook credits only the increase.
 answers `request_log: true`. Each entry has the time the request finished, its thread (`main` for the claimed worker, or the
 id of its helper), model, token counts and price when known. TokenFox draws the prompt-cache timeline from it. The log
 adds nothing to the totals. Entries stay in the plugin until CodeBook confirms them, also across a restart. The log is
-complete or absent: a request without usage, or more than 500 entries waiting, stops it for that claim. The completing
-report also names each MCP server connected to Claude Code and how many tools it offers. Neither holds a prompt, an argument,
+complete or absent: a request without usage, or more than 500 entries waiting, stops it for that claim. The claim's last
+report, sent when its completion is recorded, also names each MCP server connected to Claude Code and how many tools it offers. Neither holds a prompt, an argument,
 an output, a path or a host name. Codex sends no request log.
 
 #### Helper usage and subscription estimates
@@ -740,6 +740,12 @@ plugin, not from a message of yours, so the check refuses them: the pane says "N
 All four are reads (`checkout_factory` is the question "which factory works on this repository?"; without it the
 session may learn it only when Claude asks, as the connector's instructions tell it to). Nothing else skips the check: starting a
 story, approving, sending back and changing a factory still go through your prompt box and your permission mode.
+
+A worker can finish its station in auto mode: `complete_work` goes out exactly as Claude wrote it, so the check has seen
+the call that runs. Tokens, cost, tools and skills go to CodeBook on a call of the plugin's own, `report_native_usage`.
+To `factory_guide`, `next_work`, `start_story` and `confirm_stories` the plugin still adds which factory, workflow and
+revision the conversation holds, so a story brings only what changed. Claude Code then checks the changed call once more
+before it runs, which takes a few seconds.
 
 ## What is sent where
 

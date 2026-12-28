@@ -261,7 +261,7 @@ export const register: Register = on => {
       starting = false
       await settleUsage($)
     }
-    try { await beginStep($, await loopKey($, e.agentId)) } catch { /* optional meter */ }
+    try { beginStep(await loopKey($, e.agentId)) } catch { /* optional meter */ }
     // A claim is known only after this step's tool executes. Bracket the request now so the matching claim can include
     // its issuing step once.
     const before = await agentEstimate($, e.agentId)

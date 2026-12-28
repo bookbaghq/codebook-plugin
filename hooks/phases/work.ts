@@ -14,7 +14,7 @@ import { heldNow } from '../guard/claims'
 import { governanceNote } from '../shared/notes.mjs'
 import { claimOf, expiresOf } from '../guard/guard'
 import { nowOf, updateClaims } from '../guard/claims'
-import { checkpointMeter, completionMeter, completionRecorded, confirmedCompletion, detachHelper, loopKey, renewMeter, startMeter, takeClaimStep } from '../usage/monitoring'
+import { checkpointMeter, completionRecorded, confirmedCompletion, detachHelper, loopKey, renewMeter, startMeter, takeClaimStep } from '../usage/monitoring'
 import type { Completion, MeterClaim } from '../usage/monitoring'
 import { loadArgs, loaded } from './load'
 import { hostGuidance } from '../shared/notes.mjs'
@@ -40,25 +40,11 @@ export async function beforeClaim($: EngineInterface, { args, agentId }: Call) {
   try { return takeClaimStep(await loopKey($, agentId), (args as { run?: number }).run) } catch { return undefined }
 }
 
-/** What complete_work is sent beside the model's words: the station's own count, when CodeBook asked for one. */
-async function measured($: EngineInterface, { args, agentId }: Call): Promise<Args | null> {
-  const said = args as unknown as Completion
-  const meter = await completionMeter($, agentId, said)
-  if (!meter) return null
-  // CodeBook stores the station total separately from the TokenFox breakdown.
-  const t = meter.activity.tokens
-  const total = t && t.input + t.output + t.cache_read + t.cache_write
-  return { ...meter, ...(said.model ? { model: said.model } : {}), tokens: total !== undefined && total <= 2000000000 ? total : undefined }
-}
-
 /** The arguments a call goes with. A sub-agent's calls carry its run's own words: only what is not the factory's is added. */
 export async function argsFor($: EngineInterface, call: Call): Promise<Args> {
   let args = call.args
   const add = (more: Args | null): void => { if (more !== null) args = { ...args, ...more } }
   try { add(asRunner(call.tool, args)?.args ?? null) } catch { /* as it was written */ }
-  if (call.tool === 'complete_work') {
-    try { add(await measured($, call)) } catch { /* completion is independent of the meter */ }
-  }
   if (!call.agentId) {
     try { add(await loadArgs($, call.tool, args)) } catch { /* the guide answers in full */ }
   }

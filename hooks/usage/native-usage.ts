@@ -15,9 +15,15 @@ export function price(usd: unknown, source: unknown): Price | undefined {
 // One confirmed model request. `thread` is main, or the id of the helper that made it.
 export type Request = Counts & { at: number; thread: string; model?: string; cost_usd?: number }
 export type ToolCount = { name: string; calls: number; failures: number; denied: number }
+/** What CodeBook adds up by itself, so only a claim's last reading carries it. Names and counts, in the connector's words. */
+export type Once = {
+  turns?: number; prompts?: number; errors?: number; model_refusals?: number; prompt_scans?: string[][]
+  skills?: { name: string; uses: number }[]; mcp_servers?: { name: string; calls: number }[]
+  connections?: { name: string; success: boolean; tools: number }[]
+}
 export type Reading = {
   run: number; fence: number; measured_at: number; tokens: Counts; requests: number; model?: string; price?: Price
-  request_log?: Request[]; tools?: ToolCount[]
+  request_log?: Request[]; tools?: ToolCount[]; once?: Once
 }
 type Queued = Reading & { created: number; retry: number; attempts: number }
 const prefix = 'codebook-native-v1:'
@@ -60,6 +66,18 @@ export function toolCounts(value?: ToolCount[]): ToolCount[] {
   return kept
 }
 
+// The same for what goes once: only names and counts leave the store, whatever is in it.
+function onceOf(value?: Once): Once | undefined {
+  if (!value) return
+  const kept: Once = {}
+  for (const key of ['turns', 'prompts', 'errors', 'model_refusals'] as const) if (count(value[key] ?? -1)) kept[key] = value[key]
+  if (Array.isArray(value.prompt_scans)) kept.prompt_scans = value.prompt_scans.slice(0, 64).map(kinds => kinds.filter(kind => /^[a-z_]{1,40}$/.test(kind)).slice(0, 12))
+  const skills = (value.skills ?? []).slice(0, 32).filter(one => plainName(one.name) && positive(one.uses)).map(({ name, uses }) => ({ name, uses }))
+  const servers = (value.mcp_servers ?? []).slice(0, 32).filter(one => plainName(one.name) && positive(one.calls)).map(({ name, calls }) => ({ name, calls }))
+  const connections = (value.connections ?? []).slice(0, 64).filter(one => plainName(one.name) && count(one.tools)).map(({ name, success, tools }) => ({ name, success: success === true, tools }))
+  return { ...kept, ...(skills.length && { skills }), ...(servers.length && { mcp_servers: servers }), ...(connections.length && { connections }) }
+}
+
 function reading(r?: Reading): Reading | undefined {
   if (!r?.tokens || !positive(r.run) || !positive(r.fence) || !positive(r.measured_at) || !positive(r.requests)) return
   const { input, output, cache_read, cache_write } = r.tokens
@@ -68,9 +86,10 @@ function reading(r?: Reading): Reading | undefined {
   const cost = price(r.price?.usd, r.price?.source)
   const log = requestLog(r.request_log)
   const tools = toolCounts(r.tools)
+  const once = onceOf(r.once)
   return { run: r.run, fence: r.fence, measured_at: r.measured_at, requests: r.requests,
     tokens: { input, output, cache_read, cache_write }, ...(model && { model }), ...(cost && { price: cost }),
-    ...(tools.length && { tools }), ...(log?.length && { request_log: log }) }
+    ...(tools.length && { tools }), ...(log?.length && { request_log: log }), ...(once && { once }) }
 }
 
 // Every request logged up to this time was in a reading CodeBook acknowledged.
@@ -78,7 +97,8 @@ export async function receivedUntil($: EngineInterface, run: number, fence: numb
   try { return Number(await $.store.get(watermark + group(run, fence))) || 0 } catch { return 0 }
 }
 
-export async function saveUsage($: EngineInterface, value: Reading) {
+/** Puts a reading in the queue. `notBefore`: when it may be sent, instead of when the reading it replaces could be. */
+export async function saveUsage($: EngineInterface, value: Reading, notBefore?: number) {
   const r = reading(value)
   if (!r) return
   // Every key is written once. No delayed write or delete of an old
@@ -95,7 +115,7 @@ export async function saveUsage($: EngineInterface, value: Reading) {
         (Object.keys(r.tokens) as (keyof Counts)[]).some(k => held.tokens[k] > r.tokens[k])) return
     if (!prior || prior.measured_at < held.measured_at) prior = held
   }
-  const queued: Queued = { ...r, created: prior?.created ?? r.measured_at, retry: prior?.retry ?? 0, attempts: prior?.attempts ?? 0 }
+  const queued: Queued = { ...r, created: prior?.created ?? r.measured_at, retry: notBefore ?? prior?.retry ?? 0, attempts: prior?.attempts ?? 0 }
   await $.store.set(keyOf(r), queued)
   for (const key of older) await $.store.delete(key)
 }
@@ -152,11 +172,12 @@ async function drain($: EngineInterface) {
       if (q.retry > now || sent >= 8) continue
       sent++
       const { run, fence, measured_at, tokens, requests, model } = r
+      const { errors = 0, ...once } = r.once ?? {}
       const input = tokens.input + tokens.cache_write + tokens.cache_read
       const result = await call<{ run?: number; recorded?: boolean }>($, 'report_native_usage', {
         run, fence, measured_at,
         usage: { input_tokens: input, cached_tokens: tokens.cache_read, output_tokens: tokens.output, total_tokens: input + tokens.output },
-        activity: { agent: 'claude_code', ...(model && { model }), requests: { count: requests }, tokens,
+        activity: { agent: 'claude_code', ...(model && { model }), requests: { count: requests + errors, ...(errors && { errors }) }, tokens, ...once,
           ...(r.tools?.length && { tools: r.tools }),
           ...(r.price && { cost_usd: r.price.usd, cost_source: r.price.source }),
           ...(r.request_log && { request_log: r.request_log }) },
