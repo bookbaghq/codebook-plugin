@@ -11,6 +11,10 @@ not yet in a released version.
 - The Codex supervisor checks a checkout against the address in the factory's guide, so a repository at GitLab or on a GitHub Enterprise server can be routed. Pairing a clone with a device key stays GitHub's.
 - A GitLab token in a prompt is counted as an exposed key, like one of GitHub.
 
+## 0.70.3 (2026-12-27)
+
+- The Codex supervisor now asks when CodeBook reserves an exhausted retry for you. It shows the story for review and leaves the run stopped until you decide.
+
 ## 0.70.2 (2026-12-27)
 
 - A Claude Code worker can finish its station in auto mode. The plugin added its own measurements to `complete_work`, and Claude Code refuses a call that changed after auto mode looked at it and holds a field named `tokens`. Now `complete_work` goes out as Claude wrote it.

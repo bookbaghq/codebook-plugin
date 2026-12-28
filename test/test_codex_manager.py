@@ -974,6 +974,19 @@ def station_question_handoff():
         receipts = api["Manager"].scoped_questions(host, scope, items, {"#375"}, manage_ready)
         return receipts, host.reads
 
+    retry = dict(blocked, failure_code="retries_exhausted", run=11, reserved="person_approval",
+                 why="Used all its tries", **{"for": "person"})
+    for ready in (False, True):
+        receipts, reads = collect([retry, retry], manage_ready=ready)
+        assert not reads and receipts == {"blocked:owned:11": {
+            "story": "owned", "run": 11, "question": "#375 used all its tries. May it be tried again?",
+            "review": {"tool": "story_status", "arguments": dict(scope, story="owned", limit=1)}}}
+    invalid = [dict(retry, **patch) for patch in (
+        {"for": "manager"}, {"reserved": "spending"}, {"delivery": "web"}, {"on_you": False},
+        {"workflow": {"workflow": "other"}}, {"run": True}, {"answer_with": ["approve_station"]},
+        {"answer_with": "start_card"}, {"status": "resolved"}, {"approved": False}, {"story": {"story": "unowned"}})]
+    assert collect(invalid) == ({}, [])
+
     rows = [station, dict(station, run=9), blocked,
             dict(blocked, failure_code="governance_review", run=10, reserved="person_approval")]
     ignored = [dict(station, story={"story": "unowned"}), dict(station, delivery=None),

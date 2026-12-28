@@ -934,11 +934,11 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
 }
 
 /** The options of `gh pr merge`, `ready` and `review` that take the next word as their value. */
-const GH_PR_VALUES = /^(?:-[A-Za-z]*[AbFtR]|--(?:author-email|body|body-file|subject|match-head-commit|repo))$/
+const GH_ON_PR_VALUES = /^(?:-[A-Za-z]*[AbFtR]|--(?:author-email|body|body-file|subject|match-head-commit|repo))$/
 
 /** The page of the pull request a gh command is about: its repository, which counts more than `--repo`. */
 const ghPageOf = (argv: string[]): string | null =>
-  argv.map((word, i) => (GH_PR_VALUES.test(argv[i - 1] ?? '') ? null : /^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/pull\/\d+/.exec(word)?.[1])).find(Boolean) ?? null
+  argv.map((word, i) => (GH_ON_PR_VALUES.test(argv[i - 1] ?? '') ? null : /^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/pull\/\d+/.exec(word)?.[1])).find(Boolean) ?? null
 
 /** The `-R`/`--repo` a gh command names, or null. */
 function ghRepoOf(argv: string[]): string | null {
