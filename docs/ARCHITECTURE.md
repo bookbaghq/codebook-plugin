@@ -36,7 +36,7 @@ CodeBook answers each guide with a `revision`: one mark for each part of the fac
 - The conversation was shortened, so the model no longer has what it read: the plugin forgets the revision, and the next call brings the whole guide.
 - A helper that works one claimed run gets none of this. Its brief is frozen for that run.
 
-`hooks/shared/calls.mjs` decides what is added. It is one file for all three programs.
+`codex/shared/calls.mjs` decides what is added. It is one file for all three programs.
 
 A model that writes `workflow` or `since` itself is never overruled.
 
@@ -61,8 +61,17 @@ A model that writes `workflow` or `since` itself is never overruled.
 
 ## Rules for a change here
 
-1. Something every program needs goes into `hooks/shared/`, or better: into CodeBook.
+1. Something every program needs goes into `codex/shared/`, with exports in `hooks/shared/`, or better: into CodeBook.
 2. How to use CodeBook goes into a chapter in CodeBook, never into a skill here.
 3. A hook adds, notes or asks. It never decides about a story.
 4. What the plugin keeps on a computer has no conversation, no code and no key in it.
 5. CodeBook first, then the plugin: a new argument must be known to the live CodeBook before a plugin sends it. AgentSmith reads this repository by itself, so a new version on `main` is a release there.
+
+
+## Codex hook releases
+
+Codex fingerprints the plugin containing each hook. The marketplace publishes CodeBook from the repository root and CodeBook Hooks from `codex/`. The main manifest points to an empty hook declaration so Codex does not discover the Claude hooks. Only the companion declares Codex hooks.
+
+Keep the companion self-contained. Its startup process uses a read-only catalog client, and its shared JavaScript lives inside the package. Never load an executable from the separately updated main plugin in a hook. Keep tests, support scripts, changelogs and skill text outside the companion. For an ordinary release, bump the two main versions together and leave the companion untouched. When the hook runtime changes, also bump `codex/.codex-plugin/plugin.json`. Codex then asks for a fresh review. Setup verifies the installed files against the published hook tree and binds the decision to that tree and the pending Codex fingerprints.
+
+Run `node --test test/codex.mjs` with Codex installed to test a main upgrade and a changed companion in a disposable profile.

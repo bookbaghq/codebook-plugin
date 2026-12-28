@@ -18,10 +18,10 @@ def fixture():
     for event, groups in json.loads((ROOT / "codex/hooks.json").read_text())["hooks"].items():
         spec = groups[0]["hooks"][0]
         key = re.sub("[A-Z]", lambda m: "_" + m[0].lower(), event).lstrip("_")
-        command = (spec["commandWindows"].replace("%PLUGIN_ROOT%", str(ROOT)) if os.name == "nt"
-                   else spec["command"].replace("${PLUGIN_ROOT}", str(ROOT)))
-        rows.append(dict(pluginId="codebook@codebook", source="plugin", sourcePath=str(ROOT/"codex/hooks.json"),
-                         key=f"codebook@codebook:codex/hooks.json:{key}:0:0",
+        command = (spec["commandWindows"].replace("%PLUGIN_ROOT%", str(ROOT/"codex")) if os.name == "nt"
+                   else spec["command"].replace("${PLUGIN_ROOT}", str(ROOT/"codex")))
+        rows.append(dict(pluginId="codebook-hooks@codebook", source="plugin", sourcePath=str(ROOT/"codex/hooks.json"),
+                         key=f"codebook-hooks@codebook:hooks.json:{key}:0:0",
                          eventName=event[0].lower()+event[1:], command=command, timeoutSec=spec["timeout"],
                          handlerType="command", matcher=groups[0].get("matcher"), enabled=True, isManaged=False,
                          trustStatus="untrusted", currentHash="sha256:"+"a"*64, **{"async": False}))
@@ -50,7 +50,7 @@ class Setup(unittest.TestCase):
                 return {"status": "ok"}
             self.fail(method)
         self.host = Mock(side_effect=lambda cwd: Mock(call=Mock(side_effect=respond)))
-        mocks = patch.dict(check.__globals__, Host=self.host, official=lambda: (ROOT, self.revision))
+        mocks = patch.dict(check.__globals__, Host=self.host, official=lambda: (ROOT/"codex", self.revision))
         mocks.start()
         self.addCleanup(mocks.stop)
 

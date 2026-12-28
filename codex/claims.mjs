@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { compactCompletion } from '../hooks/shared/calls.mjs'
-import { explainedPaths, fileReason } from '../hooks/shared/new-files.mjs'
+import { compactCompletion } from './shared/calls.mjs'
+import { explainedPaths, fileReason } from './shared/new-files.mjs'
 
 const deny = reason => ({ hookSpecificOutput: {
   hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason,

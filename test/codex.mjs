@@ -24,8 +24,8 @@ const checkout = (dir, origin) => {
 // Use a checker stand-in for every offline SessionStart, including the installed Codex fixture.
 // The marker proves that the hook ran a subprocess before handing context to the model.
 const standIn = (pack, dir) => {
-  mkdirSync(join(pack, 'scripts'), { recursive: true })
-  writeFileSync(join(pack, 'scripts/check-codex-tools.py'), `import os,sys
+  mkdirSync(join(pack, 'codex'), { recursive: true })
+  writeFileSync(join(pack, 'codex/check-codex-tools.py'), `import os,sys
 assert sys.argv[1:]==['--ensure'] and sys.flags.isolated and sys.dont_write_bytecode
 assert os.environ['CODEBOOK_CHECK_RUNNING']=='1'
 with open(${JSON.stringify(join(dir, 'checks'))},'a') as marker: marker.write('X')
@@ -64,7 +64,8 @@ test('the package names files that exist, with one version in every host', () =>
   // Installed Codex versions leave the hooks of a root plugin.json out without a word, and read it before this one.
   assert.ok(!existsSync(join(ROOT, 'plugin.json')))
   assert.equal(json('.agents/plugins/marketplace.json').plugins[0].name, manifest.name)
-  const { hooks } = json(manifest.hooks)
+  assert.deepEqual(json(manifest.hooks), { hooks: {} })
+  const { hooks } = json('codex/hooks.json')
   const changes = new RegExp(hooks.PreToolUse[0].matcher), hears = new RegExp(hooks.PostToolUse[0].matcher)
   assert.ok(changes.test('mcp__codebook__next_work') && changes.test('mcp__codebook__factory_guide'))
   // A changed call is an allowed call, so one that writes is never changed.
@@ -107,6 +108,8 @@ test('an open chat catches up once per release without keeping the prompt or res
   assert.equal(submit('s1'), null)
   assert.ok(submit('s2'))
   writeFileSync(join(pack, '.codex-plugin/plugin.json'), JSON.stringify({ version: '2.0.0' }))
+  assert.equal(submit('s1'), null, 'routine main updates keep the hook marker')
+  writeFileSync(join(pack, 'codex/.codex-plugin/plugin.json'), JSON.stringify({ version: '2.0.0' }))
   assert.ok(submit('s1'))
   assert.equal(submit('s1'), null)
   assert.ok(hook(data, { hook_event_name: 'SessionStart', source: 'resume' }))
@@ -116,7 +119,7 @@ test('an open chat catches up once per release without keeping the prompt or res
 
 test('an incomplete startup check cools down and can recover on a later prompt', t => {
   const data = temporary(t), pack = startFixture(data)
-  writeFileSync(join(pack, 'scripts/check-codex-tools.py'), 'raise SystemExit(1)')
+  writeFileSync(join(pack, 'codex/check-codex-tools.py'), 'raise SystemExit(1)')
   const submit = () => hook(data, { hook_event_name: 'UserPromptSubmit' })
   assert.match(hook(data, { hook_event_name: 'SessionStart', source: 'startup' }).additionalContext, /incomplete/)
   assert.equal(submit(), null)
@@ -247,14 +250,14 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
     child.on('close', code => resolve({ code, output }))
   })
   for (const args of [
-    ['plugin', 'marketplace', 'add', pack], ['plugin', 'add', 'codebook@codebook'],
+    ['plugin', 'marketplace', 'add', pack], ['plugin', 'add', 'codebook@codebook'], ['plugin', 'add', 'codebook-hooks@codebook'],
   ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
   // Only the marketplace origin is substituted. Exercise the actual Codex trust gate in this throwaway profile.
   const setup = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-c', `
 from pathlib import Path
-import runpy,sys,subprocess
+import json,runpy,sys,subprocess
 api=runpy.run_path(sys.argv[1])
-root=api["HOME"]/"plugins/cache/codebook/codebook"/sys.argv[2]
+root=api["HOME"]/"plugins/cache/codebook/codebook-hooks"/sys.argv[2]
 check=api["check"]
 release=api["release"]
 pack=sys.argv[3]
@@ -264,14 +267,32 @@ git("init","-q","-b","main")
 git("add","--",".codex-plugin/plugin.json","codex","hooks/shared","scripts")
 git("-c","user.name=Fixture","-c","user.email=test@example.invalid","commit","-qm","fixture")
 release.ORIGIN=pack
-release.installation=lambda: (pack,sys.argv[2])
+def installation(plugin_id=release.PLUGIN):
+    rows=release.plugin("list","--marketplace","codebook")["installed"]
+    row,=[r for r in rows if r["pluginId"]==plugin_id]
+    return pack,row["version"]
+release.installation=installation
 before=(api["HOME"]/"config.toml").read_bytes()
 preview=check()
 assert preview["status"]=="approval_required" and before==(api["HOME"]/"config.toml").read_bytes()
 assert check(preview["review_id"])["status"]=="trusted"
 assert set(check()["hooks"].values())=={"trusted"}
-original=(root/"codex/hook.mjs").read_bytes()
-(root/"codex/hook.mjs").write_text("changed")
+# Upgrade a supervisor and a skill with the real CLI. The five approvals
+# must survive with no setup write and actually execute in the next chat.
+main=Path(pack)/".codex-plugin/plugin.json"
+main.write_text(json.dumps(dict(json.loads(main.read_text()),version="99.0.0")))
+(Path(pack)/"scripts/codex-manager.py").write_text("# unrelated supervisor update")
+(Path(pack)/"skills/setup/SKILL.md").open("a").write("  ")
+git("add","--",".codex-plugin/plugin.json","scripts","skills")
+git("-c","user.name=Fixture","-c","user.email=test@example.invalid","commit","-qm","ordinary release")
+release.plugin("add", release.PLUGIN)
+assert installation()[1]=="99.0.0"
+assert release.ensure_hooks(pack)==sys.argv[2]
+config=api["HOME"]/"config.toml"
+saved=config.read_bytes()
+assert set(check()["hooks"].values())=={"trusted"} and config.read_bytes()==saved
+original=(root/"hook.mjs").read_bytes()
+(root/"hook.mjs").write_text("changed")
 try:
     check()
 except api["Hold"]:
@@ -279,8 +300,19 @@ except api["Hold"]:
 else:
     raise AssertionError("The preview should refuse modified hook code")
 finally:
-    (root/"codex/hook.mjs").write_bytes(original)
-`, join(ROOT, 'scripts/codex_hooks.py'), json('.codex-plugin/plugin.json').version, pack],
+    (root/"hook.mjs").write_bytes(original)
+extra=root/"extra.py"
+extra.write_text("unreviewed")
+try:
+    check()
+except api["Hold"]:
+    pass
+else:
+    raise AssertionError("The preview should reject unexpected files")
+finally:
+    extra.unlink()
+assert config.read_bytes()==saved
+`, join(ROOT, 'scripts/codex_hooks.py'), json('codex/.codex-plugin/plugin.json').version, pack],
   { cwd: work, env: { HOME: dir, PATH: process.env.PATH, CODEX_HOME: home }, encoding: 'utf8' })
   assert.equal(setup.status, 0, setup.stderr)
   for (const args of [
@@ -292,6 +324,27 @@ finally:
   const results = asks[0].input.filter(entry => entry.role === 'developer' &&
     entry.content.some(part => part.text?.startsWith('CodeBook automatic startup check passed.')))
   assert.equal(results.length, 1)
+  // A real change in a transitive hook dependency requires a new decision.
+  const hookManifest = join(pack, 'codex/.codex-plugin/plugin.json')
+  const next = { ...JSON.parse(readFileSync(hookManifest)), version: '99.0.1' }
+  writeFileSync(hookManifest, JSON.stringify(next))
+  const module = join(pack, 'codex/shared/calls.mjs')
+  writeFileSync(module, readFileSync(module, 'utf8') + '\n// test change\n')
+  const upgraded = await run(['plugin', 'add', 'codebook-hooks@codebook'])
+  assert.equal(upgraded.code, 0, upgraded.output)
+  const trust = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-IB', '-c', `
+import runpy,sys,os
+host=runpy.run_path(sys.argv[1])["Host"](os.getcwd())
+try:
+    host.call("initialize", {"clientInfo":{"name":"hook_check","version":"1"},"capabilities":{"experimentalApi":True}})
+    host.send({"method":"initialized","params":{}})
+    entry,=host.call("hooks/list",{"cwds":[os.getcwd()]})["data"]
+    rows=[h for h in entry["hooks"] if h["pluginId"]=="codebook-hooks@codebook"]
+    assert not entry["errors"] and len(rows)==5 and all(h["trustStatus"]=="modified" for h in rows)
+finally:
+    host.close()
+`, join(ROOT,'scripts/codex-manager.py')], {cwd:work,env:{ HOME:dir, PATH:process.env.PATH, CODEX_HOME:home },encoding:'utf8'})
+  assert.equal(trust.status, 0, trust.stderr)
   if (catchUp) return
   const said = JSON.stringify(asks.at(-1).input)
   for (const words of ['automatic startup check passed', 'The CodeBook plugin was just installed', 'this folder is a checkout of Acme/Shop', 'The factory changed since you last read it (memory)', 'codebook:setup', 'codebook:factory-manager', 'codebook:change-factory', 'codebook:plan-story', 'codebook:resume-work', 'codebook:review-lessons', 'codebook:verify-delivery']) assert.ok(said.includes(words), words)

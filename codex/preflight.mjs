@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const checker = fileURLToPath(new URL('../scripts/check-codex-tools.py', import.meta.url))
+const checker = fileURLToPath(new URL('./check-codex-tools.py', import.meta.url))
 const python = process.platform === 'win32' ? 'python' : 'python3'
 const prefix = 'CodeBook automatic startup check'
 const advice = 'Continue unaffected work. See the CodeBook setup skill for the failed check. Keep existing connections and permissions.'
@@ -19,7 +19,7 @@ export function checkSession(event, marker) {
   if (prompt && !event.session_id) return null
   let version
   try {
-    version = JSON.parse(readFileSync(new URL('../.codex-plugin/plugin.json', import.meta.url), 'utf8')).version
+    version = JSON.parse(readFileSync(new URL('./.codex-plugin/plugin.json', import.meta.url), 'utf8')).version
   } catch { /* a real session start can still report a failed check */ }
   if (prompt) {
     if (!version) return null
