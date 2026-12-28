@@ -510,7 +510,7 @@ def development_routing():
                 return {"last_event": cursor}
             if name == "factory_guide":
                 return {"factory": {"factory": "factoryA"}, "workflow": {"workflow": "wf9", "name": "Software"},
-                        "repositories": [{"name": factory_repository, "url": "https://github.com/"+factory_repository, "writable": True}],
+                        "repositories": [{"name": factory_repository, "url": servers[factory_repository]+factory_repository, "writable": True}],
                         "you": {"may_run_here": True}}
             if name == "factory_operations":
                 return {"snapshot": {"control": {"paused": False}, "tiles": {"working": len(claimed)}}}
@@ -547,10 +547,12 @@ def development_routing():
         root = Path(scratch)
         git = shutil.which("git")
         routes = {}
-        for repo in ("acme/app", "acme/plugin"):
-            project = root/repo.split("/")[1]
+        # The second one is a project within a group of a group at GitLab.
+        servers = {"acme/app": "https://github.com/", "acme/tools/plugin": "https://gitlab.example:8443/"}
+        for repo in servers:
+            project = root/repo.split("/")[-1]
             subprocess.run([git, "init", "-q", str(project)], check=True)
-            subprocess.run([git, "-C", str(project), "remote", "add", "origin", f"https://github.com/{repo}.git"], check=True)
+            subprocess.run([git, "-C", str(project), "remote", "add", "origin", f"{servers[repo]}{repo}.git"], check=True)
             routes[repo] = {"repository": repo, "checkout": str(project), "permissions": project.name+"-permissions",
                             "config_profile": "development-fixture", "revision": 1}
         # Replace only the HTTPS endpoint with a disposable local Git repository.
@@ -564,7 +566,7 @@ def development_routing():
         (standin/"git").write_text("#!"+sys.executable+"\nimport os,sys\nfrom pathlib import Path\n"
                 "if sys.argv[1:2] == ['fetch']:\n"
                 " if Path.cwd().name == 'app':\n  print('could not read Username: terminal prompts disabled',file=sys.stderr); sys.exit(128)\n"
-                " sys.argv[1:1] = ['-c', "+repr("url."+str(upstream)+".insteadOf=https://github.com/acme/plugin.git")+"]\n"
+                " sys.argv[1:1] = ['-c', "+repr("url."+str(upstream)+".insteadOf=https://gitlab.example:8443/acme/tools/plugin.git")+"]\n"
                 "os.execv("+repr(git)+", ['git', *sys.argv[1:]])\n")
         (standin/"git").chmod(0o700)
         env = {**os.environ, "PATH": str(standin)+os.pathsep+os.environ["PATH"]}
@@ -612,14 +614,14 @@ def development_routing():
                            '[permissions.unrelated]\ndescription = "other"\n')
         with patch.dict(os.environ, {"CODEX_HOME": scratch}), patch.object(subprocess, "Popen") as spawn, patch.object(threading.Thread, "start"):
             if sys.version_info >= (3, 11):
-                api["Host"](routes["acme/plugin"]["checkout"], development=routes["acme/plugin"])
+                api["Host"](routes["acme/tools/plugin"]["checkout"], development=routes["acme/tools/plugin"])
                 argv = spawn.call_args.args[0]
                 assert argv[:4] == ["codex", "-c", "features.network_proxy=true", "-c"]
                 assert argv[5:] == ["-c", 'default_permissions="plugin-permissions"', "app-server", "--stdio"]
                 assert argv[4].startswith("permissions.plugin-permissions=") and '"github.com" = "allow"' in argv[4] and "unrelated" not in argv[4]
             else:
                 try:
-                    api["Host"](routes["acme/plugin"]["checkout"], development=routes["acme/plugin"])
+                    api["Host"](routes["acme/tools/plugin"]["checkout"], development=routes["acme/tools/plugin"])
                 except api["Hold"]:
                     assert not spawn.called
                 else:
@@ -634,20 +636,31 @@ def development_routing():
         manager = manager_type(root, config, Observer())
         with patch.dict(manager_type.tick.__globals__, {"Host": RoutedHost}):
             private.tick()
-            factory_repository = "acme/plugin"
+            factory_repository = "acme/tools/plugin"
+            # The same name on another server is another repository.
+            servers[factory_repository] = "https://github.com/"
+            other_folder = root/"other-server"
+            other_folder.mkdir()
+            write(other_folder/"control.json", config)
+            other = manager_type(other_folder, config, Observer())
+            other.tick()
+            assert probes.pop() == ("acme/tools/plugin", 2)
+            assert "does not match" in other.state["development_holds"]["public:11"]["reason"]
+            calls.clear()
+            servers[factory_repository] = "https://gitlab.example:8443/"
             manager.tick()
             assert manager.state["active"]["key"] == "public:11"
-            assert probes == [("acme/app", 5), ("acme/plugin", 0)]
+            assert probes == [("acme/app", 5), ("acme/tools/plugin", 0)]
             assert "authentication" in private.state["development_holds"]["private:10"]["reason"]
             claimed.add("public")
             manager.tick()
             assert manager.state["active"]["key"] == "review:12" and len(probes) == 2
             turns = [(repo, method) for repo, method, _ in calls if method == "turn/start"]
-            assert turns == [("acme/plugin", "turn/start"), ("ordinary", "turn/start")]
+            assert turns == [("acme/tools/plugin", "turn/start"), ("ordinary", "turn/start")]
             qa_start = next(params for repo, method, params in calls if repo == "ordinary" and method == "thread/start")
             assert qa_start["sandbox"] == "workspace-write" and "permissions" not in qa_start and qa_start["cwd"] == scratch
             assert not any("proof" in method for _, method, _ in calls)
-            project = Path(routes["acme/plugin"]["checkout"])
+            project = Path(routes["acme/tools/plugin"]["checkout"])
             subprocess.run([git, "-C", str(project), "cat-file", "-e", upstream_head+"^{commit}"], check=True)
             assert upstream_head in (project/".git"/"FETCH_HEAD").read_text()
             assert subprocess.check_output([git, "-C", str(project), "rev-parse", "refs/remotes/origin/main"], text=True).strip() == upstream_head
@@ -669,7 +682,7 @@ def development_routing():
                 target.chmod(0o555 if target.is_dir() else 0o444)
                 try:
                     manager.tick()
-                    assert manager.state["active"]["key"] == "review:12" and probes[-1] == ("acme/plugin", 3), relative
+                    assert manager.state["active"]["key"] == "review:12" and probes[-1] == ("acme/tools/plugin", 3), relative
                     assert "Git object store" in manager.state["development_holds"]["public:11"]["reason"]
                     claimed.add("review")
                     probe_count = len(probes)
@@ -680,7 +693,7 @@ def development_routing():
                 manager.config = {**held_config, "retries": {"public": 1}}
                 write(held_folder/"control.json", manager.config)
                 manager.tick()
-                assert probes[-1] == ("acme/plugin", 0) and manager.state["active"]["key"] == "public:11"
+                assert probes[-1] == ("acme/tools/plugin", 0) and manager.state["active"]["key"] == "public:11"
                 assert subprocess.check_output(list_refs, text=True).splitlines() == normal_refs
                 assert not list(project.glob(".codebook-preflight-*"))
                 trees = subprocess.check_output([git, "-C", str(project), "worktree", "list", "--porcelain"], text=True)

@@ -16,18 +16,19 @@ export function refusal(command, loop) {
   const place = placeOf(repo)
   const branch = own.find(one => one.branch)?.branch ?? '<your story branch>'
   const how = lease.kind === 'worker'
-    ? ` Push plainly: git push https://${place.host}/${place.name}.git ${branch}. Open the pull request with gh pr create --draft --repo ${repo}.`
+    ? ` Push plainly: git push https://${place.host}/${place.name}.git ${branch}. Open the pull request with ${/\bglab\b/.test(command) ? `glab mr create --draft --push=false --repo https://${place.host}/${place.name}` : `gh pr create --draft --repo ${repo}`}.`
     : ` The helper that claimed the run pushes there, until it calls complete_work or its claim runs out.`
   const say = why => `While CodeBook run ${lease.runs.join(', ')} is worked here, this was not run: ${why}.${how}`
 
   const reading = readCommand(command)
   if (reading === null) return say('it cannot be told where the command pushes or opens a pull request')
-  if (reading.checks.some(check => check.kind === 'git-alias' || check.kind === 'gh')) return say('it uses a git or gh word that is not their own, and what that does cannot be read')
+  if (reading.checks.some(check => check.kind === 'git-alias' || check.kind === 'gh')) return say('it uses a git, gh or glab word that is not their own, and what that does cannot be read')
   if (lease.kind === 'worker' && (reading.merges.length || reading.readies.length)) return say('a station keeps its pull requests as drafts, and the factory merges them')
+  if (lease.kind === 'worker' && reading.approvals.length) return say('a station may not approve a pull request of its factory')
 
   for (const target of reading.targets) {
     const named = target.kind === 'push' ? target.remote : target.repo
-    const reached = !named ? null : target.kind === 'push' ? repoOf(named) : repoNamed(named)
+    const reached = !named ? null : target.kind === 'push' || target.cli ? repoOf(named) : repoNamed(named)
     if (reached === null) return say(target.kind === 'push' ? 'the push does not name its repository\'s address' : 'the pull request does not name its repository')
     if (lease.kind !== 'worker' && toldApart(held, reached) === null) return say(`it reaches ${reached}, which may be a second address of ${repos.join(', ')}`)
     if (!mayReach(lease, reached)) return say(`it reaches ${reached}, and ${lease.kind === 'worker' ? `the run may only reach ${repos.join(', ') || 'no repository'}` : 'that run works there'}`)
@@ -44,7 +45,8 @@ export function refusal(command, loop) {
     if (foreign) return say(`branch ${foreign} is not this run's own`)
   }
   for (const comment of reading.comments) {
-    const reached = repoNamed(comment.repo)
+    const reached = comment.cli ? comment.repo : repoNamed(comment.repo)
+    if (lease.kind === 'worker' && comment.input) return say('the text of its comment is in a file, which cannot be read here. Give it in the command')
     if (!mayReach(lease, reached)) return say(`it comments on ${reached}`)
     if (lease.kind === 'worker' && comment.review && !/^(?:COMMENT|REQUEST_CHANGES)$/i.test(comment.review.event ?? '')) {
       return say('a station may not approve a pull request, so its review says event=COMMENT or event=REQUEST_CHANGES in the command')

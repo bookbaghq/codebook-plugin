@@ -377,15 +377,15 @@ CodeBook factories works on, the plugin finds that out by itself and the session
    that job as usual. The next new job is asked again. A question or a read is answered as usual, without asking, and
    "run this in the factory" or `/factory run` is a Yes. With nobody to ask (`claude -p`), the job goes through the
    factory.
-3. Outside a station's run, `git push`, `gh pr create` and `gh pr merge` in that checkout are put to you before they
-   run, unless you answered No for the job: "this repository is worked by the factory X". Allow it to do it yourself,
+3. Outside a station's run, a push, a new pull request and a merge (`git`, `gh`, `glab`) in that checkout are put to you
+   before they run, unless you answered No for the job: "this repository is worked by the factory X". Allow it to do it yourself,
    this once; or refuse it and ask Claude to put the change through the factory.
 
 In any other folder the plugin adds nothing and asks nothing. If you are signed out or offline it learns nothing, does
 not hold up a prompt for more than two seconds (once), and tries again a few minutes later.
 
 **What is enforced and what is not.** The question before a push, a pull request or a merge is the only thing a
-program stops, and only for commands the plugin can read (`git push`, `gh pr create`, `gh pr merge`, and commands it
+program stops, and only for commands the plugin can read (`git push`, `gh pr create`, `gh pr merge`, GitLab's `glab mr create` and `glab mr merge`, and commands it
 cannot read at all, which it asks about), and not while your latest answer to "Use the factory for this?" is No. In a
 session with nobody to ask (`claude -p`), the command is refused. Everything else is instruction: Claude is told to ask
 "Use the factory for this?" and, after a Yes, to work through the factory, and nothing forces it. Your answer is kept
@@ -456,8 +456,15 @@ attribute with confidence (through a wrapper such as `timeout` or `xargs`, a sub
 configuration or a remote changed in the same command, or a `gh api` write to pull requests) is refused too, with the
 plain `git -C <checkout> push <remote> <branch>` or `gh pr create --repo <owner/name>` to run instead.
 
-Station workers leave pull requests as drafts. The guard refuses a worker's `gh pr merge` and `gh pr ready` as well
-as `gh api` writes that merge or enable auto-merge. CodeBook merges at Done according to the factory's workflow.
+Station workers leave pull requests as drafts. The guard refuses a worker's `gh pr merge`, `gh pr ready` and
+`gh pr review --approve` as well as `gh api` writes that merge or enable auto-merge. CodeBook merges at Done according
+to the factory's workflow.
+
+**GitLab's `glab` is read like `gh`**: `glab mr create`, `merge`, `approve`, `update` and `note`, and `glab api`. Three
+things are GitLab's own. A draft is a title that begins with `Draft:`, so a new title without it makes the merge request
+ready. A line `/merge` in a comment merges, and is refused like the command. And a short `group/name` can be on several
+servers, so a repository is named by its address: `glab mr create --draft --repo https://<host>/<group>/<name>`. With
+one remote it can be left out.
 
 Where a command does not say where it goes, the guard asks git and gh as they would decide: a plain `git push` goes to
 the branch's push remote (`pushRemote`, `remote.pushDefault`, its tracking remote, then `origin`); an address is

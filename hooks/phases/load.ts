@@ -57,7 +57,7 @@ export function contextText(checkout: Checkout, known: Known, answer: Answer | n
     known.instructions ?? `Call the CodeBook connector's checkout_factory tool (repository "${checkout.name}", host "${checkout.host}") for the manager's instructions before the first such request.`,
     [
       'In Claude Code:',
-      '- Outside a station\'s run, the CodeBook plugin puts `git push`, `gh pr create` and `gh pr merge` in this checkout to the person before they run. Do not try another way round it.',
+      '- Outside a station\'s run, the CodeBook plugin puts a push, a new pull request and a merge (`git`, `gh`, `glab`) in this checkout to the person before they run. Do not try another way round it.',
       '- If the person says they are working outside the factory here, do as they say. They can turn the question off for this session with /factory outside (and back on with /factory inside); for always, in every session on this computer, they type /factory outside always (kept on this computer only; /factory inside always undoes it). Never suggest it to get round a step.',
       '- A sub-agent working a station\'s run it claimed follows that run\'s brief, not this note.',
     ].join('\n'),

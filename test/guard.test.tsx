@@ -121,6 +121,7 @@ type World = {
   shellFails?: boolean
   files?: Record<string, string>
   ghAliases?: string
+  glabAliases?: string
   ghExtensions?: string
   /** The connector's answer to one of its tools (its name without the prefix), in place of the stand-in's. */
   connector?: (name: string, call: Record<string, unknown>) => unknown
@@ -170,6 +171,7 @@ function answer(w: World, argv: readonly string[]) {
     return out([...env, ...aliases, ...fns].join('\n') + '\n')
   }
   if (argv[0] === 'gh' && argv[1] === 'alias') return out(w.ghAliases ?? '')
+  if (argv[0] === 'glab' && argv[1] === 'alias') return out(w.glabAliases ?? '')
   if (argv[0] === 'gh' && argv[1] === 'extension') return out(w.ghExtensions ?? '')
   if (argv[0] === 'ls') {
     const dir = `${argv.at(-1) ?? ''}/`
@@ -485,7 +487,7 @@ test('P2: an unreadable command is refused with the one-command-at-a-time form',
     expect(text).toContain('git -C <checkout> push <remote> <branch>')
     expect(text).toContain('gh pr create --repo <owner/name>')
     expect(text).toContain('`for` or `while` loops, `$(…)` or backtick substitutions')
-    expect(text).toContain('run each `gh pr merge --repo <owner/name> <n>`, each push and each pull request as its own command')
+    expect(text).toContain('run each merge, each push and each pull request as its own command')
     expect(text).toContain('run 811 on bookbaghq/codebook-plugin-sandbox, held by the main conversation')
   }
   expect(a.ran).toEqual([])
@@ -1444,6 +1446,77 @@ test('a run on GitLab reaches its project in its groups, and no other', async ($
   const { bash } = await onHost($, on, 'git@gitlab.com:group/sub/project.git', { name: 'group/sub/project', url: 'https://gitlab.com/group/sub/project' })
   expect(await bash('git push origin codebook/SD-9-x')).toBe('')
   expect(await bash('git push git@gitlab.com:group/project.git codebook/SD-9-x')).toContain('reaches gitlab.com/group/project')
+})
+
+const PROJECT = { name: 'group/sub/project', url: 'https://gitlab.com/group/sub/project', default_branch: 'main' }
+const AT = '--repo https://gitlab.com/group/sub/project'
+const NOTES = '--hostname gitlab.com projects/group%2Fsub%2Fproject/merge_requests/5'
+
+test('a worker opens its merge request with glab, and none in another project', async ($, on) => {
+  const { ran, bash } = await onHost($, on, 'git@gitlab.com:group/sub/project.git', PROJECT)
+  const fine = [
+    'glab mr create --draft --title x --yes', `glab mr create --draft --push=false ${AT} --title x`, 'glab mr create --fill --draft -y',
+    'glab mr view 5', 'glab mr update 5 -t "Draft: y"', 'glab mr note 5 -m "Looks good"',
+    `glab api ${NOTES}/discussions -f body=x`, `glab api projects/group%2Fsub%2Fproject/merge_requests/5`,
+  ]
+  for (const command of fine) expect([command, await bash(command)]).toEqual([command, ''])
+  expect(await bash('glab mr create --draft --repo https://gitlab.com/group/project')).toContain('glab mr create reaches gitlab.com/group/project')
+  expect(await bash('glab mr create --draft --repo https://git.example/group/sub/project')).toContain('reaches git.example/group/sub/project')
+  // glab looks up in its own settings on which server a short name is.
+  expect(await bash('glab mr create --draft -R group/sub/project')).toContain('Name the repository by its address: --repo https://<host>/<group>/<name>')
+  expect(await bash(`glab api --hostname gitlab.com projects/group%2Fproject/merge_requests/5/notes -f body=x`)).toContain('gitlab.com/group/project')
+  expect(ran).toEqual(fine)
+})
+
+test('a worker at GitLab does not merge, approve or make ready, in any of the ways glab has', async ($, on) => {
+  const { ran, bash } = await onHost($, on, 'git@gitlab.com:group/sub/project.git', PROJECT, { files: { '/work/shop/ok.json': '{"body":"Fine"}', '/work/shop/bad.json': '{"body":"Fine\\n/merge"}' } })
+  for (const command of ['glab mr merge 5', 'glab mr accept 5 -d', `glab mr merge 5 ${AT}`, 'glab mr merge https://gitlab.com/group/sub/project/-/merge_requests/5', 'glab mr create -t x --auto-merge', 'glab mr note 5 -m "/merge"'])
+    expect([command, (await bash(command)).includes('The factory merges them at Done')]).toEqual([command, true])
+  for (const command of ['glab mr update 5 --ready', 'glab mr update 5 -t "Refunds"', 'glab mr note 5 -m "/ready"'])
+    expect([command, (await bash(command)).includes('a draft is a title that begins with "Draft:"')]).toEqual([command, true])
+  for (const command of ['glab mr approve 5', 'glab mr note 5 -m "/approve"'])
+    expect([command, (await bash(command)).includes('an approval counts toward merging')]).toEqual([command, true])
+  for (const command of [`glab api -X PUT ${NOTES}/merge`, `glab api -X POST ${NOTES}/approve`, `glab api ${NOTES}/notes -f body=/merge`, 'glab stack sync', 'timeout 60 glab mr merge 5', 'GITLAB_HOST=x glab mr create -t x', "bash -c 'glab mr merge 5'"])
+    expect([command, (await bash(command)).includes('cannot tell where this command pushes')]).toEqual([command, true])
+  // What a comment says can be in a file.
+  expect(await bash(`glab api ${NOTES}/notes --input bad.json`)).toContain('the line /merge')
+  expect(await bash(`glab api ${NOTES}/notes --input missing.json`)).toContain('cannot read missing.json')
+  expect(ran).toEqual([])
+  expect(await bash(`glab api ${NOTES}/notes --input ok.json`)).toBe('')
+  // Somebody else's project is not the station's: no rule of this factory is on it.
+  expect(await bash('glab mr approve 5 --repo https://gitlab.com/other/project')).toBe('')
+})
+
+test('glab without a repository goes to the only remote, and is refused when it has a choice', async ($, on) => {
+  const one = { remotes: { origin: { fetch: ['git@gitlab.com:group/sub/project.git'] } }, branch: 'b' }
+  const two = { ...one, remotes: { ...one.remotes, fork: { fetch: ['git@gitlab.com:me/project.git'] } } }
+  let repo: Repo = two
+  const { bash } = await onHost($, on, '', PROJECT, { repoOf: () => repo, glabAliases: 'ship\tmr merge\nco\tmr checkout\n' })
+  expect(await bash('glab mr create --draft -t x')).toContain('this folder has more than one it could mean')
+  expect(await bash('glab mr create --draft --fill')).toContain('Push it on its own')
+  expect(await bash(`glab mr create --draft -t x ${AT}`)).toBe('')
+  repo = { ...one, config: { 'remote.origin.glab-resolved': 'base' } }
+  expect(await bash('glab mr create --draft -t x')).toContain('this folder has more than one it could mean')
+  repo = one
+  expect(await bash('glab mr create --draft -t x')).toBe('')
+  expect(await bash('glab co 5')).toBe('')
+  expect(await bash('glab ship 5')).toContain('glab ship is an alias for "mr merge"')
+})
+
+test('a station approves no pull request of its factory at GitHub either', async ($, on) => {
+  const { ran, bash } = await onHost($, on, 'git@github.com:acme/shop.git', ON_GITHUB)
+  for (const command of ['gh pr review 5 --approve', 'gh pr review 5 -a -b "Good"', 'gh pr review https://github.com/acme/shop/pull/5 --approve'])
+    expect([command, (await bash(command)).includes('an approval counts toward merging')]).toEqual([command, true])
+  // The page of a pull request says its repository, wherever the folder is.
+  expect(await bash('gh pr merge https://github.com/acme/shop/pull/5')).toContain('It reaches acme/shop')
+  expect(await bash('gh pr ready https://github.com/acme/shop/pull/5')).toContain('It reaches acme/shop')
+  // An address in a text is only text.
+  expect(await bash('gh pr merge 5 --body https://github.com/acme/other/pull/5')).toContain('It reaches acme/shop')
+  expect(await bash('gh pr merge 5 -sb https://github.com/acme/other/pull/5')).toContain('It reaches acme/shop')
+  expect(await bash('gh pr create --repo acme/other --body https://github.com/acme/shop/pull/5')).toContain('reaches acme/other')
+  const fine = ['gh pr review 5 --comment -b "ok --approve"', 'gh pr review https://github.com/acme/other/pull/5 --approve']
+  for (const command of fine) expect([command, await bash(command)]).toEqual([command, ''])
+  expect(ran).toEqual(fine)
 })
 
 test('GH_HOST sends gh to another host, and a name without a host is read there', async ($, on) => {

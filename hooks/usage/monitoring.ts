@@ -342,7 +342,8 @@ const patterns: Record<string, RegExp> = {
   private_key: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
   slack_token: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g,
   stripe_live_key: /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/g,
-  api_key: /\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}/g,
+  // OpenAI, Anthropic, and the tokens of GitLab.
+  api_key: /\b(?:sk-(?:proj-|ant-[a-z0-9]+-)?|gl(?:pat|oas|dt|rt|cbt|ptt|soat|agent)-)[A-Za-z0-9_-]{20,}/g,
 }
 
 export function notePrompt(key: string, text?: unknown) {

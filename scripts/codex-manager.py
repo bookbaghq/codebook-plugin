@@ -25,7 +25,8 @@ import codex_helpers
 import command_receipts
 
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,70}")
-REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
+# A project at GitLab can lie in groups within groups.
+REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,20}")
 STORY = re.compile(r"(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_-]{1,70})")
 DECISION_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 INTERVAL = 30
@@ -335,16 +336,18 @@ def development_route(config, brief):
     if len(repositories) != 1:
         return None, "The factory has no repository CodeBook can use."
     repo = str(repositories[0].get("name") or "").lower()
-    origins = {"https://github.com/" + repo, "https://github.com/" + repo + ".git"}
-    allowed = repositories[0].get("writable") is True and (repositories[0].get("url") or "").lower() in origins
-    if not allowed or not REPOSITORY.fullmatch(repo):
+    # The brief says on which server it is: github.com, a GitHub Enterprise server or GitLab.
+    address = str(repositories[0].get("url") or "").lower().removesuffix(".git")
+    if (repositories[0].get("writable") is not True or not REPOSITORY.fullmatch(repo)
+            or not re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]+)?/" + re.escape(repo), address)):
         return None, "The factory's repository is unavailable for writes in this workflow."
     route = config.get("development_routes", {}).get(repo)
     if not route:
         return None, f"Configure a Development route for {repo} or hand this run to an eligible host."
+    route = {**route, "address": address}
     binding = config.get("git_pairings", {}).get(repo)
     if binding:
-        route = {**route, "git_pairing": binding}
+        route["git_pairing"] = binding
         try:
             paired_git.match_binding(route, binding, brief)
         except paired_git.Unavailable as error:
@@ -362,7 +365,7 @@ common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
 gitdir=$(cd "$common" && pwd -P) || exit 2
 case "$gitdir/" in "$root/"*) ;; *) exit 2 ;; esac
 origin=$(git remote get-url origin | tr '[:upper:]' '[:lower:]') || exit 2
-case "$origin" in "https://github.com/$1"|"https://github.com/$1.git") ;; *) exit 2 ;; esac
+case "$origin" in "$1"|"$1.git") ;; *) exit 2 ;; esac
 # A fetch of a cached head may never write the object store. Check its real path, too.
 for dir in "$root" "$gitdir" "$gitdir/objects" "$gitdir/objects/pack" "$gitdir/refs/heads" "$gitdir/refs/remotes/origin" "$gitdir/worktrees"; do
     # Origin refs and worktree administration may legitimately be created for the first time below.
@@ -445,7 +448,7 @@ def preflight(host, route, scope=None):
         paired_git.require(paired_git.public_fields(route, public) == binding, "The operator's protected clone key differs.")
         paired_git.isolated_key(host, scope, route)
         host.paired_isolated = True
-    result = host.call("command/exec", {"command": ["/bin/sh", "-c", GIT_PROBE, "codebook-git-probe", route["repository"],
+    result = host.call("command/exec", {"command": ["/bin/sh", "-c", GIT_PROBE, "codebook-git-probe", route["address"],
                                                    "paired" if binding else "direct"],
                       "cwd": route["checkout"], "permissionProfile": route["permissions"], "timeoutMs": 15000,
                       "outputBytesCap": 256, "env": {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}})
@@ -897,7 +900,7 @@ class Manager:
 
     @staticmethod
     def route_key(route):
-        return (route["repository"], route["checkout"], route["permissions"], route.get("config_profile"), route.get("revision"),
+        return (route["repository"], route.get("address"), route["checkout"], route["permissions"], route.get("config_profile"), route.get("revision"),
                 (route.get("git_pairing") or {}).get("fingerprint"))
 
     def host_for(self, route):
@@ -1345,7 +1348,7 @@ class Manager:
         # Re-read local revocations even during a multi-request smart HTTP exchange.
         control = read(self.folder/"control.json", {})
         verify(control.get("running") and control.get("git_pairings", {}).get(route["repository"]) == binding
-               and control.get("development_routes", {}).get(route["repository"]) == {k:v for k,v in route.items() if k != "git_pairing"},
+               and control.get("development_routes", {}).get(route["repository"]) == {k:v for k,v in route.items() if k not in ("git_pairing", "address")},
                "The operator stopped or changed this Development route.")
         brief = self.host.tool("factory_guide", **scope)
         verify((brief.get("you") or {}).get("may_run_here") is True
