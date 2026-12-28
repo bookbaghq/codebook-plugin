@@ -255,7 +255,7 @@ class Host:
         if result.get("isError"):
             error = data.get("error") if isinstance(data, dict) else None
             if (name == "needs_you" and isinstance(error, dict)
-                    and error.get("code") in ("TIMEOUT", "UNAVAILABLE", 502, 503, 504)):
+                    and error.get("code") in ("TIMEOUT", "UNAVAILABLE", "SSO_UNAVAILABLE", 502, 503, 504)):
                 raise IncompleteInbox("CodeBook inbox temporarily unavailable.")
             if name == "use_connection" and isinstance(error, dict) and error.get("code") in ("RATE_LIMIT", "RATE_LIMITED", "TOO_MANY_REQUESTS", 429):
                 return {"ok": False, "error": {"code": error["code"]}}

@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.72.3 (2026-12-28)
+
+- A temporary Bookbag access check failure during a personal inbox read now follows the same recovery path as an HTTP 503. A permission refusal still stops the read. Answers are never retried. No hook changes.
+
 ## 0.72.2 (2026-12-28)
 
 - AgentSmith uses the OpenAgent question card for personal Yes/No run questions when available. Older hosts and other decisions keep the chat flow. No changes to Codex hooks.

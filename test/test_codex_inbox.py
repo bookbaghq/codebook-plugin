@@ -45,11 +45,13 @@ class InboxTests(unittest.TestCase):
     def test_rpc_error_is_bounded_and_never_claims_an_empty_inbox(self, sleep):
         host = api["Host"].__new__(api["Host"])
         host.observer = "observer"
-        host.call = Mock(return_value={"isError": True, "structuredContent": {"error": {"code": 503}}})
-        with self.assertRaisesRegex(api["IncompleteInbox"], "unverified"):
-            api["read_inbox"](host, **scope)
-        self.assertEqual(host.call.call_count, 2)
-        sleep.assert_called_once()
+        for code in [503, "SSO_UNAVAILABLE"]:
+            sleep.reset_mock()
+            host.call = Mock(return_value={"isError": True, "structuredContent": {"error": {"code": code}}})
+            with self.assertRaisesRegex(api["IncompleteInbox"], "unverified"):
+                api["read_inbox"](host, **scope)
+            self.assertEqual(host.call.call_count, 2)
+            sleep.assert_called_once()
         host.call = Mock(return_value={"isError": True, "structuredContent": {"error": {"code": 403}}})
         with self.assertRaisesRegex(api["MonitorReadFailed"], "refused"):
             api["read_inbox"](host, **scope)
