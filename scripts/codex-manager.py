@@ -861,12 +861,18 @@ class Manager:
                 continue
             blocked = kind == "blocked" and item.get("reserved") in ("spending", "person_approval") and (
                 item.get("failure_code") in ("budget", "crew_budget") or str(item.get("failure_code", "")).startswith("governance_"))
-            if kind == "person" or blocked:
-                actions = ("start_card", "move_card") if blocked else ("approve_station", "send_back")
+            retry = (kind == "blocked" and item.get("failure_code") == "retries_exhausted"
+                     and item.get("for") == "person" and item.get("reserved") == "person_approval")
+            if kind == "person" or blocked or retry:
+                if declined(item) or not isinstance(answers, list):
+                    continue
+                actions = ("start_card", "move_card") if blocked or retry else ("approve_station", "send_back")
                 if story_in_scope and type(run) is int and run > 0 and any(action in answers for action in actions):
                     question = (item.get("why") or "Which next action do you authorize?") if blocked else (
                         f"How should {first.get('reference') or story} proceed at {item.get('station') or 'this station'}?")
-                    key = "blocked" if blocked else "station"
+                    if retry:
+                        question = f"{first.get('reference') or story} used all its tries. May it be tried again?"
+                    key = "station" if kind == "person" else "blocked"
                     questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, "question": question,
                         "review": {"tool": "story_status", "arguments": {**scope, "story": story, "limit": 1}}}
                 continue
