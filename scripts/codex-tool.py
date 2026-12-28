@@ -47,6 +47,8 @@ def dispatch(host, action, name, args, key="codebook"):
         return tools, 0
     if name not in tools or tools[name].get("name") != name:
         raise Hold(f"That tool is absent from the signed-in {SERVERS[key][0]} catalog.")
+    if action == "inbox" and key == "codebook" and name == "needs_you":
+        return manager["read_inbox"](host, **args), 0
     if action == "schema":
         return tools[name], 0
     if action != "call" or not isinstance(args, dict):
@@ -66,9 +68,17 @@ def main():
     sub.add_parser("schemas", help="Read all current definitions in one session")
     sub.add_parser("schema", help="Show one complete tool definition").add_argument("name")
     sub.add_parser("call", help="Read one JSON object from stdin and call once").add_argument("name")
+    inbox = sub.add_parser("inbox", help="Verify the current personal inbox with one bounded read retry")
+    inbox.add_argument("--factory", required=True)
+    inbox.add_argument("--workflow", required=True)
     cmd = parser.parse_args()
     try:
         args = arguments(sys.stdin) if cmd.action == "call" else None
+        if cmd.action == "inbox":
+            if cmd.server != "codebook" or not cmd.factory.strip() or not cmd.workflow.strip():
+                raise Hold("Choose a CodeBook factory and workflow for the inbox.")
+            cmd.name = "needs_you"
+            args = {"factory": cmd.factory, "workflow": cmd.workflow}
         cwd = os.getcwd()
         host = Host(cwd)
         try:

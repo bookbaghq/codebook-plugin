@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.72.1 (2026-12-28)
+
+- Codex keeps the last verified questions during an inbox outage, reports stale reads and rechecks at the next supervisor poll. The inbox command and native question helper retry interrupted reads once. Answer submissions still happen at most once per click.
+- Codex and AgentSmith guidance now requires a fresh personal inbox after compaction and an explicit warning if the check fails. CodeBook Hooks stays at 1.0.0.
+
 ## 0.72.0 (2026-12-28)
 
 - CodeBook Hooks 1.0.0 contains the five Codex hooks and their runtime dependencies. A one-time setup moves existing installations to this companion. Routine CodeBook upgrades now preserve hook approval. Changed hooks still require review in Codex.

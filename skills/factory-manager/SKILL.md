@@ -13,9 +13,9 @@ Respect the person’s tool list before any fallback check. When commands are ex
 
 In local Codex, use the automatic CodeBook and Skillboard startup result. Follow the [setup instructions](../setup/SKILL.md) if the result is missing or incomplete. In an interactive chat with no startup result, offer the Codex hook setup once. Never assume consent. Continue the assignment with the available tools.
 
-CodeBook keeps the factory. This session does the work. **How to use CodeBook comes from CodeBook itself**, in short chapters, so it is always as new as the factory. This skill says when to open which, and what is different in this program.
+In local Codex, discover missing tools with `scripts/codex-tool.py list`. Check `schema TOOL` before `call TOOL` with JSON on stdin. Keep scope and permissions.
 
-When a local Codex chat lacks a tool, check the [live catalog](../../README.md#current-tools-in-codex) with this plugin's `scripts/codex-tool.py list`. Inspect `schema TOOL` before using `call TOOL` with JSON on stdin. Keep the same workflow and approvals. Stop on access refusals.
+After compaction or reconnect, read `needs_you` with the original factory, workflow and `view: "person"` even if the guide failed. Retry a temporary read failure once. Stop on refusal. Report unverified reads, keep questions pending and never replay answers.
 
 ## 1. Decide
 
@@ -33,7 +33,7 @@ With several workflows ask **"Which workflow is this for?"**, with their names, 
 
 ## 3. Load
 
-Respect the person's tool list throughout the task. When the brief restricts tools, skip any unlisted calls, including help chapters, and report missing evidence. For read-only checks, inspect the permitted records and explain what you would do. Leave pending lessons, stories, skills and permissions unchanged. A pending lesson is a suggestion. A manager preference belongs only to the manager. Workers get shared factory facts in their next brief.
+With restricted tools, skip unlisted calls and help chapters. Report missing evidence. For read-only checks explain what you would do. Leave pending lessons, stories, skills and permissions unchanged. A pending lesson is a suggestion. A manager preference belongs only to the manager. Workers get shared factory facts in their next brief.
 
 When describing lesson decisions, use the exact `decide_lesson.goes_to` values. A preventive fix creates a story with `code`. A manager preference uses `manager`, one agent’s technique uses `skill`, and a shared fact uses `every_agent`. A rejected suggestion uses `nowhere` with a reason. Never substitute the word “story” for the argument.
 

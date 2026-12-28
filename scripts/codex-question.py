@@ -15,7 +15,7 @@ Host, Hold = transport["Host"], transport["Hold"]
 
 
 def pending(host, factory, workflow, story, run):
-    inbox = host.tool("needs_you", factory=factory, workflow=workflow, view="person")
+    inbox = transport["manager"]["read_inbox"](host, factory=factory, workflow=workflow)
     rows = [r for r in inbox["items"] if r.get("kind") == "question"
             and r.get("run") == run and (r.get("story") or {}).get("story") == story]
     if len(rows) != 1:
