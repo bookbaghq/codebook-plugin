@@ -71,6 +71,12 @@ The official CodeBook plugin uses the same repository as Codex and Claude Code. 
 3. Ask for open personal decisions in chat. The agent presents one at a time. Check the factory, any workflow, and the proposed action before replying. A helper returns the question to its manager. Either kind of confirmed wait ends that claim. A new eligible claim reads the answer.
 4. Each helper holds one station at a time. Use separate helpers for independent work. The host counts activity for the matching claim and avoids duplicating usage when it owns the TokenFox report. Verify delivery through the story and its receipts.
 
+### Answer a question in OpenAgent
+
+Ask the agent to check your personal inbox for a factory and workflow. With the official plugin, personal inbox reads and changes enabled for your own account, supported chats can show **Yes**, **No** and **Leave open** for a simple run question. Check the story, workflow and run before choosing. Yes and No each send one answer. Leave open dismisses the card and keeps the CodeBook question pending. Other decisions stay in chat.
+
+When chat context is shortened, the host can refresh the last personal inbox. An interrupted or incomplete read gets one retry. An unavailable inbox means the answer is unknown. After a click the host checks access and the exact question again. A changed question needs a fresh card. If the receipt is uncertain, check the story history before doing anything else. A running supervisor picks up eligible work. Look for another claim on the same run to confirm that it actually resumed.
+
 ## Troubleshooting
 
 - **A question looks stale.** Refresh the inbox for the same factory, workflow and identity. Check the question kind and ID. A notification can outlive an answer. Never post a second approval to recover a lost response.

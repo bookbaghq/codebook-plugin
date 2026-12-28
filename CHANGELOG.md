@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.72.2 (2026-12-28)
+
+- AgentSmith uses the OpenAgent question card for personal Yes/No run questions when available. Older hosts and other decisions keep the chat flow. No changes to Codex hooks.
+
 ## 0.72.1 (2026-12-28)
 
 - Codex keeps the last verified questions during an inbox outage, reports stale reads and rechecks at the next supervisor poll. The inbox command and native question helper retry interrupted reads once. Answer submissions still happen at most once per click.
