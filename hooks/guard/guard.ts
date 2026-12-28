@@ -5,41 +5,47 @@
 
 import type { CodebookClaim } from '../../types'
 import { addressOf } from '../shared/asking.mjs'
+import { readGlab } from './glab.ts'
 
 /**
  * One push or pull request a command would make, and how to find the repository it reaches. A push's `remote` is null
  * when the command names none: git then picks it from the branch's configuration (resolve.ts reads it as git does).
+ * `cli` is there for GitLab's program: a push it makes before it opens a merge request, and the merge request.
  */
 export type Target =
-  | { kind: 'push'; cwd: string | null; remote: string | null }
-  | { kind: 'pr'; cwd: string | null; repo: string | null; ghRepoUnset?: boolean }
+  | { kind: 'push'; cwd: string | null; remote: string | null; cli?: 'glab' }
+  | { kind: 'pr'; cwd: string | null; repo: string | null; ghRepoUnset?: boolean; cli?: 'glab' }
 
 /**
  * Something in a command that may push without saying so, for resolve.ts to look into before the command runs: a git
- * subcommand that is not git's own (an alias, `git p` = `push`), a gh command that is not gh's own (an alias or an
+ * subcommand that is not git's own (an alias, `git p` = `push`), a gh or glab command that is not its own (an alias or an
  * extension), a script file, an npm / pnpm / yarn / bun script, or a make target. `isLost` when the folder it runs in
  * cannot be told (after a `cd` that may not have happened, or `popd`).
  */
 export type Check =
   | { kind: 'git-alias'; cwd: string | null; name: string; isLost: boolean }
-  | { kind: 'gh'; name: string }
+  | { kind: 'gh'; name: string; cli?: 'glab' }
   | { kind: 'file'; cwd: string | null; path: string; isLost: boolean }
   | { kind: 'npm'; cwd: string | null; name: string; isLost: boolean }
   | { kind: 'make'; cwd: string | null; target: string | null; isLost: boolean; file?: string | null }
   | { kind: 'hooks'; cwd: string | null; isLost: boolean }
 
 /** A command as the guard reads it: the pushes and pull requests it names, and what else to look into. */
-export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; pushLike: boolean; merges: Merge[]; makesReady: boolean; readies: Merge[]; comments: Comment[] }
+export type Reading = { targets: Target[]; checks: Check[]; programs: string[]; pushLike: boolean; merges: Merge[]; makesReady: boolean; readies: Merge[]; approvals: Merge[]; comments: Comment[] }
 
-/** A `gh pr merge` (or, in `readies`, a `gh pr ready`) a command would make: the folder it runs in and the repository it names, if it names one (0.20.0, #327). */
-export type Merge = { cwd: string | null; repo: string | null }
+/**
+ * A `gh pr merge` (or, in `readies`, a `gh pr ready`, and in `approvals` a `gh pr review --approve`) a command would make: the
+ * folder it runs in and the repository it names, if it names one (0.20.0, #327).
+ */
+export type Merge = { cwd: string | null; repo: string | null; cli?: 'glab' }
 
 /**
  * A review comment a command posts through `gh api` (run 3240): the repository its endpoint names, as gh names it, and
  * for a review (`…/pulls/<n>/reviews`) what says whether it approves: its `event` field as written (null when none is
- * given) and its `--input` file (null when none), read from the folder it runs in.
+ * given) and its `--input` file (null when none), read from the folder it runs in. `input` is the file a comment at GitLab
+ * takes its text from.
  */
-export type Comment = { cwd: string | null; repo: string; endpoint: string; review: { event: string | null; input: string | null } | null }
+export type Comment = { cwd: string | null; repo: string; endpoint: string; review: { event: string | null; input: string | null } | null; cli?: 'glab'; input?: string }
 
 /**
  * The repository a git address reaches: `owner/name` on github.com, and with its host before it anywhere else
@@ -290,9 +296,10 @@ export function mayReach(lease: Lease, repo: string | null): boolean {
  * A method call named push (`list.push(x)`, `arr.push (1)`: a dot right before it, a `(` after it) is not push-like
  * by itself (#144): `pushd`, `git push`, `"push"`, `git-push` and `list.push` without a call still are. `gh api` counts
  * only as gh's own command word (#327): in `gh pr view 5; curl https://x/api/health` the later word "api" is not gh's.
+ * GitLab's `glab` is read the same way.
  */
-const GH_API = String.raw`\bgh(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+["']?api\b`
-const PUSH_LIKE = new RegExp(String.raw`(?:(?<!\.)\bpush|\bpush(?!\s*\())|send-pack|\bpr\s+(?:create|new|merge|ready)\b|\bpulls\b|createpullrequest|\bmutation\b|${GH_API}|set-url|\bremote\.|\burl\.|insteadof|\bGIT_\w+`, 'i')
+const GH_API = String.raw`\b(?:gh|glab)(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+["']?api\b`
+const PUSH_LIKE = new RegExp(String.raw`(?:(?<!\.)\bpush|\bpush(?!\s*\())|send-pack|\bpr\s+(?:create|new|merge|ready)\b|\bpr\s+review\b[^\n;&|]*\s(?:--approve|-a)\b|\bmr\s+(?:create|new|merge|accept|update|approve)\b|\bpulls\b|\bmerge_requests\b|createpullrequest|\bmutation\b|${GH_API}|set-url|\bremote\.|\burl\.|insteadof|\bGIT_\w+`, 'i')
 
 /** Whether text (a command, an alias's expansion, a script's body) might push or open a pull request. */
 export function isPushLike(text: string): boolean {
@@ -300,7 +307,7 @@ export function isPushLike(text: string): boolean {
 }
 
 /** `gh api` options that make a call a write: a body field or an input file (gh then sends POST unless told GET). */
-const GH_API_FIELD = /^(?:-[fF]|--field|--raw-field|--input)(?:=|$)|^-[fF]\S/
+const GH_API_FIELD = /^(?:-[fF]|--field|--raw-field|--form|--input)(?:=|$)|^-[fF]\S/
 /** A short-option cluster (`-iX`, `-iXPOST`, `-if`): gh reads each letter as its own option. */
 const GH_SHORT_CLUSTER = /^-[A-Za-z]{2,}/
 
@@ -340,7 +347,7 @@ function ghApiWords(text: string, from: number): { words: string[]; end: number 
  * `-f`/`-F`/`--field`/`--raw-field`/`--input`. A word that is a whole expansion (`$args`, `"$@"`, `${opts}`) may be
  * any option, so it is not a read; an expansion inside an endpoint (`repos/$o/$r/commits/main`) is.
  */
-function ghApiReads(raw: string[]): boolean {
+export function apiReads(raw: string[]): boolean {
   for (let at = 0; at < raw.length; at++) {
     const word = raw[at] ?? ''
     if (/^\$(?:\w+|[@*#?!$-]|\{[^}]*\})$/.test(word)) return false
@@ -380,7 +387,7 @@ export function withoutGhApiReads(text: string): string {
       from++
     }
     const read = ghApiWords(joinedLines, from)
-    if (read === null || !ghApiReads(read.words)) continue
+    if (read === null || !apiReads(read.words)) continue
     out += joinedLines.slice(last, start)
     last = read.end
   }
@@ -395,7 +402,10 @@ export function withoutGhApiReads(text: string): string {
 export function scriptPushes(text: string): boolean {
   return SCRIPT_PUSHES.test(withoutGhApiReads(text))
 }
-const SCRIPT_PUSHES = new RegExp(String.raw`\bgit\b[^\n]{0,200}?\b(?:push|send-pack)\b|\bgh\b[^\n]{0,200}?\b(?:pr\s+(?:create|new|merge|ready)|repo\s+create\b[^\n]*--push)|${GH_API}|createpullrequest|api\.github\.com[^\n]*\/(?:pulls|git\/refs|merges)|\bhub\s+(?:push|pull-request)\b`, 'i')
+const SCRIPT_PUSHES = new RegExp(String.raw`\bgit\b[^\n]{0,200}?\b(?:push|send-pack)\b|\bgh\b[^\n]{0,200}?\b(?:pr\s+(?:create|new|merge|ready)|repo\s+create\b[^\n]*--push)|\bglab\b[^\n]{0,200}?\b(?:mr\s+(?:create|new|merge|accept|approve)|stack\s+sync)|${GH_API}|createpullrequest|api\.github\.com[^\n]*\/(?:pulls|git\/refs|merges)|\/api\/v4\/[^\n]*\/(?:merge_requests|repository\/)|\bhub\s+(?:push|pull-request)\b`, 'i')
+
+/** The programs whose commands are read word by word. */
+const PROGRAMS = new Set(['git', 'gh', 'glab'])
 
 /** gh's own top-level commands: any other word is an alias or an extension, whose expansion resolve.ts reads. */
 const GH_BUILTIN = new Set(
@@ -444,7 +454,7 @@ const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh',
 const INERT = new Set(['echo', 'printf', 'true', 'false', ':'])
 
 /** Programs that read a here-document's body as text (a file, a pull request's body, a commit message). */
-const TEXT_READERS = new Set(['cat', 'tee', 'gh', 'git'])
+const TEXT_READERS = new Set(['cat', 'tee', 'gh', 'glab', 'git'])
 
 /** The shells: a here-document they get is commands, read as this file reads a command. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'eval', 'source', '.'])
@@ -546,13 +556,14 @@ function buildsPush(text: string): boolean {
   const names = (words: string): boolean => new RegExp(String.raw`(["'\x60])\s*(?:${words})\s*\1`).test(text)
   if (names('git') && names('push|send-pack')) return true
   if (/mergepullrequest/i.test(text)) return true
-  return names('gh') && ((names('pr') && names('create|new|merge|ready')) || (names('api') && /\bpulls\b|\bmerges?\b|git\/refs|graphql/.test(text)))
+  if (names('glab') && names('mr') && names('create|new|merge|accept|approve')) return true
+  return names('gh|glab') && ((names('pr') && names('create|new|merge|ready')) || (names('api') && /\bpulls\b|\bmerge_requests\b|\bmerges?\b|git\/refs|graphql/.test(text)))
 }
 
 /** Whether shell commands push or open or merge a pull request, or run git or gh in a way that cannot be read. */
 function shellPushes(text: string): boolean {
   const read = readCommand(text)
-  return read === null ? /\b(?:git|gh)\b/.test(text) : read.targets.length > 0 || read.merges.length > 0 || read.readies.length > 0
+  return read === null ? /\b(?:git|gh|glab)\b/.test(text) : read.targets.length > 0 || read.merges.length > 0 || read.readies.length > 0
 }
 
 /** One simple command: its words (quotes removed, redirections dropped) and the operators around it. */
@@ -721,7 +732,7 @@ function joined(from: string | null, to: string): string {
   return to.startsWith('/') || HOME_PREFIX.test(to) || from === null ? to : `${from}/${to}`
 }
 
-/** The command word of a git or gh line: the first word after the program and its own options (and their values). */
+/** The command word of a git, gh or glab line: the first word after the program and its own options (and their values). */
 function firstWordOf(argv: string[]): string | null {
   for (let at = 1; at < argv.length; at++) {
     const word = argv[at] ?? ''
@@ -846,9 +857,12 @@ function readGit(argv: string[], cwd: string | null): GitRead {
 
 /** gh options that take the next word as their value, for `gh pr create` and for `gh api`. */
 const GH_PR_VALUES = new Set(['-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head', '-a', '--assignee', '-l', '--label', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-T', '--template', '--recover', '-R', '--repo'])
-const GH_API_VALUES = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview', '-R', '--repo'])
+const GH_API_VALUES = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview', '-R', '--repo', '--output', '--placeholder'])
 
-type GhRead = { pr?: { repo: string | null }; merge?: { repo: string | null }; ready?: { repo: string | null }; comment?: Omit<Comment, 'cwd'>; isUnreadable?: boolean; isWrite?: boolean; other?: string }
+type Named = Omit<Merge, 'cwd'>
+
+/** What one gh or glab command does. `push`: the branch glab pushes before it opens the merge request, '' for the folder's own. */
+export type GhRead = { pr?: Named; push?: string; merge?: Named; ready?: Named; approval?: Named; comment?: Omit<Comment, 'cwd'>; isUnreadable?: boolean; isWrite?: boolean; other?: string }
 
 /**
  * The endpoints a review comment is posted to, each naming its repository (run 3240, after codebook-plugin #122 told
@@ -858,16 +872,16 @@ type GhRead = { pr?: { repo: string | null }; merge?: { repo: string | null }; r
 const REVIEW_ENDPOINT = /^\/?repos\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(?:pulls\/\d+\/(comments|reviews)|issues\/\d+\/comments|pulls\/comments\/\d+\/replies)\/?$/
 
 /** `gh api` options a review comment may carry beside its method and fields: they change what is shown, not where it goes. */
-const GH_API_SHOWS = new Set(['-H', '--header', '-q', '--jq', '-t', '--template'])
+const GH_API_SHOWS = new Set(['-H', '--header', '-q', '--jq', '-t', '--template', '--output'])
 const GH_API_FLAGS = new Set(['-i', '--include', '--silent', '--verbose'])
 
 /**
- * One `gh api` write (its words after "api") read as a review comment, or null when it is anything else or cannot be
- * read with confidence: an endpoint other than REVIEW_ENDPOINT (or with an expansion in it), a method other than POST,
+ * One `gh api` or `glab api` write (its words after "api") read as a comment, or null when it is anything else or cannot be
+ * read with confidence: an endpoint other than `endpoints` (or with an expansion in it), a method other than POST,
  * a whole-word expansion (`$args`, which may be any option), a `--hostname` that is no host, an option it does not know,
  * or a second endpoint. The caller then refuses it as before.
  */
-function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
+export function commentOf(raw: string[], endpoints: RegExp): { host: string; endpoint: string; match: RegExpExecArray; event: string | null; input: string | null } | null {
   let endpoint: string | null = null
   let method: string | null = null
   let input: string | null = null
@@ -887,7 +901,7 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
     else if (word.startsWith('--input=')) input = word.slice('--input='.length)
     else if (word === '--hostname' || word.startsWith('--hostname=')) {
       const named = word === '--hostname' ? raw[++at] ?? '' : word.slice('--hostname='.length)
-      if (!/^[a-z0-9.-]+$/i.test(named)) return null
+      if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(named)) return null
       host = `${named}/`
     } else if (GH_API_SHOWS.has(word)) at++
     else if (/^--(?:header|jq|template)=/.test(word) || /^-[Hqt]\S/.test(word) || GH_API_FLAGS.has(word)) continue
@@ -901,15 +915,30 @@ function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
         const said = key === 'event' ? field.slice(key.length + 1) : '$'
         event = event === null || event === said ? said : '$'
       }
+      // `-F body=@file`: the text is in a file.
+      if (/^(?:-F|--field)/.test(word) && field.slice(key.length).startsWith('=@')) input = field.slice(key.length + 2)
     }
   }
   if (method !== null && method.toUpperCase() !== 'POST') return null
-  const match = REVIEW_ENDPOINT.exec(endpoint ?? '')
-  if (!match) return null
-  const repo = `${host}${match[1]}/${match[2]}`.toLowerCase()
-  if (repoNamed(repo) === null) return null
-  return { repo, endpoint: endpoint ?? '', review: match[3] === 'reviews' ? { event, input } : null }
+  const match = endpoints.exec(endpoint ?? '')
+  return match && { host, endpoint: endpoint ?? '', match, event, input }
 }
+
+/** A `gh api` write as a review comment on the repository its endpoint names, or null. */
+function reviewCommentOf(raw: string[]): Omit<Comment, 'cwd'> | null {
+  const read = commentOf(raw, REVIEW_ENDPOINT)
+  if (read === null) return null
+  const repo = `${read.host}${read.match[1]}/${read.match[2]}`.toLowerCase()
+  if (repoNamed(repo) === null) return null
+  return { repo, endpoint: read.endpoint, review: read.match[3] === 'reviews' ? { event: read.event, input: read.input } : null }
+}
+
+/** The options of `gh pr merge`, `ready` and `review` that take the next word as their value. */
+const GH_ON_PR_VALUES = /^(?:-[A-Za-z]*[AbFtR]|--(?:author-email|body|body-file|subject|match-head-commit|repo))$/
+
+/** The page of the pull request a gh command is about: its repository, which counts more than `--repo`. */
+const ghPageOf = (argv: string[]): string | null =>
+  argv.map((word, i) => (GH_ON_PR_VALUES.test(argv[i - 1] ?? '') ? null : /^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/pull\/\d+/.exec(word)?.[1])).find(Boolean) ?? null
 
 /** The `-R`/`--repo` a gh command names, or null. */
 function ghRepoOf(argv: string[]): string | null {
@@ -925,6 +954,7 @@ function ghRepoOf(argv: string[]): string | null {
 
 /** One `gh …` command: the pull request it opens (with its `-R`/`--repo`), or that it writes where the guard cannot read. */
 function readGh(argv: string[]): GhRead {
+  if (program(argv[0]) === 'glab') return readGlab(argv)
   const positional: string[] = []
   for (let at = 1; at < argv.length && positional.length < 2; at++) {
     const word = argv[at] ?? ''
@@ -933,8 +963,9 @@ function readGh(argv: string[]): GhRead {
   }
   const [command = '', sub = ''] = positional
   // Which repository a merge or a ready names (#327): a station's rules apply only to a held run's own repository.
-  if (command === 'pr' && sub === 'ready') return { ready: { repo: ghRepoOf(argv) } }
-  if (command === 'pr' && sub === 'merge') return { merge: { repo: ghRepoOf(argv) } }
+  if (command === 'pr' && sub === 'ready') return { ready: { repo: ghPageOf(argv) ?? ghRepoOf(argv) } }
+  if (command === 'pr' && sub === 'merge') return { merge: { repo: ghPageOf(argv) ?? ghRepoOf(argv) } }
+  if (command === 'pr' && sub === 'review' && argv.some(word => /^(?:--approve(?:=true)?$|-[cr]*a)/.test(word))) return { approval: { repo: ghPageOf(argv) ?? ghRepoOf(argv) } }
   if (command === 'pr' && (sub === 'create' || sub === 'new')) {
     let repo: string | null = null
     for (let at = 1; at < argv.length; at++) {
@@ -948,7 +979,7 @@ function readGh(argv: string[]): GhRead {
   }
   if (command === 'api') {
     // A read is no -X/--method other than GET and no -f/-F/--field/--raw-field/--input (withoutGhApiReads' rule).
-    const isWrite = !ghApiReads(argv.slice(argv.indexOf('api') + 1))
+    const isWrite = !apiReads(argv.slice(argv.indexOf('api') + 1))
     // A review comment names its repository in its endpoint: judged as a `gh pr create --repo` is (run 3240).
     const comment = isWrite ? reviewCommentOf(argv.slice(argv.indexOf('api') + 1)) : null
     if (comment !== null) return { comment }
@@ -967,7 +998,7 @@ function readGh(argv: string[]): GhRead {
 function scriptOf(argv: string[], cwd: string | null, isLost: boolean): Check | null {
   const name = program(argv[0])
   const first = argv[0] ?? ''
-  if (first.includes('/') && !['git', 'gh'].includes(name)) return { kind: 'file', cwd, path: first, isLost }
+  if (first.includes('/') && !['git', 'gh', 'glab'].includes(name)) return { kind: 'file', cwd, path: first, isLost }
   // `deno run x.ts`, `bun run x.ts`, `npx tsx x.ts`, `pnpm dlx tsx x.ts`, `bunx tsx x.ts`: the file after the runner.
   if (['deno', 'npx', 'bunx'].includes(name) || (name === 'pnpm' && argv[1] === 'dlx') || (name === 'bun' && /\.(?:[cm]?[jt]sx?)$/.test(argv[2] ?? ''))) {
     const file = argv.slice(1).find(word => /\.(?:[cm]?[jt]sx?|sh|py|rb|pl)$/.test(word))
@@ -1050,14 +1081,15 @@ export function readCommand(full: string): Reading | null {
   const targets: Target[] = []
   // What cannot be read is refused when it pushes, or when a shell function or eval wraps git or gh: a function body
   // (`f(){ git "$1"sh …; }; f pu`) or an eval may hide a push without saying "push".
-  const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh)\b|\b(?:git|gh)\b[\s\S]*\beval\b/.test(command)
+  const hidesGit = /(?:\b[A-Za-z_][\w-]*\s*\(\s*\)\s*\{|\bfunction\s+[A-Za-z_]|\beval\b)[\s\S]*\b(?:git|gh|glab)\b|\b(?:git|gh|glab)\b[\s\S]*\beval\b/.test(command)
   // A script that pushes, written here: what cannot be read may run it.
   const mayRunIt = writesPush && RUNS_A_FILE.test(command)
   const programs: string[] = []
   const merges: Merge[] = []
   const readies: Merge[] = []
+  const approvals: Merge[] = []
   const comments: Comment[] = []
-  const unreadable = (): Reading | null => (pushLike || hidesGit || mayRunIt ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], comments: [] })
+  const unreadable = (): Reading | null => (pushLike || hidesGit || mayRunIt ? null : { targets: [], checks, programs, pushLike, merges: [], makesReady: false, readies: [], approvals: [], comments: [] })
   if ((pushLike || mayRunIt) && /\$\(|`|<\(|>\(/.test(command)) return null
   const simple = simpleCommands(command)
   if (simple === null) return unreadable()
@@ -1082,8 +1114,8 @@ export function readCommand(full: string): Reading | null {
     }
     for (const [name] of [...assigns, ...exports]) if (isRiskyGitVar(name)) isTainted = true
     for (const [name, value] of exports) if (name === 'GH_REPO') ghRepo = value
-    // GH_HOST sends gh to another host, where `<owner>/<name>` is not the repository it reads as.
-    if ([...assigns, ...exports].some(([name]) => name === 'GH_HOST')) ghHostSet = true
+    // GH_HOST sends gh to another host, where `<owner>/<name>` is not the repository it reads as. glab has more of them.
+    if ([...assigns, ...exports].some(([name]) => /^(?:GH_HOST|GL_HOST|GITLAB_(?:HOST|URI|API_HOST|SUBFOLDER|REPO|HEAD_REPO)|GLAB_REMOTE_ALIAS)$/.test(name))) ghHostSet = true
     // `GH_REPO=x gh …` sets it for that gh only; a bare `GH_REPO=x;` is not exported, so gh never sees it.
     const prefixGhRepo = assigns.find(([name]) => name === 'GH_REPO')?.[1] ?? null
     if (argv.length === 0) continue
@@ -1105,10 +1137,10 @@ export function readCommand(full: string): Reading | null {
       continue
     }
     // An expansion as the program or as git's or gh's command word (`git ${x}sh`): what runs cannot be read.
-    if (/\$/.test(argv[0] ?? '') || ((name === 'git' || name === 'gh') && /\$/.test(firstWordOf(argv) ?? ''))) return pushLike || writesPush || /\b(?:git|gh)\b/.test(command) ? null : unreadable()
-    if (name !== 'git' && name !== 'gh' && !INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
+    if (/\$/.test(argv[0] ?? '') || (PROGRAMS.has(name) && /\$/.test(firstWordOf(argv) ?? ''))) return pushLike || writesPush || /\b(?:git|gh|glab)\b/.test(command) ? null : unreadable()
+    if (!PROGRAMS.has(name) && !INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
     if (INERT.has(name) && one.words.slice(1).some(word => scriptPushes(word))) feedsPush = true
-    if (name === 'gh' && (argv[1] === 'alias' && ['set', 'import', 'delete'].includes(argv[2] ?? ''))) ghAliasChanged = true
+    if ((name === 'gh' || name === 'glab') && (argv[1] === 'alias' && ['set', 'import', 'delete'].includes(argv[2] ?? ''))) ghAliasChanged = true
     if (name === 'git') {
       sawGit = true
       gitCwd = gitCwd ?? cwd
@@ -1124,27 +1156,27 @@ export function readCommand(full: string): Reading | null {
       }
       continue
     }
-    if (name === 'gh') {
+    if (name === 'gh' || name === 'glab') {
       const read = readGh(argv)
       if (read.isWrite) return null
       if (read.isUnreadable) return unreadable()
-      if (read.ready) {
-        makesReady = true
-        if (isLost || ghHostSet) return unreadable()
-        readies.push({ cwd, repo: read.ready.repo ?? prefixGhRepo ?? ghRepo })
+      if (read.ready) makesReady = true
+      if ((read.ready || read.pr || read.merge || read.approval) && (isLost || ghHostSet)) return unreadable()
+      // GH_REPO is gh's alone.
+      const at = (named: Named): Merge => (named.cli ? { cwd, ...named } : { cwd, repo: named.repo ?? prefixGhRepo ?? ghRepo })
+      if (read.ready) readies.push(at(read.ready))
+      if (read.other) checks.push({ kind: 'gh', name: read.other, ...(name === 'glab' && { cli: 'glab' as const }) })
+      if (read.push !== undefined) {
+        const target: Target = { kind: 'push', cwd, remote: null, cli: 'glab' }
+        PUSH_SPECS.set(target, { refs: read.push === '' ? [] : [read.push], isPlain: true })
+        targets.push(target)
       }
-      if (read.other) checks.push({ kind: 'gh', name: read.other })
-      if (read.pr) {
-        if (isLost || ghHostSet) return unreadable()
-        targets.push({ kind: 'pr', cwd, repo: read.pr.repo ?? prefixGhRepo ?? ghRepo, ...(ghRepoUnset ? { ghRepoUnset: true } : {}) })
-      }
-      if (read.merge) {
-        if (isLost || ghHostSet) return unreadable()
-        merges.push({ cwd, repo: read.merge.repo ?? prefixGhRepo ?? ghRepo })
-      }
+      if (read.pr) targets.push({ kind: 'pr', ...at(read.pr), ...(ghRepoUnset && !read.pr.cli ? { ghRepoUnset: true } : {}) })
+      if (read.merge) merges.push(at(read.merge))
+      if (read.approval) approvals.push(at(read.approval))
       if (read.comment) {
         // Its repository is in its endpoint; only a review's --input file is read from the folder it runs in.
-        if (ghHostSet || (isLost && read.comment.review?.input != null)) return unreadable()
+        if (ghHostSet || (isLost && (read.comment.review?.input ?? read.comment.input) != null)) return unreadable()
         comments.push({ cwd, ...read.comment })
       }
       continue
@@ -1157,7 +1189,7 @@ export function readCommand(full: string): Reading | null {
     if (INTERPRETERS.has(name) && runsText) return unreadable()
     // A wrapper around git or gh (`timeout 60 git push`, `xargs git push`, `nice`, `sudo`, `env -u X git push`).
     // Read as one line, so `pr create` (two words) is seen too.
-    if (argv.slice(1).some(word => ['git', 'gh'].includes(program(word))) && isPushLike(argv.join(' '))) return unreadable()
+    if (argv.slice(1).some(word => PROGRAMS.has(program(word))) && isPushLike(argv.join(' '))) return unreadable()
   }
   // A remote, git's configuration (an alias included) or a GIT_* variable changed in the same command: the push, or the
   // alias it then runs, may not go where it reads.
@@ -1176,5 +1208,5 @@ export function readCommand(full: string): Reading | null {
   if (writesPush && checks.some(isWrittenHere)) return null
   // Any git command runs the repository's hooks (pre-commit, pre-push): resolve.ts reads them.
   if (sawGit) checks.push({ kind: 'hooks', cwd: gitCwd, isLost })
-  return { targets, checks, programs, pushLike: pushLike || writesPush, merges, makesReady, readies, comments }
+  return { targets, checks, programs, pushLike: pushLike || writesPush, merges, makesReady, readies, approvals, comments }
 }

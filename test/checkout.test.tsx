@@ -261,7 +261,7 @@ test('outside a station\'s run, a push, a pull request and a merge in the checko
     expect(verdict.reason).toContain('Allow it to do this yourself, this once')
     expect(verdict.reason).toContain('/factory outside')
   }
-  expect((await check($, 'gh pr merge 12')).reason).toContain('this gh pr merge does not come from one of its stations\' runs')
+  expect((await check($, 'gh pr merge 12')).reason).toContain('this merge does not come from one of its stations\' runs')
   for (const command of ['git status', 'npm test', 'git commit -m "push the button later"', 'git log --oneline', 'gh pr view 12', 'gh pr list', 'git -C /work/other push origin main', 'cd /work/other && gh pr create --title x']) {
     expect((await check($, command)).decision).toBe('allow')
   }

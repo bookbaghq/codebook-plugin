@@ -122,10 +122,11 @@ test('local scans transmit categories only and a model refusal requires an expli
   const step = { model: 'test', input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
   notePrompt(key, value)
   notePrompt(key, 'safe')
+  notePrompt(key, 'use glpat-' + 'x'.repeat(20))
   noteRequest(key, step, 'before', 'refusal')
   noteRequest(key, step, 't', 'end_turn')
   const reading = await completed(8)
-  expect(reading?.once?.prompt_scans).toEqual([['github_token'], []])
+  expect(reading?.once?.prompt_scans).toEqual([['github_token'], [], ['api_key']])
   expect(reading?.once?.model_refusals).toBe(1)
   expect(JSON.stringify(reading).includes(value)).toBe(false)
 })

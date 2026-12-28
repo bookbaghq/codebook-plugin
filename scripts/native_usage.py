@@ -104,7 +104,7 @@ PATTERNS = {
     "private_key": r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
     "slack_token": r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b",
     "stripe_live_key": r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b",
-    "api_key": r"\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}\b",
+    "api_key": r"\b(?:sk-(?:proj-|ant-[a-z0-9]+-)?|gl(?:pat|oas|dt|rt|cbt|ptt|soat|agent)-)[A-Za-z0-9_-]{20,}\b",
 }
 
 
@@ -418,7 +418,7 @@ def tool_event(item):
 def observed_tools(items):
     """Match CodeBook's identifier guard without dropping the rest of the reading."""
     return [t for t in station_activity({"items": items})["tools"] if not re.search(
-        r"(?:evb_|fmc_|sk-|gh[pousr]_)[A-Za-z0-9_-]{12,}", t["name"], re.I)]
+        r"(?:evb_|fmc_|sk-|gh[pousr]_|gl[a-z]{2,5}-)[A-Za-z0-9_-]{12,}", t["name"], re.I)]
 
 
 def station_activity(turn, reporting_v2=False, reply_decisions=None):

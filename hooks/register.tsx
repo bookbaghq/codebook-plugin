@@ -224,7 +224,7 @@ export const register: Register = on => {
   on('tool.check', { tool: 'Bash' }, async ($, e, next) => {
     const command = String((e.input as { command?: unknown } | null)?.command ?? '')
     const below = await next(e)
-    if (below.decision === 'deny' || !/\bpush\b|\bpr\s+(?:create|new|merge)\b/.test(command)) return below
+    if (below.decision === 'deny' || !/\bpush\b|\bpr\s+(?:create|new|merge)\b|\bmr\s+(?:create|new|merge|accept)\b/.test(command)) return below
     // While this loop holds a run, the repository guard decides: its pushes are the station's own. Another loop's push
     // is asked about as it would be with nothing held (and the guard still refuses it a held run's repository).
     const { held, now } = await heldNow($)

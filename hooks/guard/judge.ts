@@ -9,7 +9,8 @@ import type { EngineInterface } from 'claude-code'
 import type { CodebookClaim } from '../../types'
 import { ageOf, carriesKey, defaultBranchesOf, leaseOf, mayReach, ownedOf, readCommand, repoNamed, toldApart } from './guard'
 import type { Comment, Lease, Merge, Reading, Target } from './guard'
-import { checkOne, checkShellWords, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
+import { actionIn } from './glab.ts'
+import { checkOne, checkShellWords, inputText, ownPushOf, pushedFrom, reaches, reviewEventOf, shellState } from './resolve'
 import type { ShellEnv } from './resolve'
 
 /** Whether every repository a push reaches is a held run's, and the push is that run's own (ownPushOf). */
@@ -20,6 +21,9 @@ export async function isOwnPush($: EngineInterface, held: CodebookClaim[], targe
   for (const repo of found) if ((await ownPushOf($, held, target, repo)) === null) return false
   return true
 }
+
+/** A push or a pull request, as a refusal says it. */
+const saidOf = (target: Target): string => (target.kind === 'push' ? `git push to ${target.remote ?? 'the branch\'s default remote'}` : target.cli === 'glab' ? 'glab mr create' : 'gh pr create')
 
 /** Who holds a run, as a refusal says it: "agent worker-1" or "the main conversation". */
 const holderOf = (one: CodebookClaim): string => (one.agentId ? `agent ${one.agentId}` : 'the main conversation')
@@ -64,7 +68,7 @@ async function branchSaid($: EngineInterface, target: Target): Promise<string> {
  * loop that holds no run).
  */
 async function protectedRefusal($: EngineInterface, held: CodebookClaim[], runs: number[], own: CodebookClaim[], target: Target, repo: string): Promise<string | { kind: 'branches'; branches: string[] }> {
-  const what = target.kind === 'push' ? `git push to ${target.remote ?? 'the branch\'s default remote'}` : 'gh pr create'
+  const what = saidOf(target)
   const yours = `Push your story branch (${storyBranchOf(own)}) plainly, without --force; the factory merges.`
   const pushed = await pushedFrom($, target)
   if (pushed.kind === 'forced') return `CodeBook: ${what} reaches ${repo} as a force push, a deletion or more than a plain push of branches (--force, --force-with-lease, +branch, --delete, --tags, --all, --mirror), which the guard always refuses while CodeBook run ${runs.join(', ')} is worked here. ${yours}`
@@ -82,7 +86,7 @@ async function protectedRefusal($: EngineInterface, held: CodebookClaim[], runs:
  */
 async function workerPushRefusal($: EngineInterface, held: CodebookClaim[], runs: number[], target: Target, repo: string): Promise<string | null> {
   const own = held.filter(one => runs.includes(one.run))
-  const what = target.kind === 'push' ? `git push to ${target.remote ?? 'the branch\'s default remote'}` : 'gh pr create'
+  const what = saidOf(target)
   const kept = await protectedRefusal($, held, runs, own, target, repo)
   if (typeof kept === 'string') return kept
   const pushed = kept
@@ -102,11 +106,13 @@ async function workerPushRefusal($: EngineInterface, held: CodebookClaim[], runs
 const WAYS_OUT = 'Ways out: the holder finishes the run with complete_work, or its lease lapses, or the holder makes this push itself (the main conversation, when it holds the run). The run\'s declared branch, pushed from its declared worktree, goes through from any loop. Your own story branch (one carrying your run\'s story key), pushed by the loop that holds your run, is not blocked by other runs. Retrying the same command changes nothing.'
 
 /** What to do instead of a command the guard cannot read (#145): one push, pull request or merge per command. */
-const ONE_AT_A_TIME = 'The guard cannot read `for` or `while` loops, `$(…)` or backtick substitutions, subshells, or wrappers such as timeout and xargs: run each `gh pr merge --repo <owner/name> <n>`, each push and each pull request as its own command.'
+const ONE_AT_A_TIME = 'The guard cannot read `for` or `while` loops, `$(…)` or backtick substitutions, subshells, or wrappers such as timeout and xargs: run each merge, each push and each pull request as its own command.'
 
 /** How to post a review comment the guard can read (run 3240), said when a `gh api` call could not be read. */
 const GH_API = /\bgh\b[^\n;&|]*\bapi\b/
+const GLAB = /\bglab\b/
 const REVIEW_COMMENTS = 'Post a review comment as its own command, naming the repository in its endpoint: gh api repos/<owner/name>/pulls/<n>/comments -f body=… -f commit_id=… -f path=… -F line=…. A body with backticks or $(…) goes in a JSON file, sent with --input <file.json>.'
+const GLAB_COMMENTS = 'Post a comment as its own command: glab mr note <n> --repo https://<host>/<group>/<name> -m …, or on a line glab api --hostname <host> projects/<group%2Fname>/merge_requests/<n>/discussions with its fields or --input <file.json>. No line of it may be a command of GitLab that merges, approves or makes ready.'
 
 /** A worker's runs, with the branch and worktree each declared (#145): where its own pushes go through. */
 function declaredOf(claims: CodebookClaim[]): string {
@@ -118,18 +124,18 @@ function declaredOf(claims: CodebookClaim[]): string {
 }
 
 /**
- * Why a worker's `gh pr merge` or `gh pr ready` falls under its station's rules (#327), or null when it does not: each
+ * Why a worker's `gh pr merge`, `gh pr ready` or approval falls under its station's rules (#327), or null when it does not: each
  * one is judged by the repository it reaches (its --repo, GH_REPO, else the folder's own, as gh decides it). In one of
  * the worker's runs' repositories, or where the guard cannot tell, the station's rule holds; in any other repository
  * (one no held run works on) it is not the station's business.
  */
-async function stationRule($: EngineInterface, lease: Extract<Lease, { kind: 'worker' }>, reading: Reading, env: ShellEnv): Promise<string | null> {
-  const all: Merge[] = [...reading.merges, ...reading.readies]
+async function stationRule($: EngineInterface, lease: Extract<Lease, { kind: 'worker' }>, all: Merge[], env: ShellEnv): Promise<string | null> {
   for (const one of all) {
-    const found = await reaches($, { kind: 'pr', cwd: one.cwd, repo: one.repo }, env)
-    if (!Array.isArray(found)) return 'The guard cannot tell which repository it reaches; name it with --repo <owner/name>.'
+    const found = await reaches($, { kind: 'pr', ...one }, env)
+    const unknown = `The guard cannot tell which repository it reaches; name it with --repo ${one.cli ? 'https://<host>/<group>/<name>' : '<owner/name>'}.`
+    if (!Array.isArray(found)) return unknown
     for (const repo of found) {
-      if (repo === null) return 'The guard cannot tell which repository it reaches; name it with --repo <owner/name>.'
+      if (repo === null) return unknown
       if (lease.allowed.includes(repo)) return `It reaches ${repo}, which this run works on.`
     }
   }
@@ -145,13 +151,19 @@ async function stationRule($: EngineInterface, lease: Extract<Lease, { kind: 'wo
 async function commentRefusal($: EngineInterface, lease: Exclude<Lease, { kind: 'free' }>, held: CodebookClaim[], comment: Comment, now: number): Promise<string | null> {
   const runs = lease.runs.join(', ')
   const what = comment.review ? 'a pull request review' : 'a review comment'
+  const api = `${comment.cli ?? 'gh'} api ${comment.endpoint}`
   if (!mayReach(lease, comment.repo)) {
     if (lease.kind === 'bystander') {
       const blocking = held.filter(one => ownedOf(one).includes(comment.repo))
-      return `CodeBook: gh api ${comment.endpoint} posts ${what} on ${comment.repo}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session. This loop holds no run of its own; only that run's worker posts there while it is held. Held: ${holdersOf(blocking, now)}.`
+      return `CodeBook: ${api} posts ${what} on ${comment.repo}, which CodeBook run ${blocking.map(one => one.run).join(', ')} works on in this session. This loop holds no run of its own; only that run's worker posts there while it is held. Held: ${holdersOf(blocking, now)}.`
     }
     const may = lease.allowed.length > 0 ? lease.allowed.join(', ') : 'no repository (its brief names none)'
-    return `CodeBook: gh api ${comment.endpoint} posts ${what} on ${comment.repo}. While CodeBook run ${runs} is worked here, review comments go only on the pull requests of ${may}.`
+    return `CodeBook: ${api} posts ${what} on ${comment.repo}. While CodeBook run ${runs} is worked here, review comments go only on the pull requests of ${may}.`
+  }
+  if (lease.kind === 'worker' && comment.input !== undefined) {
+    const text = await inputText($, comment.cwd, comment.input)
+    const action = text === null ? null : actionIn(text)
+    if (text === null || action) return `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${action ? `the comment has the line /${action}, which GitLab carries out on ${comment.repo}` : `it cannot read ${comment.input}, where this comment's text comes from`}. The factory merges at Done.`
   }
   if (lease.kind !== 'worker' || comment.review === null) return null
   // The event its fields give (null: none), and its --input file's ('' when the file gives none, null when unreadable).
@@ -178,17 +190,18 @@ export async function guardRefusal($: EngineInterface, command: string, agentId:
   const reading = readCommand(command)
   const runs = lease.runs.join(', ')
   if (reading === null) {
-    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with gh pr create --repo <owner/name>.${GH_API.test(command) ? ` ${REVIEW_COMMENTS}` : ''} ${ONE_AT_A_TIME}` }
+    return { deny: `CodeBook: the repository guard cannot tell where this command pushes or opens a pull request, so it was not run while CodeBook run ${runs} is worked here (${holdersOf(held, now)}). Run the push on its own, plainly: git -C <checkout> push <remote> <branch>, and open the pull request with ${GLAB.test(command) ? 'glab mr create --draft --repo https://<host>/<group>/<name>' : 'gh pr create --repo <owner/name>'}.${GLAB.test(command) ? ` ${GLAB_COMMENTS}` : GH_API.test(command) ? ` ${REVIEW_COMMENTS}` : ''} ${ONE_AT_A_TIME}` }
   }
   const say = (why: string) => ({ deny: `CodeBook: the repository guard did not run this while CodeBook run ${runs} is worked here: ${why}` })
   // The person's own shell aliases and functions (`gp` for `git push fork`), probed once every ten minutes.
   const shell = await shellState($)
-  if (lease.kind === 'worker' && (reading.merges.length > 0 || reading.readies.length > 0)) {
-    const kept = await stationRule($, lease, reading, shell.env)
-    if (kept !== null) {
-      const own = held.filter(one => lease.runs.includes(one.run))
-      return say(`Station workers keep pull requests as drafts. The factory merges them at Done. ${kept} Held: ${holdersOf(own, now)}.`)
-    }
+  if (lease.kind === 'worker') {
+    const own = held.filter(one => lease.runs.includes(one.run))
+    const kept = await stationRule($, lease, [...reading.merges, ...reading.readies], shell.env)
+    const draft = reading.readies.some(one => one.cli) ? ' At GitLab a draft is a title that begins with "Draft:".' : ''
+    if (kept !== null) return say(`Station workers keep pull requests as drafts.${draft} The factory merges them at Done. ${kept} Held: ${holdersOf(own, now)}.`)
+    const approved = await stationRule($, lease, reading.approvals, shell.env)
+    if (approved !== null) return say(`Station workers approve no pull request of their factory: an approval counts toward merging, which the factory does at Done. ${approved} Held: ${holdersOf(own, now)}.`)
   }
   const ownWords = await checkShellWords($, reading.programs, shell)
   if (ownWords) return say(ownWords.deny)
@@ -225,7 +238,7 @@ export async function guardRefusal($: EngineInterface, command: string, agentId:
       }
       // A held run's own push (#142): its declared branch from its declared worktree, whichever loop makes it.
       if ((await ownPushOf($, held, target, repo)) !== null) continue
-      const what = target.kind === 'push' ? `git push to ${target.remote ?? 'the branch\'s default remote'}` : 'gh pr create'
+      const what = saidOf(target)
       const where = repo ?? 'a repository the guard could not tell'
       if (lease.kind === 'bystander') {
         const blocking = repo === null ? held : held.filter(one => ownedOf(one).includes(repo))
@@ -239,7 +252,8 @@ export async function guardRefusal($: EngineInterface, command: string, agentId:
     }
   }
   for (const comment of reading.comments) {
-    const refused = await commentRefusal($, lease, held, { ...comment, repo: repoNamed(comment.repo, env.get('GH_HOST')) ?? comment.repo }, now)
+    const repo = comment.cli ? comment.repo : repoNamed(comment.repo, env.get('GH_HOST')) ?? comment.repo
+    const refused = await commentRefusal($, lease, held, { ...comment, repo }, now)
     if (refused !== null) return { deny: refused }
   }
   return null

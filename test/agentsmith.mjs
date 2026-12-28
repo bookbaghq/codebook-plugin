@@ -130,11 +130,28 @@ test('the repository guard: only the run\'s repository, plainly, on its own bran
     ['git push https://github.com/acme/payments.git HEAD', /does not name the branch/],
     ['gh pr create --title x', /does not name its repository/], ['gh pr merge 5 --repo acme/payments', /the factory merges/],
     ['gh pr ready 5 --repo acme/payments', /the factory merges/], ['git p', /not their own/], ['bash -c "git push origin x"', /cannot be told/],
-    ['gh api repos/acme/payments/pulls/5/reviews -f event=APPROVE', /may not approve/],
+    ['gh api repos/acme/payments/pulls/5/reviews -f event=APPROVE', /may not approve/], ['gh pr review 5 --approve --repo acme/payments', /may not approve/],
   ]) assert.match(command(text, lead()) ?? 'allowed', why, text)
   assert.match(command('git push https://github.com/acme/payments.git x', helper()), /that run works there/)
   assert.equal(command('git push https://github.com/acme/other.git main', helper()), null, 'another repository is its own business')
   assert.match(beforeCommand({ tool_name: 'run_command', tool_input: { command: 'git push' }, run: lead() }).hookSpecificOutput.permissionDecisionReason, /run 12/)
+})
+
+test('the repository guard: a project at GitLab, with glab', () => {
+  const url = 'https://gitlab.com/acme/team/payments'
+  const notes = 'glab api --hostname gitlab.com projects/acme%2Fteam%2Fpayments/merge_requests/5/notes'
+  claim(lead(), { name: 'acme/team/payments', url })
+  for (const fine of [
+    `git push ${url}.git codebook/SD-7-fix`, `glab mr create --draft --push=false --repo ${url} --title x`, `glab mr note 5 --repo ${url} -m "Looks good"`,
+    'glab mr view 5', `${notes} -f body=x`,
+  ]) assert.equal(command(fine, lead()), null, fine)
+  for (const [text, why] of [
+    ['glab mr create --draft --title x', /does not name its repository/], ['glab mr create --draft -R acme/team/payments', /does not name its repository/],
+    [`glab mr create --draft --fill --repo ${url}`, /does not name its repository.*glab mr create --draft --push=false --repo https:\/\/gitlab\.com\/acme\/team\/payments/],
+    ['glab mr create --draft --repo https://gitlab.com/acme/payments', /reaches gitlab\.com\/acme\/payments/],
+    [`glab mr merge 5 --repo ${url}`, /the factory merges/], [`glab mr update 5 --ready --repo ${url}`, /the factory merges/], [`glab mr approve 5 --repo ${url}`, /may not approve/],
+    ['glab ship 5', /not their own/], [`${notes} --input body.json`, /Give it in the command/], [`${notes} -f body=/merge`, /cannot be told/],
+  ]) assert.match(command(text, lead()) ?? 'allowed', why, text)
 })
 
 test('the repository guard: a repository on a GitHub Enterprise server is reached there and nowhere else', () => {

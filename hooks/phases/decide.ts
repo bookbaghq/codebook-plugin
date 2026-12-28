@@ -84,7 +84,7 @@ export async function factoryHere($: EngineInterface, dir: string, waitMs: numbe
 /** Where a command pushes, opens a pull request or merges, as guard.ts read it. */
 export type Reach = { what: 'push' | 'pr' | 'merge'; dir: string }
 
-const WHAT = { push: 'git push', pr: 'gh pr create', merge: 'gh pr merge' } as const
+const WHAT = { push: 'push', pr: 'new pull request', merge: 'merge' } as const
 
 /**
  * Why the person should be asked before this command runs, or null when they need not be: none of what it reaches is

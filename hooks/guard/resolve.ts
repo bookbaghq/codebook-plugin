@@ -7,8 +7,9 @@
 //   git push <address>           url.<base>.pushInsteadOf, else url.<base>.insteadOf, applied to the address
 //   gh pr create (no --repo)     GH_REPO, then `gh repo set-default` (remote.<name>.gh-resolved), then the only remote;
 //                                several remotes and no default: refused (gh itself would ask which one)
+//   glab mr create               --repo with an address; else the only remote, when glab was not told of another one
 //   git <alias>                  alias.<name>: refused when it runs a shell (`!…`) or reads as a push
-//   gh <alias> / gh <extension>  an alias whose expansion opens a pull request, calls the API or runs a shell, and every
+//   gh / glab <alias>, extension an alias whose expansion opens a pull request, calls the API or runs a shell, and every
 //                                extension (a program the guard cannot read): refused
 //   a script                     its file, its package.json script (with its pre/post scripts), a Makefile: refused
 //                                when its text reads as a push
@@ -28,7 +29,7 @@ export type Refusal = { deny: string }
 /** The variables of the session's shell that can change where a push or pull request goes. */
 export type ShellEnv = Map<string, string>
 
-const WATCHED = ['GH_REPO', 'GH_HOST', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY']
+const WATCHED = ['GH_REPO', 'GH_HOST', 'GITLAB_REPO', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY']
 
 /** A folder as the command sees it: absolute, with the home folder expanded and relative to the session's folder. */
 export async function folderOf($: EngineInterface, cwd: string | null): Promise<string> {
@@ -130,7 +131,7 @@ const VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namesp
 function expandsCommandWord(line: string): boolean {
   const words = line.trim().split(/\s+/)
   for (let at = 0; at < words.length; at++) {
-    if (!/^(?:\S*\/)?(?:git|gh|hub)$/.test(words[at] ?? '')) continue
+    if (!/^(?:\S*\/)?(?:git|gh|glab|hub)$/.test(words[at] ?? '')) continue
     let next = at + 1
     while (next < words.length && (words[next] ?? '').startsWith('-')) next += VALUE_OPTIONS.has(words[next] ?? '') ? 2 : 1
     if (/^["']?\$/.test(words[next] ?? '')) return true
@@ -153,7 +154,7 @@ function functionPushes(body: string): boolean {
 export async function checkShellWords($: EngineInterface, words: string[], shell: Shell): Promise<Refusal | null> {
   for (const word of new Set(words)) {
     const alias = shell.aliases.get(word)
-    if (alias !== undefined && /\b(?:git|gh|hub)\b/.test(alias)) return { deny: `${word} is a shell alias for "${alias.slice(0, 120)}", which the guard cannot follow. Run git or gh itself (git push <remote> <branch>, gh pr create --repo <owner/name>).` }
+    if (alias !== undefined && /\b(?:git|gh|glab|hub)\b/.test(alias)) return { deny: `${word} is a shell alias for "${alias.slice(0, 120)}", which the guard cannot follow. Run git or gh itself (git push <remote> <branch>, gh pr create --repo <owner/name>).` }
     if (shell.functions.has(word)) {
       const body = await functionBody($, shell.kind, word)
       // Refused when it pushes, or hands git or gh its command word from a variable (`git "$@"`); `git -C "$dir" fetch` is fine.
@@ -268,6 +269,16 @@ export async function pushedFrom($: EngineInterface, target: Target): Promise<Pu
  */
 export async function reaches($: EngineInterface, target: Target, env: ShellEnv): Promise<Array<string | null> | Refusal> {
   const dir = await folderOf($, target.cwd)
+  if (target.cli === 'glab') {
+    const named = target.kind === 'pr' ? target.repo ?? env.get('GITLAB_REPO') : undefined
+    if (named) return repoOf(named) ? [repoOf(named)] : { deny: `glab finds the server of "${named}" in its own settings, which the guard cannot read. Name the repository by its address: --repo https://<host>/<group>/<name>.` }
+    // With several remotes glab goes by their names, by an earlier answer of the person, or asks.
+    const several = lines(await gitIn($, dir, ['remote'])).length > 1 || lines(await gitIn($, dir, ['config', '--get-regexp', '^remote\\..*\\.glab-resolved'])).length > 0
+    if (several) return { deny: target.kind === 'push'
+      ? 'glab would push the branch to a remote it chooses. Push it on its own, then open the merge request with --push=false.'
+      : 'glab names no repository, and this folder has more than one it could mean. Name it by its address: --repo https://<host>/<group>/<name>.' }
+    if (target.kind === 'pr') return fetchReaches($, dir, lines(await gitIn($, dir, ['remote']))[0] ?? 'origin')
+  }
   if (target.kind === 'push') {
     const risky = [...env.keys()].filter(isRiskyGitVar)
     if (risky.length > 0) return { deny: `this session's shell sets ${risky.join(', ')}, so git may push from or to somewhere else than the folder says. Unset ${risky.length === 1 ? 'it' : 'them'} for this session, then push again.` }
@@ -326,14 +337,19 @@ function textPushes(text: string, isShell: boolean): boolean {
   return read === null || read.targets.length > 0 || read.merges.length > 0 || read.makesReady || read.comments.length > 0
 }
 
+/** What a command reads from a file, or null when it cannot be read (standard input, an expansion in its name). */
+export async function inputText($: EngineInterface, cwd: string | null, input: string): Promise<string | null> {
+  if (input === '-' || input.includes('$')) return null
+  const isWhole = input.startsWith('/') || HOME_PREFIX.test(input)
+  return textOf($, isWhole ? await folderOf($, input) : `${await folderOf($, cwd)}/${input}`)
+}
+
 /**
  * The event a review's `--input` file gives (run 3240): its `event` field, '' when it gives none, or null when the
  * file cannot be read or is not a JSON object (standard input, an expansion in its name, a missing file).
  */
 export async function reviewEventOf($: EngineInterface, cwd: string | null, input: string): Promise<string | null> {
-  if (input === '-' || input.includes('$')) return null
-  const dir = await folderOf($, cwd)
-  const text = await textOf($, input.startsWith('/') || HOME_PREFIX.test(input) ? await folderOf($, input) : `${dir}/${input}`)
+  const text = await inputText($, cwd, input)
   if (text === null) return null
   try {
     const body = JSON.parse(text) as unknown
@@ -363,14 +379,15 @@ export async function checkOne($: EngineInterface, check: Check, commandPushes =
     return { deny: `git ${check.name} is an alias of an alias, more than five deep. Run the git command itself.` }
   }
   if (check.kind === 'gh') {
-    const aliases = lines(await run($, ['gh', 'alias', 'list']))
-    for (const line of aliases) {
-      const at = line.indexOf(':')
-      if (at < 0 || line.slice(0, at).trim() !== check.name) continue
-      const expansion = line.slice(at + 1).trim()
-      if (expansion.startsWith('!') || /\bpr\s+(?:create|new|merge|ready)\b|\bapi\b|\brepo\s+create\b|\balias\b/.test(expansion)) return { deny: `gh ${check.name} is an alias for "${expansion.slice(0, 120)}". Run the gh command itself (gh pr create --repo <owner/name>).` }
+    const cli = check.cli ?? 'gh'
+    for (const line of lines(await run($, [cli, 'alias', 'list']))) {
+      // gh writes `name: expansion`, and glab puts them in two columns.
+      const [, name, expansion = ''] = /^(\S+?):?\s+(.*)$/.exec(line) ?? []
+      if (name !== check.name) continue
+      if (expansion.startsWith('!') || /\bpr\s+(?:create|new|merge|ready|review)\b|\bmr\s+(?:create|new|merge|accept|update|approve)\b|\bapi\b|\brepo\s+create\b|\bstack\b|\balias\b/.test(expansion)) return { deny: `${cli} ${check.name} is an alias for "${expansion.slice(0, 120)}". Run the ${cli} command itself.` }
       return null
     }
+    if (cli === 'glab') return null
     const extensions = lines(await run($, ['gh', 'extension', 'list']))
     if (extensions.some(line => new RegExp(`(^|\\s)gh[ -]${check.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`).test(line))) {
       return { deny: `gh ${check.name} is a gh extension, a program the guard cannot read, so it was not run while a CodeBook run is held. Run it after the run is reported, or use git and gh themselves.` }

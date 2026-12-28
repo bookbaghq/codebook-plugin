@@ -3,6 +3,14 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.71.0 (2026-12-27)
+
+- **GitLab's `glab` works in a station.** The repository guard reads `glab mr create`, `merge`, `approve`, `update` and `note`, and `glab api`, the way it reads `gh`: a worker opens a draft merge request in its own project, and does not merge, approve or make ready. A comment with a line `/merge` counts as a merge, and a title without `Draft:` as making ready.
+- A station's worker no longer approves a pull request of its factory (`gh pr review --approve`, `glab mr approve`). An approval counts toward merging, which the factory does at Done.
+- `gh pr merge <address of the pull request>` is read by that address, not by the folder it runs in.
+- The Codex supervisor checks a checkout against the address in the factory's guide, so a repository at GitLab or on a GitHub Enterprise server can be routed. Pairing a clone with a device key stays GitHub's.
+- A GitLab token in a prompt is counted as an exposed key, like one of GitHub.
+
 ## 0.70.3 (2026-12-27)
 
 - The Codex supervisor now asks when CodeBook reserves an exhausted retry for you. It shows the story for review and leaves the run stopped until you decide.

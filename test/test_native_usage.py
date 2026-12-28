@@ -116,6 +116,8 @@ class NativeUsage(unittest.TestCase):
         self.assertNotIn("connections", measured)
         self.assertNotIn(secret, json.dumps(measured))
         self.assertNotIn("prompt_scans", station_activity(turn))
+        of_gitlab = {"items": [{"type": "userMessage", "content": [{"type": "text", "text": "use glpat-" + "x" * 20}]}]}
+        self.assertEqual(station_activity(of_gitlab, True)["prompt_scans"], [["api_key"]])
         self.assertNotIn("model_refusals", station_activity({"items": []}, True))
         self.assertIsNone(server_result({"status": "failed", "name": "docs"}))
         self.assertEqual(server_result({"threadId": "a", "status": "failed", "name": "docs", "error": secret}),
