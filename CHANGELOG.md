@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.71.1 (2026-12-27)
+
+- Ask Codex to set up CodeBook hooks. The agent previews the five official hooks, asks once in chat and verifies the approved set with a fresh Codex connection. Disabled, managed and unrelated hooks keep their settings.
+
 ## 0.71.0 (2026-12-27)
 
 - **GitLab's `glab` works in a station.** The repository guard reads `glab mr create`, `merge`, `approve`, `update` and `note`, and `glab api`, the way it reads `gh`: a worker opens a draft merge request in its own project, and does not merge, approve or make ready. A comment with a line `/merge` counts as a merge, and a title without `Draft:` as making ready.

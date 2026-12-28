@@ -44,6 +44,16 @@ test('every skill is in the open format, has the name of its folder and leaves r
   }
 })
 
+test('Codex onboarding offers a single explicit hook decision in chat', () => {
+  const manifest = JSON.parse(read('.codex-plugin/plugin.json'))
+  assert.equal(manifest.onboardingSkill, './skills/setup/SKILL.md')
+  assert.ok(manifest.interface.defaultPrompt.includes('Set up my CodeBook hooks'))
+  const setup = read('skills/setup/SKILL.md')
+  assert.match(setup, /codex_hooks\.py[\s\S]*Should I set up these CodeBook hooks[\s\S]*explicit yes[\s\S]*--approve REVIEW_ID[\s\S]*fresh check/)
+  assert.match(setup, /no or later ends setup without writing/)
+  assert.match(manager, /offer the Codex hook setup once/)
+})
+
 test('the manager asks the two questions, looks again with every story, and opens the chapters', () => {
   for (const words of [QUESTION, WORKFLOW_QUESTION, ...LOADS, 'codebook_skill', '`since`', 'answer_question', 'codebook:factory-worker', 'start_helper']) assert.ok(manager.includes(words), words)
   for (const chapter of ['stories', 'work', 'review', 'memory', 'events', 'plugins', 'change']) assert.ok(manager.includes(`| \`${chapter}\` |`), chapter)

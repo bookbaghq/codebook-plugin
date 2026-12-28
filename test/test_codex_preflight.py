@@ -41,6 +41,20 @@ def host_for(*servers):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_pending_hook_signal_is_codebook_only_and_optional(self):
+        row = dict(pluginId=release.PLUGIN, enabled=True, isManaged=False, trustStatus="trusted")
+        host = Mock()
+        def pending(last):
+            host.call.return_value = {"data": [{"errors": [], "hooks": [row]*4 + [last]}]}
+            return check["pending_hooks"](host)
+        self.assertFalse(pending(row))
+        self.assertTrue(pending(dict(row, trustStatus="untrusted")))
+        self.assertTrue(pending(dict(row, trustStatus="modified")))
+        for change in ({"pluginId": "other"}, {"enabled": False}, {"isManaged": True}):
+            self.assertFalse(pending(dict(row, trustStatus="modified", **change)))
+        host.call.side_effect = Hold("unsupported")
+        self.assertFalse(check["pending_hooks"](host))
+
     def test_standalone_skill_contract_is_checked_without_publishing(self):
         tools = status("codebook")["tools"]
         self.assertEqual(check["missing"]("codebook", tools), [])
@@ -120,7 +134,8 @@ class DiscoveryTests(unittest.TestCase):
         version.assert_called_once_with(True)
         host.open.assert_called_once_with(os.getcwd(), observe=False)
         self.assertEqual([c.args for c in host.call.call_args_list],
-                         [("mcpServerStatus/list", {"serverName": key, "limit": 100}) for key in check["EXPECTED"]])
+                         [("mcpServerStatus/list", {"serverName": key, "limit": 100}) for key in check["EXPECTED"]]
+                         + [("hooks/list", {"cwds": [os.getcwd()]})])
         host.close.assert_called_once()
 
     def test_absent_runtime_state_requires_direct_discovery_and_verified_identity(self):

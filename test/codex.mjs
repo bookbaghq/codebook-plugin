@@ -152,6 +152,14 @@ test('startup checks are bounded, isolated and never repeat in helpers', t => {
   assert.equal(calls, 1)
 })
 
+test('a partial hook setup offers consent only on the fixed signal', () => {
+  const stdout = 'CodeBook installed: 0.71.1\nOfficial marketplace: 0.71.1\nPASS codebook OAuth and live definitions (118 tools).\nPASS skillboard OAuth and live definitions (7 tools).\n'
+  const read = extra => checkAtStart({}, () => ({ status: 0, stdout: stdout + extra }))
+  assert.doesNotMatch(read(''), /offer hook setup/)
+  assert.doesNotMatch(read('CodeBook hooks need review. private'), /private|offer hook setup/)
+  assert.match(read('CodeBook hooks need review.\n'), /offer hook setup once.*explicit consent/)
+})
+
 test('a failed or incomplete check never reports success or exposes command output', () => {
   const partial = 'CodeBook installed: 0.68.6\nOfficial marketplace: 0.68.6\nPASS codebook OAuth and live definitions (117 tools).\nPRIVATE'
   for (const result of [{status: 0, stdout: partial}, {status: 2, stdout: partial, stderr: 'PRIVATE'}, {status: 1, stdout: ''}, {error:{code:'ENOENT'}}]) {
@@ -228,10 +236,9 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
   standIn(pack, dir)
   if (catchUp) {
     // Exercise the actual prompt hook with no startup event, as in an already-loaded chat.
-    const path = join(pack, 'codex/hooks.json')
-    const config = JSON.parse(readFileSync(path, 'utf8'))
-    delete config.hooks.SessionStart
-    writeFileSync(path, JSON.stringify(config))
+    const path = join(pack, 'codex/hook.mjs')
+    writeFileSync(path, readFileSync(path, 'utf8').replace('function answer(event, data) {',
+      "function answer(event, data) { if (event.hook_event_name === 'SessionStart') return null;"))
   }
   writeFileSync(join(pack, '.mcp.json'), JSON.stringify({ mcpServers: { codebook: { type: 'http', url: `${url}/mcp` } } }))
   const run = args => new Promise(resolve => {
@@ -241,8 +248,43 @@ for (const catchUp of [false, true]) test(catchUp ? 'the real Codex catches up w
   })
   for (const args of [
     ['plugin', 'marketplace', 'add', pack], ['plugin', 'add', 'codebook@codebook'],
-    // Its hooks are this repository's own, so nobody has to review them here.
-    ['exec', '--dangerously-bypass-hook-trust', '-s', 'read-only', '-m', 'stand-in', '-c', 'model_provider="stand_in"', '-c', `model_providers.stand_in={name="stand_in",base_url="${url}/v1",env_key="STAND_IN",wire_api="responses"}`, 'Go on'],
+  ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
+  // Only the marketplace origin is substituted. Exercise the actual Codex trust gate in this throwaway profile.
+  const setup = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-c', `
+from pathlib import Path
+import runpy,sys,subprocess
+api=runpy.run_path(sys.argv[1])
+root=api["HOME"]/"plugins/cache/codebook/codebook"/sys.argv[2]
+check=api["check"]
+release=api["release"]
+pack=sys.argv[3]
+def git(*args):
+    subprocess.run(["git","-C",pack,*args],check=True,stdout=subprocess.DEVNULL)
+git("init","-q","-b","main")
+git("add","--",".codex-plugin/plugin.json","codex","hooks/shared","scripts")
+git("-c","user.name=Fixture","-c","user.email=test@example.invalid","commit","-qm","fixture")
+release.ORIGIN=pack
+release.installation=lambda: (pack,sys.argv[2])
+before=(api["HOME"]/"config.toml").read_bytes()
+preview=check()
+assert preview["status"]=="approval_required" and before==(api["HOME"]/"config.toml").read_bytes()
+assert check(preview["review_id"])["status"]=="trusted"
+assert set(check()["hooks"].values())=={"trusted"}
+original=(root/"codex/hook.mjs").read_bytes()
+(root/"codex/hook.mjs").write_text("changed")
+try:
+    check()
+except api["Hold"]:
+    pass
+else:
+    raise AssertionError("The preview should refuse modified hook code")
+finally:
+    (root/"codex/hook.mjs").write_bytes(original)
+`, join(ROOT, 'scripts/codex_hooks.py'), json('.codex-plugin/plugin.json').version, pack],
+  { cwd: work, env: { HOME: dir, PATH: process.env.PATH, CODEX_HOME: home }, encoding: 'utf8' })
+  assert.equal(setup.status, 0, setup.stderr)
+  for (const args of [
+    ['exec', '-s', 'read-only', '-m', 'stand-in', '-c', 'model_provider="stand_in"', '-c', `model_providers.stand_in={name="stand_in",base_url="${url}/v1",env_key="STAND_IN",wire_api="responses"}`, 'Go on'],
   ]) { const { code, output } = await run(args); assert.equal(code, 0, output) }
   assert.deepEqual(calls, [['factory_guide', { factory: 'f1', workflow: 'wf2' }], ['next_work', { factory: 'f1', workflow: 'wf2', since: 'r1' }]])
   assert.equal(readFileSync(join(dir, 'checks'), 'utf8'), 'X')
