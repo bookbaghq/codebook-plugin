@@ -796,6 +796,25 @@ def connector_timeout_recovery():
         assert manager.handle_failure(failed, 1) == 5
         manager.state["workers"]["s:1"] = manager.state.pop("active")
         assert manager.handle_failure(failed, 5) == 30
+        # A refused monitoring read used to terminate the app server and
+        # interrupt a healthy regression turn while its server lease stayed live.
+        host.observer = "observer"
+        for name in ("factory_operations", "factory_events", "factory_guide", "story_status", "list_my_work", "needs_you"):
+            with patch.object(host, "call", return_value={"isError": True}) as rpc:
+                try:
+                    host.tool(name, factory="factoryA")
+                    raise AssertionError("refusal not reported")
+                except api["Hold"] as denied:
+                    manager.handle_failure(denied, 1)
+                rpc.assert_called_once()
+            assert manager.host is host, "read error killed the live worker"
+            assert manager.state["phase"] == "held" and manager.last_scan == 0
+        with patch.object(host, "call", return_value={"isError": True}):
+            try:
+                host.tool("confirm_stories")
+                raise AssertionError("write refusal not reported")
+            except api["Hold"] as denied:
+                assert type(denied) is api["Hold"]
         assert manager.host is host and manager.development_hosts["dev"] is isolated
         host.close.assert_not_called()
         isolated.close.assert_not_called()
