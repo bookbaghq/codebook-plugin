@@ -6,6 +6,7 @@ not yet in a released version.
 ## 0.71.1 (2026-12-27)
 
 - Ask Codex to set up CodeBook hooks. The agent previews the five official hooks, asks once in chat and verifies the approved set with a fresh Codex connection. Disabled, managed and unrelated hooks keep their settings.
+- Full catalog checks recognize the optional ReviewBook tool and its station setting when available.
 
 ## 0.71.0 (2026-12-27)
 

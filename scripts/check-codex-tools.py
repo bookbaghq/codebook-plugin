@@ -89,6 +89,14 @@ def missing(key, tools):
     return problems
 
 
+def visible_catalog(reference, tools):
+    """ReviewBook adds a tool and one optional setting argument together for eligible accounts."""
+    if "review_change" not in tools or "change_factory_setting" not in reference:
+        return reference
+    return {**reference, "review_change": ["factory!", "run!", "tool!", "input!"],
+            "change_factory_setting": [*reference["change_factory_setting"], "station"]}
+
+
 def compare_catalog(reference, tools):
     """Compare names and presence requirements, without invoking any of the tools."""
     changes = []
@@ -129,7 +137,8 @@ def verify(host, reference=None):
                 continue
             absent = missing(key, tools)
             if reference is not None and key == "codebook":
-                differences = compare_catalog(reference, tools)
+                visible = visible_catalog(reference, tools)
+                differences = compare_catalog(visible, tools)
             if not absent:
                 print(f"PASS {key} OAuth and live definitions ({len(tools)} tools).")
                 pending.remove(key)
@@ -147,8 +156,8 @@ def verify(host, reference=None):
         if differences:
             raise Hold("CodeBook catalog differs from this release. " + ", ".join(differences[:20]) +
                        (" (more differences omitted)" if len(differences) > 20 else ""))
-        print(f"PASS CodeBook catalog matched {len(reference)} tools and "
-              f"{sum(map(len, reference.values()))} arguments, including required fields.")
+        print(f"PASS CodeBook catalog matched {len(visible)} tools and "
+              f"{sum(map(len, visible.values()))} arguments, including required fields.")
 
 
 def read(host, key, name, args):

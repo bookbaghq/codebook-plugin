@@ -113,6 +113,24 @@ class CatalogTests(unittest.TestCase):
         same = {"flag": {"inputSchema": {"required": ["name"], "properties": {"run": {}, "name": {}}}}}
         self.assertEqual(check["compare_catalog"]({"flag": expected["flag"]}, same), [])
 
+    def test_reviewbook_catalog_is_a_pair_and_validates_every_argument(self):
+        base = {"change_factory_setting": ["factory!"]}
+        setting = {"inputSchema": {"properties": {"factory": {}}, "required": ["factory"]}}
+        tools = {"change_factory_setting": setting}
+        def differences():
+            return check["compare_catalog"](check["visible_catalog"](base, tools), tools)
+        self.assertEqual(differences(), [])
+        setting["inputSchema"]["properties"]["station"] = {}
+        self.assertEqual(differences(), ["new change_factory_setting.station"])
+        keys = ["factory", "tool", "run", "input"]
+        tools["review_change"] = {"inputSchema": {"properties": dict.fromkeys(keys, {}), "required": keys}}
+        self.assertEqual(differences(), [])
+        keys.pop()
+        del setting["inputSchema"]["properties"]["station"]
+        self.assertEqual(differences(), ["missing change_factory_setting.station",
+                                       "required status changed for review_change.input"])
+        self.assertEqual(base, {"change_factory_setting": ["factory!"]})
+
     def test_optional_check_reuses_discovery_and_never_calls_a_tool(self):
         host = host_for(status("codebook"), status("skillboard"))
         reference = {key: list(fields) for key, fields in check["EXPECTED"]["codebook"].items()}
