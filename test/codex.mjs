@@ -351,3 +351,35 @@ test('a confirmed question releases only the matching reservation for immediate 
     assert.equal(before(data, '', { run }, event('claim_work')), null)
   }
 })
+
+test('a new code file needs a matching CodeBook note receipt on this claim', t => {
+  const data = temporary(t)
+  const patch = (path, more) => before(data, '', { command: '*** Begin Patch\n*** Add File: ' + path + '\n+ok\n*** End Patch' }, {tool_name:'apply_patch', ...more})
+  const input = {run:41,fence:7,text:'New file: src/refund.ts | Route the receipt to the payer.'}
+  assert.equal(patch('src/refund.ts'), null)
+  after(data,'claim_work',{run:41},{run:41,where:'here',brief:{run_here:{may_change_code:true}},lease:{fence:7,expires_at:new Date(Date.now()+600000).toISOString()}})
+  assert.equal(patch('src/refund.ts')?.permissionDecision,'deny')
+  assert.equal(patch('src/refund.ts',{agent_id:'another'}),null)
+  const receipt={run:41,comment:{id:5}}
+  after(data,'run_note',{...input,fence:6},receipt)
+  after(data,'run_note',input,{run:41})
+  assert.equal(patch('src/refund.ts')?.permissionDecision,'deny')
+  after(data,'run_note',input,receipt)
+  assert.equal(patch('src/refund.ts'),null)
+  assert.equal(patch('src/refund.ts\n+ok\n*** Add File: src/other.ts')?.permissionDecision,'deny')
+  assert.equal(patch('src/other.ts')?.permissionDecision,'deny')
+  after(data,'request_person',{run:41,fence:7},{run:41,asked:true,status:'waiting_human',state:'waiting_for_person'})
+  assert.equal(patch('src/other.ts'),null)
+  assert.ok(json('codex/hooks.json').hooks.PreToolUse.some(h=>new RegExp(h.matcher).test('apply_patch')))
+})
+
+test('compact completion releases only with a matching station detail reference', t => {
+  const data=temporary(t)
+  const input={run:13,fence:2,format:'compact',outcome:'pass'}
+  after(data,'claim_work',{run:13},{run:13,where:'here',lease:{fence:2,expires_at:new Date(Date.now()+600000).toISOString()}})
+  const reply={run:13,status:'completed',story:'first',outcome:'pass',detail:{tool:'station_detail',arguments:{story:'first',kind:'completion',id:13}}}
+  after(data,'complete_work',input,{...reply,story:'other'})
+  assert.equal(before(data,'claim_work',{run:14}).permissionDecision,'deny')
+  after(data,'complete_work',input,reply)
+  assert.equal(before(data,'claim_work',{run:14}),null)
+})

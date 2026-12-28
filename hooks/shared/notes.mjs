@@ -59,6 +59,7 @@ export function hostGuidance(tool, reply) {
   }
   if (tool !== 'claim_work' || !reply.brief?.run_here?.execution) return null
   let note = 'Follow the frozen execution skill in the authorized sandbox. Report missing capabilities. '
+  if (reply.brief.run_here.may_change_code === true) note += 'Before creating a file, save a run_note on this claim with one line per path: New file: relative/path | Why existing code is insufficient. Test the failure first and record what changed. '
   if (reply.agent_monitoring !== true || reply.reporting_version !== 2) return note + 'Omit verification fields.'
   note += 'Send measured checks once on complete_work. CodeBook links monitored usage to the story. Skip duplicate reports. Use TokenFox completed_work for story and PR usage when enabled.'
   note += ' Only checks of type tests accept verification.checks[].suite. Omit it or use one of unit, integration, regression, snapshot, golden, model_based, differential.'

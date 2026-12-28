@@ -18,6 +18,21 @@ Claude Code has the Factory pane. Codex can run a separate [local manager](codex
 
 For “payer only”, use different test addresses. Require one receipt at the payer and none at the other address. Include a control where one person owns the account and pays. Keep an unsaved plan in chat. When you want a durable draft, ask to save the proposal in the Backlog and wait for review. Starting work is a separate step.
 
+## Before creating a file
+
+In 0.70.0, a worker with a live CodeBook coding claim checks for an existing place to make the change. If it needs a file, it sends a `run_note` on its run and fence, waits for the stored comment ID and retries the edit. For example, a note can contain these lines.
+
+```text
+New file: tests/refund-receipt.test.ts | The existing invoice cases always use one email address.
+New file: src/refund-recipient.ts | Both refund entry points need the same recipient rule.
+```
+
+Use the exact path sent to the editor. A note can cover multiple paths. The local record keeps up to 256 paths for that claim. A new claim requires a fresh explanation. The explanation is visible on the story. Keep secrets out of it.
+
+This check applies to new paths in Codex `apply_patch`, Claude Code `Write` for an absent file, and OpenAgent `computer_write` and `write_file` for whole files. OpenAgent’s hook cannot see whether a file exists, so it also covers replacements. It requires a claim received by that host, enabled hooks and a code-writing brief. Shell redirects, external editors, generated files and claims acquired in another process can bypass editor events. Existing repository permissions and human approval rules still apply.
+
+Start each task with an observable failure. Rerun the same check after the change, include a control, and attach the result to the same run. For an interactive change, verify the relevant controls on a desktop and phone. For explicitly requested deep review, the verification skill calls for two independent reviewers per round, with a limit of three rounds. Availability, permissions and budget govern whether these checks can run.
+
 ## Resume in another session
 
 > Read the refund story in CodeBook. Show the current station, last verified result, unanswered question and first missing check. Leave the story unchanged.

@@ -52,3 +52,13 @@ export function changedLine(answer) {
   if (guide.changed.length === String(guide.revision).split(' ').length - 1) return null
   return `The factory changed since you last read it (${guide.changed.join(', ')}). What this answer says replaces what you read before.`
 }
+
+/** Compact completions omit recorded and name the stored record instead. */
+export function compactCompletion(input, reply) {
+  const ref = reply?.detail?.arguments
+  return input.format === 'compact' && reply?.recorded === undefined && reply?.where === undefined &&
+    reply?.run === input.run && reply?.outcome === input.outcome && ['pass','fail','blocked'].includes(input.outcome) &&
+    reply.status === ({pass:'completed',fail:'failed',blocked:'blocked'})[input.outcome] &&
+    !!reply.story && reply.detail?.tool === 'station_detail' && ref?.kind === 'completion' &&
+    ref.id === input.run && ref.story === reply.story
+}
