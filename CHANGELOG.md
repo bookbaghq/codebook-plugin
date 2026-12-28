@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.71.5 (2026-12-28)
+
+- A failed supervisor status read now pauses dispatch and keeps active station workers connected. The supervisor checks again on the next monitoring cycle. Write refusals still stop the operation.
+
 ## 0.71.4 (2026-12-28)
 
 - The Codex supervisor checks the inbox when a station asks a person or gets an answer. An answered run can now resume on its original ID even when the supervisor already recorded its first claim. Repeated events and ordinary comments cannot dispatch another worker.

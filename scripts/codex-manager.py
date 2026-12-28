@@ -57,6 +57,10 @@ class Refused(Hold):
     pass
 
 
+class MonitorReadFailed(Hold):
+    """An observer read failed, independently of any live station on this host."""
+
+
 class ConnectorInterrupted(Refused):
     """The connector did not confirm an RPC. The worker process may still be healthy."""
 
@@ -253,9 +257,13 @@ class Host:
                 asked = error.get("ask_person") if isinstance(error.get("ask_person"), dict) else {}
                 raise OwnerQuestion(f"{name} waits for the owner's answer in chat.", error.get("question"),
                                     asked.get("proposed_action"))
-            raise Hold(f"CodeBook refused {name}; check OAuth access and the selected scope.")
-        if not isinstance(data, dict):
-            raise Hold(f"CodeBook returned an unsupported response for {name}.")
+        if result.get("isError") or not isinstance(data, dict):
+            monitoring = (thread == getattr(self, "observer", None) and thread is not None and name in {
+                "factory_events", "factory_guide", "factory_operations", "list_my_work", "story_status", "needs_you"})
+            failure = MonitorReadFailed if monitoring else Hold
+            if result.get("isError"):
+                raise failure(f"CodeBook refused {name}; check OAuth access and the selected scope.")
+            raise failure(f"CodeBook returned an unsupported response for {name}.")
         return data
 
     def close(self):
@@ -976,10 +984,12 @@ class Manager:
         # Closing it (and all the isolated Development hosts) here used to
         # abort unrelated turns, leaving live leases until they expired.
         live = self.state.get("workers") or (self.state.get("active") or {}).get("turn")
-        if isinstance(error, ConnectorInterrupted) and live:
+        if isinstance(error, (ConnectorInterrupted, MonitorReadFailed)) and live:
             self.approvals()
             self.last_scan = 0
             self.record(reason + " Keeping station workers running while monitoring reconnects.")
+            if isinstance(error, MonitorReadFailed):
+                return INTERVAL
             return min(INTERVAL, 5 * 2**(failures-1))
         self.record(reason)
         self.close_host()
