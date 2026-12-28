@@ -475,7 +475,7 @@ export function endMeter(key: string, run: number) {
   }
 }
 
-/** Closes the meter of a claim. `isCompleted`: its completion is recorded, so its last reading goes out now. */
+/** Closes the meter of a claim. `isCompleted`: CodeBook has its completion or its question to a person, so its last reading goes out now. */
 export async function finishMeter($: EngineInterface, key: string, run: number, isCompleted = false) {
   const owner = active.get(key)
   if (owner?.run !== run) return

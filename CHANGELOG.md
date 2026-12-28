@@ -3,19 +3,25 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
-## 0.69.4 (2026-12-27)
+## 0.70.2 (2026-12-27)
 
 - A Claude Code worker can finish its station in auto mode. The plugin added its own measurements to `complete_work`, and Claude Code refuses a call that changed after auto mode looked at it and holds a field named `tokens`. Now `complete_work` goes out as Claude wrote it.
 - What the plugin measured goes to CodeBook by itself: the last report of a claim, sent when its completion is recorded, has the request that made it, the cost, the request log, the tools, and what is counted once: turns, prompts, skills and MCP servers.
 - The plugin measures only claims whose CodeBook takes these reports (`native_usage_version: 1`).
 
-## 0.69.3 (2026-12-27)
+## 0.70.1 (2026-12-27)
 
 - The repository guard reads every remote the rest of the plugin reads: GitHub over SSH on port 443, a GitHub Enterprise server, and GitLab with nested groups. Before, a worker there could not push at all.
 - A repository is now its host and its name. A brief for `acme/shop` on another server no longer allows `acme/shop` on github.com, and `GH_HOST` and `--hostname` count.
 - The guard no longer takes `https://other.example#@github.com/acme/shop.git` for GitHub, and it asks git where a remote goes also when the remote's name looks like a repository.
 - A command that only writes files is no longer refused for the words in them. Text that goes to a file with `cat` or `tee` runs nothing, so the guard leaves it out; a script handed to `bash` or `python3` is refused only when something in it pushes, or opens or merges a pull request.
 - A factory guide over 50,000 characters is remembered. The next story brings only what changed in the factory, not the whole guide again.
+
+## 0.70.0 (2026-12-27)
+
+- Check for a saved file rationale before supported new-file operations during an active CodeBook coding claim. See [scope and limits](docs/story-workflows.md#before-creating-a-file).
+- Release Claude worker claims on confirmed questions. Verify compact completion references in Codex and OpenAgent.
+- Expand requirements discovery, targeted test-first work, click-path checks, optional independent review rounds and lesson trials.
 
 ## 0.69.2 (2026-12-27)
 

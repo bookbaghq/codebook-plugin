@@ -8,7 +8,7 @@
       { "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 65 }] }
     ],
     "PreToolUse": [
-      { "matcher": "^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(?:_qa_oauth_verification)?(?:__|[._]))(factory_guide|next_work|claim_work)$", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
+      { "matcher": "^apply_patch$|^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(?:_qa_oauth_verification)?(?:__|[._]))(factory_guide|next_work|claim_work)$", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }
     ],
     "PostToolUse": [
       { "matcher": "^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(?:_qa_oauth_verification)?(?:__|[._]))", "hooks": [{ "type": "command", "command": "command -v node >/dev/null 2>&1 || exit 0; exec node \"${PLUGIN_ROOT}/codex/hook.mjs\"", "commandWindows": "node \"%PLUGIN_ROOT%\\codex\\hook.mjs\"", "timeout": 10 }] }

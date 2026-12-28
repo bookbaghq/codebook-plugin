@@ -302,3 +302,30 @@ test('a second live station needs a separate Claude worker until the first one c
   await claim(90)
   expect(claims).toEqual([72,73,90])
 })
+
+test('new files need a recorded reason and a confirmed wait releases its exact lease', async ($, on) => {
+  const own = 'mcp__plugin_codebook_codebook__'
+  mock.store(on)
+  mock.clock(on, { now: 1760000000000 })
+  on('session.id', () => ({ value: 'handoff' }))
+  on('session.cwd', () => ({ value: '/app' }))
+  on('fs.exists', () => ({ value: false }))
+  on('tool.call', (_, e) => {
+    const tool = String(e.tool)
+    const data = tool === own+'claim_work'
+      ? { run:12, where:'here', lease:{fence:2,expires_at:'2029-01-01T00:00:00Z'}, brief:{run_here:{may_change_code:true}} }
+      : tool === own+'request_person' ? {run:12,asked:true,status:'waiting_human',state:'waiting_for_manager'}
+      : {run:12,comment:{id:7}}
+    return { result:{structuredContent:data} as never,text:JSON.stringify(data) }
+  })
+  const send = (name: string, fence=2) => $.tool.call({tool:own+name,run:12,fence,text:'New file: payer.ts | Send only the intended receipt.'} as never)
+  const write = (name: string) => $.tool.call({tool:'Write',file_path:'/app/'+name,content:'x'} as never)
+  await send('claim_work')
+  expect(Boolean((await write('payer.ts')).deny)).toBe(true)
+  await send('run_note')
+  expect((await write('payer.ts')).deny).toBe(undefined)
+  await send('request_person',1)
+  expect(Boolean((await write('other.ts')).deny)).toBe(true)
+  await send('request_person')
+  expect((await write('other.ts')).deny).toBe(undefined)
+})
