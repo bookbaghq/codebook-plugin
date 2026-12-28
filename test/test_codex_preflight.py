@@ -42,7 +42,7 @@ def host_for(*servers):
 
 class CatalogTests(unittest.TestCase):
     def test_pending_hook_signal_is_codebook_only_and_optional(self):
-        row = dict(pluginId=release.PLUGIN, enabled=True, isManaged=False, trustStatus="trusted")
+        row = dict(pluginId=release.HOOKS, enabled=True, isManaged=False, trustStatus="trusted")
         host = Mock()
         def pending(last):
             host.call.return_value = {"data": [{"errors": [], "hooks": [row]*4 + [last]}]}
@@ -327,6 +327,17 @@ class VersionTests(unittest.TestCase):
             with patch.object(release, "plugin", side_effect=[{"marketplaces":[market]}, {"installed":[disabled]}]), \
                  patch.object(release, "run", return_value=branch), self.assertRaises(release.ReleaseError):
                 release.check(True)
+
+    def test_companion_only_updates_if_installed_and_changed(self):
+        for version, install, add in [(None, False, False), (None, True, True),
+                                      ("1.0.0", False, False), ("0.9.0", False, True)]:
+            with self.subTest(version=version, install=install), patch.object(
+                    release, "installation", side_effect=[("root", version), ("root", "1.0.0")]), patch.object(
+                    release, "run", return_value='{"name":"codebook-hooks","version":"1.0.0"}'), patch.object(
+                    release, "plugin") as plugin:
+                release.ensure_hooks("root", install)
+                self.assertEqual([call.args for call in plugin.call_args_list],
+                                 [("add", release.HOOKS)] if add else [])
 
     def test_independent_discovery_even_when_marketplace_is_offline(self):
         with patch.object(release, "check", side_effect=release.ReleaseError("offline")), \

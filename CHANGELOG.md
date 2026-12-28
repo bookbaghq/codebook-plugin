@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.72.0 (2026-12-28)
+
+- CodeBook Hooks 1.0.0 contains the five Codex hooks and their runtime dependencies. A one-time setup moves existing installations to this companion. Routine CodeBook upgrades now preserve hook approval. Changed hooks still require review in Codex.
+
 ## 0.71.5 (2026-12-28)
 
 - A failed supervisor status read now pauses dispatch and keeps active station workers connected. The supervisor checks again on the next monitoring cycle. Write refusals still stop the operation.

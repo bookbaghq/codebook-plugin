@@ -6,64 +6,19 @@ import os
 from pathlib import Path
 import runpy
 import sys
-import time
 
 manager = runpy.run_path(str(Path(__file__).with_name("codex-manager.py")))
 Host, Hold = manager["Host"], manager["Hold"]
 
 
-SERVERS = {
-    "codebook": ("CodeBook", "https://app.codebook.work/mcp"),
-    "skillboard": ("Skillboard", "https://app.skillboard.work/mcp"),
-}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "codex"))
+import cb_catalog
 
-
-def connection(host, key="codebook"):
-    # Startup checks use direct server discovery. An observer thread would start its own session hook.
-    if getattr(host, "observer", None):
-        params = {"threadId": host.observer, "limit": 100}
-    else:
-        params = {"serverName": key, "limit": 100}
-    seen = set()
-    while True:
-        page = host.call("mcpServerStatus/list", params)
-        for server in page["data"]:
-            if server.get("name") == key:
-                return server
-        cursor = page.get("nextCursor")
-        if not cursor or cursor in seen:
-            raise Hold(f"Check that the {SERVERS[key][0]} MCP server is enabled in Codex.")
-        seen.add(cursor)
-        params = dict(params, cursor=cursor)
+SERVERS = cb_catalog.SERVERS
 
 
 def catalog(host, key="codebook"):
-    label, endpoint = SERVERS[key]
-    # Some Codex versions publish an OAuth server before its tools are ready.
-    # Poll only pending discovery, never failed authentication or a tool call.
-    for attempt in range(4):
-        server = connection(host, key)
-        if server.get("httpUrl") != endpoint or server.get("authStatus") != "oAuth":
-            raise Hold(f"Check the {label} endpoint and OAuth sign-in in Codex.")
-        if server.get("toolsError"):
-            if "429" in str(server["toolsError"]):
-                raise Hold(f"{label} hit a request limit. Wait before checking again. No tool was called.")
-            raise Hold(f"Codex could not connect to the {label} tool catalog. No tool was called.")
-        if server.get("runtimeStatus") != "starting":
-            break
-        if attempt < 3:
-            time.sleep(0.5 * (attempt + 1))
-    else:
-        raise Hold(f"{label} is still starting. No tool was called.")
-    info, tools = server.get("serverInfo"), server.get("tools")
-    # A live response without a thread has no thread runtime state. Still require the expected
-    # HTTPS endpoint, OAuth, server identity and nonempty live tool definitions.
-    connected = server.get("runtimeStatus") == "connected" or (
-        not getattr(host, "observer", None) and server.get("runtimeStatus") is None)
-    if (not connected or not isinstance(info, dict)
-            or info.get("name") != key or not isinstance(tools, dict) or not tools):
-        raise Hold(f"Codex could not verify the connected {label} server and its tools.")
-    return tools
+    return cb_catalog.catalog(host, key, Hold)
 
 
 def unique(pairs):

@@ -263,6 +263,7 @@ codex plugin marketplace add bookbaghq/codebook-plugin
 
 ```bash
 codex plugin add codebook@codebook
+codex plugin add codebook-hooks@codebook
 ```
 
 ```bash
@@ -270,6 +271,10 @@ codex mcp login codebook
 ```
 
 ### Set up hooks in chat
+
+**Upgrading from 0.71.x or earlier?** Ask **“Set up my CodeBook hooks.”** after updating CodeBook. Setup installs the separate **CodeBook Hooks** package and shows its first review. This is a one-time migration on each computer.
+
+Codex checks the contents of the package that owns a hook. CodeBook Hooks contains only the five hooks and their runtime files. Changes to the main plugin, including supervisor, skills and documentation releases, leave its approval intact. A changed hook package needs a new review. Codex may list all five together because they share one package. Removing the companion disables the automatic steps. To uninstall both, remove `codebook-hooks@codebook` and `codebook@codebook`.
 
 Ask **“Set up my CodeBook hooks.”** The setup skill checks the installed release and shows which automatic actions need approval. One **yes** lets the agent save the reviewed hooks on this computer. **No** leaves the current settings alone. Already trusted hooks need no new approval. Setup checks the saved result through a fresh Codex connection.
 
@@ -799,7 +804,7 @@ before it runs, which takes a few seconds.
 | --- | --- |
 | `skills/`, `agents/` | What the model reads: `setup`, `factory-manager`, `change-factory`, the station worker and the reviewer. For all three programs. |
 | `hooks/` | Claude Code: the Factory pane, `/factory`, the questions, what changed with every story, the guard on pushes. |
-| `hooks/shared/` | What all three programs use, in plain JavaScript. |
+| `hooks/shared/` | Shared JavaScript exports and types for the runtime in `codex/shared/`. |
 | `.codex-plugin/`, `codex/`, `.agents/plugins/` | Codex: the manifest, the hook, the marketplace. |
 | `.agentsmith-plugin/` | OpenAgent: the hooks and a note for its agents. |
 | `.claude-plugin/`, `types/` | Claude Code: the manifest, the marketplace, the icon and the pane's state. |

@@ -1,0 +1,12 @@
+{
+  "name": "codebook-hooks",
+  "version": "1.0.0",
+  "description": "The five automatic Codex hooks for CodeBook. Install alongside CodeBook and review once per hook release.",
+  "hooks": "./hooks.json",
+  "interface": {
+    "displayName": "CodeBook Hooks",
+    "shortDescription": "Startup, workflow context, edit checks and questions for CodeBook",
+    "developerName": "Bookbag",
+    "category": "Developer Tools"
+  }
+}

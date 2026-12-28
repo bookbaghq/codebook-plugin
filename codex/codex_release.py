@@ -10,6 +10,7 @@ import tempfile
 REPO = "bookbaghq/codebook-plugin"
 ORIGIN = f"https://github.com/{REPO}.git"
 PLUGIN = "codebook@codebook"
+HOOKS = "codebook-hooks@codebook"
 MANIFEST = ".codex-plugin/plugin.json"
 
 
@@ -61,7 +62,7 @@ def published(root):
     return manifest["version"]
 
 
-def installation():
+def installation(plugin_id=PLUGIN):
     markets = plugin("marketplace", "list")["marketplaces"]
     market = next((m for m in markets if m["name"] == "codebook"), None)
     if not market:
@@ -74,9 +75,9 @@ def installation():
     if run("git", "-C", market["root"], "branch", "--show-current").strip() != "main":
         raise ReleaseError("CodeBook is pinned outside main. Leaving the marketplace unchanged.")
     entries = plugin("list", "--marketplace", "codebook")["installed"]
-    entry = next((p for p in entries if p["pluginId"] == PLUGIN), None)
+    entry = next((p for p in entries if p["pluginId"] == plugin_id), None)
     if entry and not entry["enabled"]:
-        raise ReleaseError(f"CodeBook {entry['version']} is disabled. Leaving it disabled.")
+        raise ReleaseError(f"{plugin_id} {entry['version']} is disabled. Leaving it disabled.")
     return market["root"], entry["version"] if entry else None
 
 
@@ -93,6 +94,25 @@ def update_lock():
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield
+
+
+def ensure_hooks(root, install=False):
+    """Upgrade a previously installed companion. Only explicit setup may add it."""
+    market, current = installation(HOOKS)
+    if not market or market != root:
+        raise ReleaseError("The official CodeBook marketplace is required.")
+    if current is None and not install:
+        return None
+    manifest = json.loads(run("git", "-C", root, "show", "HEAD:codex/" + MANIFEST))
+    target = manifest["version"]
+    number(target)
+    if manifest["name"] != "codebook-hooks" or (current and number(current) > number(target)):
+        raise ReleaseError("Unexpected CodeBook Hooks release. Keeping the installed version.")
+    if current != target:
+        plugin("add", HOOKS)
+        if installation(HOOKS) != (market, target):
+            raise ReleaseError("Could not confirm the CodeBook Hooks installation.")
+    return target
 
 
 def check(ensure=False):

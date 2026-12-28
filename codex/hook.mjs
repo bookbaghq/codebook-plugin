@@ -11,14 +11,21 @@ import { checkPatch, trackClaim } from './claims.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import { checkSession } from './preflight.mjs'
-import { QUESTION, WORKFLOW_QUESTION, remoteOf } from '../hooks/shared/asking.mjs'
-import { changedLine, completed, isCompleted, readIn } from '../hooks/shared/calls.mjs'
-import { governanceNote, hostGuidance, refusalText, staleToolNote } from '../hooks/shared/notes.mjs'
+import { QUESTION, WORKFLOW_QUESTION, remoteOf } from './shared/asking.mjs'
+import { changedLine, completed, isCompleted, readIn } from './shared/calls.mjs'
+import { governanceNote, hostGuidance, refusalText, staleToolNote } from './shared/notes.mjs'
 
 const MONTH_MS = 30 * 24 * 3600 * 1000
 
 function answer(event, data) {
+  // A separately installed companion must stay inert if the main plugin is removed or disabled.
+  if (process.env.PLUGIN_ROOT) {
+    const list = execFileSync('codex', ['plugin', 'list', '--marketplace', 'codebook', '--json'],
+      { cwd: homedir(), timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    if (!JSON.parse(list).installed.some(p => p.pluginId === 'codebook@codebook' && p.enabled)) return null
+  }
   const folder = join(data, 'conversations')
   const match = /^mcp__(?:(?:plugin_codebook_codebook|codebook)__|codex_apps__codebook(_qa_oauth_verification)?(?:__|[._]))(\w+)$/.exec(event.tool_name ?? '')
   const tool = match?.[2]
