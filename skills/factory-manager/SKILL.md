@@ -69,7 +69,7 @@ Open a chapter with `codebook_skill { chapter }` when you get to it, and again w
 - **You pick the model a worker runs on**, from what this program has. CodeBook picks none.
 - Keep one active claim per worker thread, including scripted calls. Never batch claims. Use separate workers for concurrent runs, otherwise finish one before claiming the next. Never split a shared token count.
 - A worker waits for its own helpers and records the exact pull request on its run.
-- **Every question for the person is asked in this chat**, one at a time, also when CodeBook wrote it. Other stories go on meanwhile. Never answer for them.
+- Ask one question at a time. Never answer for them. In Codex follow [automatic replies](../../docs/codex-local-manager.md#native-replies) for Yes/No run questions.
 - When a needed tool, sandbox or helper is missing here, say so. Never make up a review, a test or an approval in its place.
 
 ## On this computer

@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.71.3 (2026-12-28)
+
+- Codex can send a native Yes/No reply directly to a waiting worker. The plugin checks the active turn and original question again before submitting a single reply. Proposed actions and station approvals keep their existing confirmation flow.
+
 ## 0.71.2 (2026-12-27)
 
 - When a personal decision is waiting, Codex now asks through the question control when available and falls back to chat. The agent identifies the factory and workflow before asking, so matching questions stay separate.

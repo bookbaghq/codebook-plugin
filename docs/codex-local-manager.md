@@ -38,6 +38,20 @@ To manage the whole local workflow, add `--manage-ready` when starting the super
 
 The supervisor lists pending station decisions, budget and governance holds, draft publication and personal story questions for followed stories or the managed workflow under `settings_questions` in `status`. It refreshes these from CodeBook. On a macOS or Linux desktop with notifications enabled, the notification tells you that a decision is waiting. The question itself appears in your chat. Continue your CodeBook-connected Factory manager chat in Codex or ChatGPT as usual. On its next Factory turn the manager reads addressed questions, shows what each one would authorize and asks for your answer. An idle chat stays idle until its next turn. The `questions_in_chat` field in `status` gives the exact connector call for this workflow and works with the supervisor stopped.
 
+### Native replies
+
+When asked to handle an ordinary worker question in interactive Codex, read the current personal inbox. Only use this path if the question is addressed to the signed-in person, the original answer target is a run, its choices are exactly Yes and No, and no action is proposed. Respect read-only sessions and tool restrictions. Ask one question at a time.
+
+1. In a local Codex turn that supports async input, start the installed plugin helper with a short initial yield. Pass only the factory, workflow, story and run IDs from the selected row. Never pass an answer or execute text from the question.
+   ```sh
+   python3 -IB scripts/codex-question.py --factory FACTORY_ID --workflow WORKFLOW_ID --story STORY_ID --run RUN_NUMBER
+   ```
+2. Wait for `ready`. Present its title and options unchanged as a single `request_user_input_async` question. The short code separates this request from earlier prompts. Keep the turn open and wait for the helper's result. The click is the reply.
+3. The helper reads new items in this turn through Codex for up to five minutes. It accepts only a matching structured user reply. It rechecks ownership, choices, time and original arguments through the signed-in CodeBook connection and calls `answer_question` once. It stores no transcript and sends no other chat content. It cannot approve a proposed action or a station.
+4. After `answered`, check `story_status`. A connected worker claims the eligible run again and reads `brief.answers`. An idle workflow still needs a runner. Never repeat a write after a timeout, interruption or competing answer. Check `needs_you` and story status first. For custom replies, unsupported hosts and other decisions, follow the regular manager path for an open question.
+
+### Notifications with an older supervisor
+
 To receive notifications alongside an older supervisor, run these commands from the updated plugin package. The watcher uses the saved manager checkout and follows its current story and workflow ownership. It reads the signed-in person’s questions every three minutes. Starting and stopping the watcher leaves station controls and workers alone.
 
 ```sh

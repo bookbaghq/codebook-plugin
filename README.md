@@ -418,6 +418,13 @@ For a managed operation such as publishing a blocked draft PR or changing a Fact
 shows the proposed change, asks for your decision, and uses your answer for that change.
 Codex asks one question at a time using its question control when available. Otherwise it asks in chat.
 The factory and workflow identify which decision you are answering, even when two questions have the same wording.
+
+For a worker’s plain Yes/No question in a local Codex chat, the manager can start
+[automatic replies](docs/codex-local-manager.md#native-replies) before showing the buttons.
+A matching click goes directly to the waiting CodeBook run. Keep the turn open while answering.
+The helper only watches the current turn for five minutes. It rechecks the inbox before sending.
+A connected runner then resumes the work. Proposed actions and station approvals keep their separate controls.
+
 The shell hook that intercepts a direct `git push`, `gh pr create` or `gh pr merge` runs in Claude Code.
 
 Codex reads the manager's instructions from CodeBook through `checkout_factory` and `factory_guide`.
