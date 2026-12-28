@@ -66,7 +66,10 @@ export function checkAtStart(event, run = spawnSync) {
   const cb = output.match(/^PASS codebook OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
   const sb = output.match(/^PASS skillboard OAuth and live definitions \((\d+) tools\)\.$/m)?.[1]
   if (result.status === 0 && version && version === latest && cb && sb) {
-    return `${prefix} passed. Installed version ${version} matches the marketplace. OAuth and live tool definitions verified for CodeBook (${cb} tools) and Skillboard (${sb} tools). Report this briefly for CodeBook work and continue. If the chat menu is stale, use the installed live catalog helper. Never replay a write.`
+    const review = /^CodeBook hooks need review\.$/m.test(output)
+      ? ' For interactive CodeBook work, use the setup skill to offer hook setup once in chat. Wait for explicit consent before saving trust.'
+      : ''
+    return `${prefix} passed. Installed version ${version} matches the marketplace. OAuth and live tool definitions verified for CodeBook (${cb} tools) and Skillboard (${sb} tools). Report this briefly for CodeBook work and continue. If the chat menu is stale, use the installed live catalog helper. Never replay a write.${review}`
   }
   const failed = []
   if (!version || version !== latest || result.status === 1) failed.push('marketplace version')

@@ -89,6 +89,14 @@ def missing(key, tools):
     return problems
 
 
+def visible_catalog(reference, tools):
+    """ReviewBook adds a tool and one optional setting argument together for eligible accounts."""
+    if "review_change" not in tools or "change_factory_setting" not in reference:
+        return reference
+    return {**reference, "review_change": ["factory!", "run!", "tool!", "input!"],
+            "change_factory_setting": [*reference["change_factory_setting"], "station"]}
+
+
 def compare_catalog(reference, tools):
     """Compare names and presence requirements, without invoking any of the tools."""
     changes = []
@@ -129,7 +137,8 @@ def verify(host, reference=None):
                 continue
             absent = missing(key, tools)
             if reference is not None and key == "codebook":
-                differences = compare_catalog(reference, tools)
+                visible = visible_catalog(reference, tools)
+                differences = compare_catalog(visible, tools)
             if not absent:
                 print(f"PASS {key} OAuth and live definitions ({len(tools)} tools).")
                 pending.remove(key)
@@ -147,8 +156,8 @@ def verify(host, reference=None):
         if differences:
             raise Hold("CodeBook catalog differs from this release. " + ", ".join(differences[:20]) +
                        (" (more differences omitted)" if len(differences) > 20 else ""))
-        print(f"PASS CodeBook catalog matched {len(reference)} tools and "
-              f"{sum(map(len, reference.values()))} arguments, including required fields.")
+        print(f"PASS CodeBook catalog matched {len(visible)} tools and "
+              f"{sum(map(len, visible.values()))} arguments, including required fields.")
 
 
 def read(host, key, name, args):
@@ -194,6 +203,18 @@ def folders(host, factory, workflow):
     print("PASS CodeBook and Skillboard returned the same connected folder IDs.")
 
 
+def pending_hooks(host):
+    """Advisory only. Startup never changes hook trust or exposes commands to the model."""
+    try:
+        entry, = host.call("hooks/list", {"cwds": [os.getcwd()]})["data"]
+        rows = [h for h in entry["hooks"] if h.get("pluginId") == codex_release.PLUGIN]
+        return (not entry["errors"] and len(rows) == 5
+                and all(h["enabled"] is True and not h["isManaged"] for h in rows)
+                and any(h["trustStatus"] in ("modified", "untrusted") for h in rows))
+    except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ensure", action="store_true", help="Install or upgrade the official CodeBook plugin if needed")
@@ -224,6 +245,8 @@ def main():
                     raise Hold("Reopen the latest installed plugin to compare its CodeBook catalog.")
                 reference = json.loads(snapshot.read_text(encoding="utf-8"))
             verify(host, reference)
+            if pending_hooks(host):
+                print("CodeBook hooks need review.")
             if args.factory:
                 folders(host, args.factory, args.workflow)
         finally:

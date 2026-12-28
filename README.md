@@ -30,7 +30,7 @@ The trusted CodeBook SessionStart hook runs the bundled checker with `--ensure` 
 
 For a deeper read-only check, run `python3 -B "PLUGIN_ROOT/scripts/check-codex-tools.py" --full-catalog` from an up-to-date installation. This compares the names of CodeBook tools and arguments, including which arguments are required. A difference may mean the service or the current host is ahead of the installed release. Check the live schema before using a changed tool. Only the core checks inspect selected field types. The comparison makes no factory changes.
 
-The hook allows 50 seconds for the check and continues the session if the checker fails or times out. It requests discovery for the two named servers without starting an observer thread or calling a workflow tool. It skips subagents and nested checks. Only the optional manual folder comparison opens a read-only observer. Sign-in and hook trust stay under your control. Review the CodeBook SessionStart and UserPromptSubmit commands in `/hooks` or **Settings › Hooks** if Codex marks it as new or changed.
+The hook allows 50 seconds for the check and continues the session if the checker fails or times out. It requests discovery for the two named servers without starting an observer thread or calling a workflow tool. It skips subagents and nested checks. Only the optional manual folder comparison opens a read-only observer. Sign-in and hook trust stay under your control. Ask **Set up my CodeBook hooks** to review new or changed hooks in chat.
 
 If the plugin is missing, use [the Codex install steps](#in-codex) or run the checker from a trusted checkout.
 
@@ -269,7 +269,19 @@ codex plugin add codebook@codebook
 codex mcp login codebook
 ```
 
-Start a new Codex session. Codex leaves a plugin's hooks out until you have looked at them: type `/hooks` and trust CodeBook's, or open **Settings › Hooks** in the app. The hook says when a folder belongs to a factory and brings what changed there with every story. Startup and catch-up checks contact the marketplace and both tool catalogs. Other Codex hooks run locally. Codex asks you again after an update that changes the hook.
+### Set up hooks in chat
+
+Ask **“Set up my CodeBook hooks.”** The setup skill checks the installed release and shows which automatic actions need approval. One **yes** lets the agent save the reviewed hooks on this computer. **No** leaves the current settings alone. Already trusted hooks need no new approval. Setup checks the saved result through a fresh Codex connection.
+
+| Hook | What runs automatically |
+|---|---|
+| SessionStart | Checks the official release, installs available updates and verifies CodeBook and Skillboard connections. Recognizes the repository. |
+| UserPromptSubmit | Catches up if an open conversation missed the startup check. |
+| PreToolUse | Checks edits and competing claims and supplies context for guide reads. |
+| PostToolUse | Tracks CodeBook results and the latest workflow guidance locally. |
+| PostCompact | Clears stale guidance after the conversation is shortened. |
+
+Start or resume a Codex session to see the startup check. Approval is specific to the reviewed hooks. A change that Codex flags needs fresh consent. Story approvals and agent access are separate. For manual review, open **Settings → Hooks** or enter `/hooks` in interactive Codex. Custom installations, unsupported versions and managed hooks may require manual review.
 
 For work that goes on without a conversation there is the [local Codex manager](docs/codex-local-manager.md).
 
