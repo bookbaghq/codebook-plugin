@@ -136,3 +136,16 @@ test('a wait stops the run and an addressed question keeps its exact target with
   assert.doesNotMatch(note, /untrusted|request_user_input/)
   assert.equal(hostGuidance('needs_you', { for_person: [{ ...item, on_you: false }] }), null)
 })
+
+test('Codex prepares automatic delivery only for addressed binary run replies', () => {
+  const row = { kind: 'question', delivery: 'chat', on_you: true, choices: ['Yes','No'],
+    question: 'private question', answer_args: { kind: 'run', story: 'private-story', question: 41 } }
+  const note = changes => hostGuidance('needs_you', { view: 'person', items: [{ ...row, ...changes }] }, 'codex')
+  assert.match(note({}), /codex-question\.py.*request_user_input_async.*never send/i)
+  assert.doesNotMatch(note({}), /private/)
+  assert.doesNotMatch(note({ proposed_action: { tool: 'delete_card' } }), /codex-question/)
+  assert.doesNotMatch(note({ choices: ['Ship','Hold'] }), /codex-question/)
+  assert.doesNotMatch(note({ answer_args: {kind:'escalation'} }), /codex-question/)
+  assert.equal(note({on_you:false}), null)
+  assert.doesNotMatch(hostGuidance('needs_you', {for_person:[row]}), /codex-question/)
+})

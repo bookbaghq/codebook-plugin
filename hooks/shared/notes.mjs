@@ -16,13 +16,20 @@ export function hostGuidance(tool, reply, host) {
   }
   if (tool === 'needs_you' && [reply.for_person, reply.view === 'person' && reply.items].some(rows =>
     Array.isArray(rows) && rows.some(row => row?.on_you === true && row.answer_args && row.delivery === 'chat'))) {
+    const binaryRun = host === 'codex' && [reply.for_person, reply.view === 'person' && reply.items].some(rows =>
+      Array.isArray(rows) && rows.some(row => row?.on_you === true && row.kind === 'question' && row.delivery === 'chat' &&
+        row.answer_args?.kind === 'run' && !row.proposed_action && Array.isArray(row.choices) &&
+        row.choices.length === 2 && row.choices[0] === 'Yes' && row.choices[1] === 'No'))
+    const send = binaryRun
+      ? ' For an authorized interactive Yes/No run reply without a proposed action, when local commands and async questions are available, start the plugin’s scripts/codex-question.py --factory ID --workflow ID --story ID --run NUMBER before asking. Use its ready title and options verbatim in one request_user_input_async. Wait for its receipt and never send a second answer. Recheck story_status and needs_you on interruption.'
+      : ''
     const ask = host === 'codex'
       ? 'When asking for a decision, use request_user_input (or request_user_input_async) if available, otherwise ask in chat.'
       : 'Use the question tool when available, otherwise ask in chat.'
     return 'Show one open decision at a time. ' + ask +
       ' Name the factory and workflow separately from the exact question. Keep the original choices and allow free text.' +
       ' Wait for the person. Use only that item’s original answer_args and the person’s exact words.' +
-      ' A proposed action requires an explicit decision. Never apply one answer to similar questions in other factories.'
+      ' A proposed action requires an explicit decision. Never apply one answer to similar questions in other factories.' + send
   }
   if (tool === 'factory_guide') {
     const service = reply.connection_skill
