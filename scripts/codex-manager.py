@@ -1229,7 +1229,7 @@ class Manager:
                     self.note_station_result(active["key"], turn)
             # A pre-upgrade backlog turn cannot establish ownership from a model transcript.
             progressed = (current.get("run") != target["run"] or waiting.get("claimed") is True
-                          or current.get("status") in {"completed", "blocked", "failed", "cancelled"}
+                          or current.get("status") in {"completed", "blocked", "failed", "cancelled", "waiting_human"}
                           or status.get("finished") or status.get("question"))
             self.state.pop("active")
             if progressed:
@@ -1483,18 +1483,24 @@ class Manager:
     def observe_events(self, scope):
         previous = self.state["cursor"]
         cursor, events = read_events(self.host, scope, previous)
-        # Expiry gives an already delivered local station a new opportunity on its SAME job ID.
+        # Both an expired claim and a person answering a paused station can reopen
+        # the SAME job. A plain comment or the initial external offer is not a release.
         # Keep the event generation with the cursor and only act after re-reading the current unclaimed state.
         for event in events:
             card = event.get("card") or {}
             story, run, event_id = card.get("key"), event.get("run"), event.get("id")
-            if (event.get("kind") != "run.claim_expired" or not isinstance(story, str)
-                    or not IDENT.fullmatch(story) or type(run) is not int or run < 1
+            answered = event.get("kind") == "human.commented" and event.get("outcome") == "answered_question"
+            if (not isinstance(story, str) or not IDENT.fullmatch(story) or type(run) is not int or run < 1
                     or type(event_id) is not int or not previous < event_id <= cursor):
+                continue
+            if answered or event.get("kind") == "run.needs_person":
+                # Refresh the real inbox on this tick, even if its periodic read is not due.
+                self.next_settings_read = 0
+            if not answered and event.get("kind") != "run.claim_expired":
                 continue
             base = f"{story}:{run}"
             if base in self.state["notices"] or base in self.state["lease_events"]:
-                self.state["lease_events"][base] = event_id
+                self.state["lease_events"][base] = max(event_id, self.state["lease_events"].get(base, 0))
         self.state["last_read"] = int(time.time())
         self.state["cursor"] = cursor
         return previous != cursor
@@ -1546,9 +1552,11 @@ class Manager:
         self.last_scan = time.monotonic()
         ready, reason = eligible(self.host, self.config, self.state["adopted"], statuses=statuses, on_brief=self.note_brief)
         for item in ready:
-            expired_at = self.state["lease_events"].get(item["key"])
-            if item["run"] and expired_at:
-                item["key"] += f":expiry:{expired_at}"
+            # Keep the persisted suffix for both kinds of lease release so existing
+            # deduplication, operator holds and receipt recovery share one identity.
+            release = self.state["lease_events"].get(item["key"])
+            if item["run"] and release:
+                item["key"] += f":expiry:{release}"
         keys = {item["key"] for item in ready}
         notices = self.state["notices"]
         # Keep all currently eligible keys. Discard superseded terminal identities to bound storage.

@@ -416,6 +416,44 @@ def obsolete_operator_holds():
         assert len(observer.turns) == 1 and observer.turns[0].startswith("[CodeBook local wake ready:8]")
 
 
+    # A person answered a waiting worker. The server reoffers the SAME run.
+    # A completed notice survives restart and must not suppress a new claim.
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        observer = Observer({"ready": 8})
+        cfg = {**cfg, "cwd": directory, "stories": ["ready"]}
+        write(folder/"control.json", cfg)
+        write(folder/"status.json", {"cursor": 99, "notices": {"ready:8": {"attempts": 1, "done": True}}})
+        answer = {"kind": "human.commented", "outcome": "answered_question", "card": {"key": "ready"}, "run": 8}
+        page = [dict(answer, id=99), dict(answer, id=100, outcome="commented"),
+                dict(answer, id=101, run=9), dict(answer, id=102, card={"key": "other"})]
+        def tick():
+            manager = api["Manager"](folder, cfg, observer)
+            with patch.dict(manager.tick.__globals__, {"read_events": lambda *a: (page[-1]["id"], page)}):
+                manager.tick()
+            return manager
+        assert not tick().state.get("active") and not observer.turns
+        manager = api["Manager"](folder, cfg, observer)
+        for event in [dict(answer, id=103, kind="run.needs_person", outcome="question"), dict(answer, id=104)]:
+            manager.next_settings_read = float("inf")
+            with patch.dict(manager.tick.__globals__, {"read_events": lambda *a: (event["id"], [event])}):
+                manager.observe_events(SCOPE)
+            assert manager.next_settings_read == 0
+        page.extend([dict(answer, id=104), dict(answer, id=105, kind="run.external_sent", outcome="here")])
+        records["ready"]["waiting"]["claimed"] = True
+        assert not tick().state.get("active") and not observer.turns
+        records["ready"]["waiting"]["claimed"] = False
+        manager = tick()
+        assert len(observer.turns) == 1, "answered run never reclaimed"
+        key = manager.state.pop("active")["key"]
+        assert key != "ready:8"
+        manager.state["notices"][key]["done"] = True
+        manager.record("Second claim confirmed")
+        assert not tick().state.get("active") and len(observer.turns) == 1
+        page.append(dict(answer, id=106))
+        assert tick().state["active"]["key"] != key and len(observer.turns) == 2
+
+
 def claim_before_model():
     api = runpy.run_path(str(SCRIPT))
     manager_type = api["Manager"]
