@@ -81,3 +81,5 @@ Open a chapter with `codebook_skill { chapter }` when you get to it, and again w
 ## When a call is refused because your tool list is old
 
 An object or a yes/no arrived as text (`proposed_action is { tool, args }.`, `approve is true or false.`): this session's CodeBook tool list is older than the server's. For an owner's approval use the question that is written already: `OWNER_APPROVAL_REQUIRED` names its id, and `answer_question { question, answer, approve }` records the owner's words. Otherwise the list refreshes when the server announces a change, or in a new app process. Do other work meanwhile. Never ask the person to click or to reconnect for this, and do not start a fork for it: a fork has the same list.
+
+When agent monitoring is enabled, follow `verify-delivery` to check TokenFox KPI coverage and investigate missing evidence.

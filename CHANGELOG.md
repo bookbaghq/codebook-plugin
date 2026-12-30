@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.73.0 (2026-12-30)
+
+- Read KPI coverage, failure investigations, replay candidates and segment trends through the connected TokenFox guide. The optional outcome helper sends only explicitly supplied evidence once. No hook or native meter changes.
+
 ## 0.72.3 (2026-12-28)
 
 - A temporary Bookbag access check failure during a personal inbox read now follows the same recovery path as an HTTP 503. A permission refusal still stops the read. Answers are never retried. No hook changes.
