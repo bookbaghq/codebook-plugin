@@ -834,3 +834,9 @@ or where it looked if none were found.
 ## License
 
 MIT
+
+### Inspect TokenFox monitoring from Codex
+
+Run `python3 scripts/tokenfox_monitor.py --factory FACTORY --connection CONNECTION --source sessions` in a connected checkout. This reads the current guide and seven days of measured KPIs. Use `--source traces` or select `--view investigate`, `--view scenarios` or `--view analytics`. The helper keeps no local history. Agent monitoring shares the configured native counters and station evidence. It cannot supply business outcomes or infer missing prices.
+
+Only for a separately authorized observation, add `--send-outcome` and supply one JSON object on stdin with agent, session_id, stable report_id, and new boolean behavior or numeric impact fields. Example input is `{"agent":"codex","session_id":"example","report_id":"review-1","behavior":{"instructions_followed":false}}`. Use the exact original session. Never resend native checks or usage. Reconcile an uncertain write. The command consults current connection capabilities each time.
