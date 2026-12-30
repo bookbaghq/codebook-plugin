@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.74.0 (2026-12-30)
+
+- Inspect both monitoring sources, flag missing or partial evidence, compare customer and release impact, prepare a scoped remediation proposal and check subsequent independent results. No changes to native hooks.
+
 ## 0.73.0 (2026-12-30)
 
 - Read KPI coverage, failure investigations, replay candidates and segment trends through the connected TokenFox guide. The optional outcome helper sends only explicitly supplied evidence once. No hook or native meter changes.
