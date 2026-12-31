@@ -1,7 +1,0 @@
-{
-  "alwaysSkills": [
-    "factory-manager"
-  ],
-  "instructions": "./.agentsmith-plugin/host.md",
-  "hooks": "./.agentsmith-plugin/hooks.json"
-}

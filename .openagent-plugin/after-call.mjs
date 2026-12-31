@@ -88,7 +88,7 @@ export default function afterCall({ tool_name: name, tool_input: input, tool_use
       // The reporting that `native_usage_version` announces is Claude Code's and Codex's.
       const { native_usage_version: measured, ...said } = answer
       notes.push(hostGuidance(tool, said), governanceNote(tool, answer, !run.helper))
-      if (tool === 'claim_work' && measured) notes.push('AgentSmith adds what this station used to complete_work by itself.')
+      if (tool === 'claim_work' && measured) notes.push('OpenAgent adds what this station used to complete_work by itself.')
     }
   }
   notes.push(reminder(run))

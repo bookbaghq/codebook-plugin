@@ -60,7 +60,7 @@ function world(host: Engine, on: On, options: { answer?: (nth: number) => unknow
 }
 
 const written = { run: 4, fence: 7, outcome: 'pass', summary: 'Done.', model: 'claude-opus-5-6',
-  verification: { commit_sha: 'a'.repeat(40), checks: [{ type: 'tests', status: 'passed' }], harness: 'agentsmith' } }
+  verification: { commit_sha: 'a'.repeat(40), checks: [{ type: 'tests', status: 'passed' }], harness: 'openagent' } }
 
 for (const inside of [false, true]) for (const agentId of [undefined, 'worker']) {
   test(`complete_work goes out as written ${agentId ? 'from a sub-agent' : 'from the main conversation'}, answered ${inside ? 'before' : 'after'} its request's usage is known`, async (host, on) => {

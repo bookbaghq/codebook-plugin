@@ -1,19 +1,19 @@
-// The AgentSmith part (.agentsmith-plugin), as AgentSmith runs it: an event in, an answer out, one memory for a run.
+// The OpenAgent part (.openagent-plugin), as OpenAgent runs it: an event in, an answer out, one memory for a run.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { beforeEach, test } from 'node:test'
-import afterCall from '../.agentsmith-plugin/after-call.mjs'
-import beforeCall from '../.agentsmith-plugin/before-call.mjs'
-import beforeCommand from '../.agentsmith-plugin/before-command.mjs'
-import beforeEnd from '../.agentsmith-plugin/before-end.mjs'
-import onShorter from '../.agentsmith-plugin/on-shorter.mjs'
-import { claims, guides, helpers, pending, since, together, stations } from '../.agentsmith-plugin/runs.mjs'
+import afterCall from '../.openagent-plugin/after-call.mjs'
+import beforeCall from '../.openagent-plugin/before-call.mjs'
+import beforeCommand from '../.openagent-plugin/before-command.mjs'
+import beforeEnd from '../.openagent-plugin/before-end.mjs'
+import onShorter from '../.openagent-plugin/on-shorter.mjs'
+import { claims, guides, helpers, pending, since, together, stations } from '../.openagent-plugin/runs.mjs'
 
 const at = path => new URL(`../${path}`, import.meta.url)
 const json = path => JSON.parse(readFileSync(at(path), 'utf8'))
 
 const activity = (count, more = {}) => ({
-  agent: 'agentsmith', model: 'claude-opus-5-6', turns: count, requests: { count, errors: 0 },
+  agent: 'openagent', model: 'claude-opus-5-6', turns: count, requests: { count, errors: 0 },
   tokens: { input: count * 100, output: count * 10 }, cost_usd: count, cost_source: 'metered',
   tools: [{ name: 'codebook__claim_work', calls: count }], ...more,
 })
@@ -34,14 +34,14 @@ const complete = (run, input = {}) => beforeCall({ tool_name: 'codebook__complet
 beforeEach(() => { claims.length = 0; pending.clear(); helpers.clear(); stations.clear(); guides.clear() })
 
 test('the manifest names files, skills and tools that exist', () => {
-  const manifest = json('.agentsmith-plugin/plugin.json')
+  const manifest = json('.openagent-plugin/plugin.json')
   const known = json('test/fixtures/connector-tools.json')
   assert.equal(manifest.defaultTools, undefined, 'the tools are the ones CodeBook lists, all of them')
   for (const skill of manifest.alwaysSkills) assert.ok(existsSync(at(`skills/${skill}/SKILL.md`)))
   assert.ok(existsSync(at(manifest.instructions)))
-  for (const groups of Object.values(json('.agentsmith-plugin/hooks.json').hooks)) for (const { hooks } of groups) for (const { module } of hooks) assert.ok(existsSync(at(module)), module)
+  for (const groups of Object.values(json('.openagent-plugin/hooks.json').hooks)) for (const { hooks } of groups) for (const { module } of hooks) assert.ok(existsSync(at(module)), module)
   // Every tool the host note tells an agent to use is one CodeBook has.
-  for (const [, tool] of readFileSync(at('.agentsmith-plugin/host.md'), 'utf8').matchAll(/`codebook__([a-z_]+)`/g)) assert.ok(known[tool], tool)
+  for (const [, tool] of readFileSync(at('.openagent-plugin/host.md'), 'utf8').matchAll(/`codebook__([a-z_]+)`/g)) assert.ok(known[tool], tool)
 })
 
 test('a story starts here, and a place that was given is kept', () => {
@@ -72,12 +72,12 @@ test('the workflow this agent was given goes with its calls, and each new story 
 test('a station reports what its loop used since the claim, with the helpers it started', () => {
   const note = claim(lead(2))
   assert.match(note, /Follow the frozen execution skill/)
-  assert.match(note, /AgentSmith adds what this station used/)
+  assert.match(note, /OpenAgent adds what this station used/)
   assert.doesNotMatch(note, /Claude Code/)
   beforeEnd({ run: helper(4) })
   const sent = complete(lead(5), { activity: { agent: 'claude_code', turns: 900 } })
   assert.deepEqual(sent.activity, {
-    agent: 'agentsmith', model: 'claude-opus-5-6', turns: 7, requests: { count: 7, errors: 0 }, tokens: { input: 700, output: 70 },
+    agent: 'openagent', model: 'claude-opus-5-6', turns: 7, requests: { count: 7, errors: 0 }, tokens: { input: 700, output: 70 },
     cost_usd: 7, cost_source: 'metered', tools: [{ name: 'codebook__claim_work', calls: 7 }],
   })
   assert.equal(sent.model, 'claude-opus-5-6')
@@ -90,7 +90,7 @@ test('a skill keeps its id and its version, and two versions of one are two rows
   const before = { skills: [house('v1', 1)] }, now = { skills: [house('v1', 1), house('v2', 2)], tools: [{ name: 'read', calls: 1, failures: 0 }] }
   assert.deepEqual(since(now, before).skills, [house('v2', 2)])
   assert.deepEqual(together(since(now, before), { skills: [house('v2', 1), house('v1', 1)], tools: [{ name: 'read', calls: 2, failures: 1 }] }), {
-    agent: 'agentsmith', tools: [{ name: 'read', calls: 3, failures: 1 }], skills: [house('v2', 3), house('v1', 1)],
+    agent: 'openagent', tools: [{ name: 'read', calls: 3, failures: 1 }], skills: [house('v2', 3), house('v1', 1)],
   })
 })
 
@@ -103,17 +103,17 @@ test('a helper with a station of its own is counted there and nowhere else', () 
   assert.equal(helpers.size, 0)
 })
 
-test('usage is left out when it is unknown, unasked for, or reported by AgentSmith itself', () => {
+test('usage is left out when it is unknown, unasked for, or reported by OpenAgent itself', () => {
   assert.equal(since(activity(3), { requests: { count: 1 } }).tokens, undefined)
   assert.equal(since(activity(3), { requests: { count: 1 } }).cost_usd, undefined)
   claim(lead(1))
-  assert.deepEqual(complete(lead(4, { reports_usage: true })).activity, { agent: 'agentsmith', model: 'claude-opus-5-6' })
+  assert.deepEqual(complete(lead(4, { reports_usage: true })).activity, { agent: 'openagent', model: 'claude-opus-5-6' })
   assert.equal(complete(lead(4), { fence: 2 }), undefined, 'another claim\'s fence')
   claim(lead(1), { agent_monitoring: false })
   assert.equal('activity' in complete(lead(4), { activity: { agent: 'codex' } }), false)
-  assert.deepEqual(complete(lead(4), { verification: { checks: [], harness: 'agentsmith' } }).verification, { checks: [] })
+  assert.deepEqual(complete(lead(4), { verification: { checks: [], harness: 'openagent' } }).verification, { checks: [] })
   claim(lead(1), { verification_contract: { harness: true } })
-  assert.equal(complete(lead(4), { verification: { checks: [] } }).verification.harness, 'agentsmith')
+  assert.equal(complete(lead(4), { verification: { checks: [] } }).verification.harness, 'openagent')
 })
 
 test('the repository guard: only the run\'s repository, plainly, on its own branch', () => {
@@ -237,7 +237,7 @@ test('one claim per loop includes in-flight calls without blocking independent h
 })
 
 test('the manager keeps personal questions separate from skill loading and approval', () => {
-  const note = readFileSync(at('.agentsmith-plugin/host.md'), 'utf8')
+  const note = readFileSync(at('.openagent-plugin/host.md'), 'utf8')
   for (const id of ['plan-story','resume-work','verify-delivery','review-lessons']) assert.ok(note.includes('codebook:' + id), id)
   assert.match(note, /present_codebook_question.*view person.*Leave open.*Never send a second answer/)
   assert.match(note, /hosts without that control, ask in chat/)

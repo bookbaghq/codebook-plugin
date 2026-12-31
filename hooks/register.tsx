@@ -6,7 +6,7 @@
 //   pane/      the Factory pane beside the chat, and the timer that follows a story
 //   computer/  build folders and limits, kept on this computer only
 //   connector/ the calls to CodeBook
-//   shared/    what Codex and AgentSmith use too, with no engine under it
+//   shared/    what Codex and OpenAgent use too, with no engine under it
 //
 // The plugin reads CodeBook by itself. Everything that changes the factory is the model's call or the person's request.
 

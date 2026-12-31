@@ -3,6 +3,13 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.75.0 (2026-12-31)
+
+For the CodeBook and the OpenAgent that know the name `openagent`. Release it together with them.
+
+- **The product that runs agents is called OpenAgent only.** Its part of this plugin is in `.openagent-plugin/`, and its checks and usage are reported as `openagent`. CodeBook refuses checks that an older plugin reports as `agentsmith`.
+- **CodeBook Hooks is 1.0.1**, because a sentence it gives to a worker names OpenAgent. Codex can ask for one review of the hooks.
+
 ## 0.74.0 (2026-12-30)
 
 - Inspect both monitoring sources, flag missing or partial evidence, compare customer and release impact, prepare a scoped remediation proposal and check subsequent independent results. No changes to native hooks.
@@ -17,12 +24,12 @@ not yet in a released version.
 
 ## 0.72.2 (2026-12-28)
 
-- AgentSmith uses the OpenAgent question card for personal Yes/No run questions when available. Older hosts and other decisions keep the chat flow. No changes to Codex hooks.
+- OpenAgent uses its question card for personal Yes/No run questions when available. Older hosts and other decisions keep the chat flow. No changes to Codex hooks.
 
 ## 0.72.1 (2026-12-28)
 
 - Codex keeps the last verified questions during an inbox outage, reports stale reads and rechecks at the next supervisor poll. The inbox command and native question helper retry interrupted reads once. Answer submissions still happen at most once per click.
-- Codex and AgentSmith guidance now requires a fresh personal inbox after compaction and an explicit warning if the check fails. CodeBook Hooks stays at 1.0.0.
+- Codex and OpenAgent guidance now requires a fresh personal inbox after compaction and an explicit warning if the check fails. CodeBook Hooks stays at 1.0.0.
 
 ## 0.72.0 (2026-12-28)
 
@@ -83,9 +90,9 @@ not yet in a released version.
 
 ## 0.69.2 (2026-12-27)
 
-- In OpenAgent (AgentSmith), a confirmed personal or manager question releases the helper’s claim. Ending that helper no longer asks it to complete a paused station.
+- In OpenAgent, a confirmed personal or manager question releases the helper’s claim. Ending that helper no longer asks it to complete a paused station.
 - Prevent overlapping claims in one agent or helper. Protect a fresh claim from stale replies and keep station usage with the helper that claimed it.
-- Add [OpenAgent instructions](docs/story-workflows.md#openagent-and-agentsmith) for the four skills, settings questions and plugin updates.
+- Add [OpenAgent instructions](docs/story-workflows.md#openagent) for the four skills, settings questions and plugin updates.
 
 ## 0.69.0 (2026-12-27)
 
@@ -221,7 +228,7 @@ not yet in a released version.
 
 Release after Skillboard supports workflow moves and CodeBook offers `include_folders` on `workflow_skills` and `move_from` on `connect_workflow_skills`.
 
-- Codex, Claude Code and AgentSmith explain how to choose a Skillboard folder and move a connected workflow's skills with owner approval. The skills keep their history and the old folder disconnects.
+- Codex, Claude Code and OpenAgent explain how to choose a Skillboard folder and move a connected workflow's skills with owner approval. The skills keep their history and the old folder disconnects.
 - The plugin distinguishes an agent's skill from Factory memory. It flags drafts and changes awaiting approval, then points to `agent_versions` to verify what new runs use after release.
 
 ## 0.68.3 (2026-12-25)
@@ -237,18 +244,18 @@ Release after Skillboard supports workflow moves and CodeBook offers `include_fo
 ## 0.68.1 (2026-12-25)
 
 - The Factory pane now explains how to check for a duplicate claude.ai connector when Claude Code hides the plugin. Calls still require the private plugin connection.
-- Setup distinguishes missing tools from a sign-in prompt and shows where to check AgentSmith’s factory and external access.
+- Setup distinguishes missing tools from a sign-in prompt and shows where to check OpenAgent’s factory and external access.
 
 ## 0.68.0 (2026-12-25)
 
-For the CodeBook with the tool `codebook_skill` and with `since` on `factory_guide`, `next_work`, `start_story` and `confirm_stories`. Release it after that CodeBook and the AgentSmith that loads tools on demand are live.
+For the CodeBook with the tool `codebook_skill` and with `since` on `factory_guide`, `next_work`, `start_story` and `confirm_stories`. Release it after that CodeBook and the OpenAgent that loads tools on demand are live.
 
 - **Every story starts from the factory as it is now.** The session sends the mark of the guide it read last, and gets only what changed: stations, agents and their skills, memory, lessons, settings, connections, tools. After a conversation was shortened it gets the whole guide again.
 - **You choose the workflow.** With several workflows the session asks "Which workflow is this for?" and sends your answer with every call. `/factory use <workflow>` chooses it too.
 - **How to use CodeBook comes from CodeBook**, in chapters the session opens when it needs them (`codebook_skill`). The plugin's own copy is gone, so it cannot grow old. The `factory-manager` skill is half as long.
 - **Two new skills.** `setup` signs in, finds the factory for the folder and asks where its code is: the first session after an installation offers it. `change-factory` changes stations, agents, instructions, contracts, handoffs, workflows and settings, with your yes.
 - **A package for Codex** with the same skills, the connector and a hook: `codex plugin marketplace add bookbaghq/codebook-plugin`.
-- **An AgentSmith agent has every tool of CodeBook**, with its factory and workflow filled in. The list of tools it starts with is gone.
+- **An OpenAgent agent has every tool of CodeBook**, with its factory and workflow filled in. The list of tools it starts with is gone.
 - **Clear parts.** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the six phases, the folders and what each program can do.
 - **Approve in the pane names the run you looked at** (`expected_run`), no longer the pull request's commit, which CodeBook does not take any more.
 - **Gone:** `/factory here`, `/factory cloud` and `/factory overnight`, which only said that there is nothing to choose, and the command that printed the knowledge contract as a skill file.
@@ -261,14 +268,14 @@ For the CodeBook with the tools `find_flags`, `create_flag`, `save_flag_code` an
 - **Nobody writes `Feature flag:` in a pull request any more.** FlagBook does not read pull requests. MadeBook's guardrail "Changes have a feature flag" looks for the flag in the changed files by itself.
 - **Work outside the factory is told nothing about flags.** It belongs to no workflow, so the note in a factory's checkout has no line about them any more.
 - **The switch is one for each workflow.** `change_factory_setting` with `feature_flags` names the `workflow`, and `factory_guide.feature_flags.workflows` says which have it on. The story that added the SDK, the state `installing` and `feature_flag_not_checked` are gone.
-- **An AgentSmith agent starts with the four new tools.**
+- **An OpenAgent agent starts with the four new tools.**
 
 ## 0.66.0 (2026-12-24)
 
 For the CodeBook with plugins, which has the tool `factory_plugins`. Release it after that CodeBook is live. With an older one nothing breaks: its briefs name no `skills`, the three new tools are not offered, and while its switch for risk ratings is off, somebody answers MadeBook on the pull request.
 
 - **Agents learn how to use the factory's plugins.** When a brief or `factory_guide.memory` has `skills`, each line is how to use MadeBook, Feature flags, TokenFox or a plugin a person added. Agents open the one their work needs with `factory_memory` before they use that app. It gives no permission.
-- **`factory_plugins`, `save_plugin` and `remove_plugin`** read, add, change and remove a plugin, the last two after the owner's yes. `save_memory` and `delete_memory` refuse a plugin's file. An AgentSmith agent starts with the three and with `use_connection`.
+- **`factory_plugins`, `save_plugin` and `remove_plugin`** read, add, change and remove a plugin, the last two after the owner's yes. `save_memory` and `delete_memory` refuse a plugin's file. An OpenAgent agent starts with the three and with `use_connection`.
 - **MadeBook's story rating has no switch any more.** MadeBook asks for the rating on the story while its guardrail "Compare story risk with code risk" is on, and the manager answers with `supply_story_risk`.
 - **The owner chooses when MadeBook and Feature flags run.** `governance` that is absent or says `not_asked` is no approval, and a brief can lack `feature_flags` while the switch is on.
 
@@ -321,9 +328,9 @@ For the CodeBook without rules. Release it after that CodeBook is live. With an 
 
 ## 0.62.2 (2026-12-23)
 
-For the CodeBook without a feature map. Release it after that CodeBook is live. With an older one nothing changes, except that an AgentSmith agent no longer starts with `feature_map`.
+For the CodeBook without a feature map. Release it after that CodeBook is live. With an older one nothing changes, except that an OpenAgent agent no longer starts with `feature_map`.
 
-- **The feature map is gone** from CodeBook, and with it the tools `feature_map` and `set_feature_map`. In AgentSmith an agent no longer starts with `feature_map`.
+- **The feature map is gone** from CodeBook, and with it the tools `feature_map` and `set_feature_map`. In OpenAgent an agent no longer starts with `feature_map`.
 
 ## 0.62.1 (2026-12-23)
 
@@ -345,13 +352,13 @@ For the CodeBook in which an agent can hand a story to another workflow. Release
 
 - **The factory worker hands a story to another workflow.** When the brief has `handoffs` and the work turned up something one of them names, the worker chooses it in `complete_work { handoff }` with the goal and what it saw. When the story comes back, the worker reads what the other workflow did (`handed_over`).
 - **The manager knows that a factory can have several workflows**: how to add one (`add_workflow`), say when a station hands over (`edit_station { handoffs }`), send one story (`hand_off_story`), and why a story that waits for another workflow is not stuck.
-- **In AgentSmith** an agent starts with these three tools.
+- **In OpenAgent** an agent starts with these three tools.
 
 ## 0.60.0 (2026-12-23)
 
 For the CodeBook that holds every agent to a station's **Work in parallel** and **Visits before a person must step in**. With an older one the manager follows both, and nothing stops one that does not.
 
-- **Parallel checks are really checked together.** The manager starts one worker for each check in the same turn, and never moves the story past the gate. In AgentSmith it starts their helpers in one turn, and AgentSmith now runs those side by side.
+- **Parallel checks are really checked together.** The manager starts one worker for each check in the same turn, and never moves the story past the gate. In OpenAgent it starts their helpers in one turn, and OpenAgent now runs those side by side.
 - **A followed story's checks are found.** Codex starts them all, also when it follows only that story; before, it passed them by. Claude Code says once which checks wait, together, and its Factory pane shows how each one stands.
 - **When a station has used its tries, only a person decides.** `start_card`, `move_card` and `send_card` answer with the question for them. The manager asks it in the chat and does not go round it.
 - A station no longer has a risk mark: every station works every story that reaches it.
@@ -361,7 +368,7 @@ For the CodeBook that holds every agent to a station's **Work in parallel** and 
 For the CodeBook that tells a run which skills every agent gets. With an older one nothing changes.
 
 - **The factory worker opens the company's skills.** What Skillboard gives to every agent is in the brief (`skills_for_every_agent`); the worker opens one with `get_instructions` and `skill` when its work touches it, and says so when Skillboard did not answer.
-- **In AgentSmith a station's report keeps which skill and which version was used**, also when a helper agent worked on it.
+- **In OpenAgent a station's report keeps which skill and which version was used**, also when a helper agent worked on it.
 
 ## 0.58.0 (2026-12-23)
 
@@ -372,12 +379,12 @@ For the CodeBook that takes its skills from Skillboard. Release it after that Co
 
 ## 0.57.0 (2026-12-22)
 
-For AgentSmith. In Claude Code and Codex only one sentence of the guide changes.
+For OpenAgent. In Claude Code and Codex only one sentence of the guide changes.
 
-- **The whole plugin runs in AgentSmith**: the manager skill with its files, the factory worker and the governance reviewer as helper agents, CodeBook's tools, and hooks. AgentSmith reads this repository itself and takes each new version, so an agent there never works from an old copy.
-- `.agentsmith-plugin/` says what is different there: which tools an agent starts with, a short note for the agent, and the hooks.
+- **The whole plugin runs in OpenAgent**: the manager skill with its files, the factory worker and the governance reviewer as helper agents, CodeBook's tools, and hooks. OpenAgent reads this repository itself and takes each new version, so an agent there never works from an old copy.
+- `.openagent-plugin/` says what is different there: which tools an agent starts with, a short note for the agent, and the hooks.
 - **The hooks do there what they do in Claude Code**: a story starts here with its person as the runner, a station that is monitored reports what it used, CodeBook's decisions bring their guidance, a claim that runs out soon is said, a station that is still held is finished before the last word, and a station pushes only to the repositories its brief lists, never by force and never to the default branch.
-- A hook in AgentSmith cannot ask git where a remote goes, so there a push names the repository's address. It cannot look inside a script either.
+- A hook in OpenAgent cannot ask git where a remote goes, so there a push names the repository's address. It cannot look inside a script either.
 - Claude Code's own window stays Claude Code's: the Factory pane, the `/factory` commands and the saved build folders.
 - The guide no longer explains a run that waits for a TokenFox suite: CodeBook runs no tests, and no run waits for one.
 
@@ -485,7 +492,7 @@ The Codex reporter reads compressed Desktop rollouts and measures a spawned work
 
 ## 0.48.2 (2026-12-16)
 
-Claude Code and Codex can report AgentSmith checks under the correct test harness while keeping session usage with the agent that held the claim. Claude omits incomplete token totals and preserves measured zeros. Codex recognizes both verification contracts in clipped claims, finds large completion receipts and rejects incomplete readings.
+Claude Code and Codex can report OpenAgent checks under the correct test harness while keeping session usage with the agent that held the claim. Claude omits incomplete token totals and preserves measured zeros. Codex recognizes both verification contracts in clipped claims, finds large completion receipts and rejects incomplete readings.
 
 ## 0.48.1 (2026-12-15)
 

@@ -1,6 +1,6 @@
 // The factory's data with every call (phase 5, docs/ARCHITECTURE.md): which workflow, and only what changed.
 //
-// Pure, and shared by all three hosts: Claude Code's hooks (load.ts), Codex's and AgentSmith's. CodeBook answers a guide
+// Pure, and shared by all three hosts: Claude Code's hooks (load.ts), Codex's and OpenAgent's. CodeBook answers a guide
 // with a `revision`. Sent back as `since`, it brings the parts of the factory that changed since: agents, skills, memory,
 // lessons, columns, settings, connections, tools. So every new story starts from the factory as it is now.
 

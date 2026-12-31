@@ -58,7 +58,7 @@ Open a chapter with `codebook_skill { chapter }` when you get to it, and again w
 
 ## What is different in each program
 
-| | Claude Code | Codex | AgentSmith |
+| | Claude Code | Codex | OpenAgent |
 |---|---|---|---|
 | Ask the person | the question tool | the question tool when there is one, else in the chat | in the chat |
 | A station's worker | the agent `codebook:factory-worker` | a worker thread with [its instructions](../../agents/factory-worker.md), when you may start one | `start_helper` with `codebook:factory-worker` |

@@ -56,7 +56,7 @@ test('unmonitored claims and disconnected stations do not trigger unadvertised r
   assert.doesNotMatch(cases, /verification\.harness/)
   assert.doesNotMatch(note({ agent_monitoring: true, reporting_version: 2, verification_contract: {} }), /cases/)
   const hosted = { agent_monitoring: true, reporting_version: 2, verification_contract: { harness: true } }
-  assert.match(note(hosted), /verification\.harness to agentsmith.*activity\.agent/)
+  assert.match(note(hosted), /verification\.harness to openagent.*activity\.agent/)
   for (const fields of [{ agent_monitoring: false }, { reporting_version: 1 }]) {
     assert.doesNotMatch(note({ ...hosted, ...fields }), /verification\.harness/)
   }

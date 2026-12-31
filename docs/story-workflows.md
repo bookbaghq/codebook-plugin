@@ -62,9 +62,9 @@ Workers save tasks, results and next steps against a run. When a question pauses
 
 Use a regression test for a recurring defect, an agent skill for a repeatable technique, factory memory for a shared fact or manager memory for a management preference. Drop advice that is wrong with a reason. People with factory access can read manager memory even though workers do not receive it in their briefs. Keep credentials and private conversation out of memory. Verify the next brief or test and check later comparable work for recurrence.
 
-## OpenAgent and AgentSmith
+## OpenAgent
 
-The official CodeBook plugin uses the same repository as Codex and Claude Code. The AgentSmith integration lives in the `.agentsmith-plugin` directory. It loads the factory manager automatically and offers four additional skills on demand. For example, ask “Use codebook:resume-work to read the refund story and tell me which decision is still open.” The other names are `codebook:plan-story`, `codebook:verify-delivery` and `codebook:review-lessons`.
+The official CodeBook plugin uses the same repository as Codex and Claude Code. OpenAgent's part of it is in the `.openagent-plugin` directory. It loads the factory manager automatically and offers four additional skills on demand. For example, ask “Use codebook:resume-work to read the refund story and tell me which decision is still open.” The other names are `codebook:plan-story`, `codebook:verify-delivery` and `codebook:review-lessons`.
 
 1. On **Plugins**, check the official CodeBook installation and connected account. On the agent’s **Plugins** tab, verify that CodeBook is on for the intended factory and workflow. The agent can use only its enabled tools and permissions.
 2. Open the plugin or start a new run to check for updates. The host normally checks at most once an hour. An existing run retains its loaded version. Check the installed version for 0.69.2 or later before testing a handoff.

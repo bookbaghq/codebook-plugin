@@ -1,4 +1,4 @@
-// The CodeBook runs claimed in this AgentSmith run. AgentSmith opens the hooks once for each run and keeps them in one
+// The CodeBook runs claimed in this OpenAgent run. OpenAgent opens the hooks once for each run and keeps them in one
 // place until it ends, so this module remembers. A loop is the agent itself or one of its helpers, by its `run.id`; a
 // helper's id is its agent's with `_h<n>` behind it. A claim belongs to the loop that made it.
 import { liveClaims } from '../hooks/guard/guard.ts'
@@ -29,7 +29,7 @@ const same = (a, b) => a.name === b.name && a.version === b.version
 
 /** `now` without what was already there at `before`: what a loop did since. What is unknown stays out. */
 export function since(now, before = {}) {
-  const out = { agent: 'agentsmith', ...(now.model ? { model: now.model } : {}) }
+  const out = { agent: 'openagent', ...(now.model ? { model: now.model } : {}) }
   const asked = before.requests?.count > 0
   if (now.turns !== undefined) out.turns = less(now.turns, before.turns)
   if (now.requests) out.requests = { count: less(now.requests.count, before.requests?.count), errors: less(now.requests.errors ?? 0, before.requests?.errors) }

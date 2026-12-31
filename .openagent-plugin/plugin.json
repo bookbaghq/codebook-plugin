@@ -1,0 +1,7 @@
+{
+  "alwaysSkills": [
+    "factory-manager"
+  ],
+  "instructions": "./.openagent-plugin/host.md",
+  "hooks": "./.openagent-plugin/hooks.json"
+}

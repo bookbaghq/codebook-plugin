@@ -82,7 +82,7 @@ export function hostGuidance(tool, reply, host) {
       ' Start local helpers inside this claim and wait for them. Record the exact PR on its publishing run. The meter includes helpers and estimates supported subscription costs.' +
       ' Leave missing readings unknown and never submit tokens manually.'
   }
-  if (reply.verification_contract?.harness === true) note += ' Set verification.harness to agentsmith for AgentSmith checks. Keep activity.agent with the session that held the claim.'
+  if (reply.verification_contract?.harness === true) note += ' Set verification.harness to openagent for OpenAgent checks. Keep activity.agent with the session that held the claim.'
   if (reply.verification_contract?.cases === true) note += ' Include sanitized cases, tester, plan and where_ran. Use verification.cases[].suite for descriptive labels such as ownership-preview.'
   return note
 }
