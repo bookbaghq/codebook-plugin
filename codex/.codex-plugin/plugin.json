@@ -1,6 +1,6 @@
 {
   "name": "codebook-hooks",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The five automatic Codex hooks for CodeBook. Install alongside CodeBook and review once per hook release.",
   "hooks": "./hooks.json",
   "interface": {

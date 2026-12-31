@@ -100,7 +100,7 @@ const REMOVED = ['preview_criterion_signoff', 'approve_criterion_signoff', 'sett
   'list_workspace_flows', 'set_workspace_flow']
 
 test('shipped files contain valid local links and no removed CodeBook names', () => {
-  const shipped = files('hooks', 'skills', 'agents', 'scripts', 'docs', 'types', 'codex', '.agentsmith-plugin', '.codex-plugin')
+  const shipped = files('hooks', 'skills', 'agents', 'scripts', 'docs', 'types', 'codex', '.openagent-plugin', '.codex-plugin')
     .filter(path => /\.(?:tsx?|md|py|m?js|json|sh)$/.test(path)).concat(['README.md', '.claude-plugin/plugin.json'])
   assert.ok(shipped.length > 30, 'the scan found the shipped files')
   const patterns = REMOVED.map(gone => [gone, new RegExp(`(?<![A-Za-z_])${gone.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`)])

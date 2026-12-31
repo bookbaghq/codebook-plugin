@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "write_file|computer_write|codebook__(factory_guide|next_work|propose_stories|start_story|confirm_stories|claim_work|complete_work)", "hooks": [{ "type": "module", "module": "./.openagent-plugin/before-call.mjs" }] },
+      { "matcher": "computer_run|computer_process|run_command", "hooks": [{ "type": "module", "module": "./.openagent-plugin/before-command.mjs" }] }
+    ],
+    "PostToolUse": [{ "hooks": [{ "type": "module", "module": "./.openagent-plugin/after-call.mjs" }] }],
+    "PostCompact": [{ "hooks": [{ "type": "module", "module": "./.openagent-plugin/on-shorter.mjs" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "module", "module": "./.openagent-plugin/before-end.mjs" }] }],
+    "Stop": [{ "hooks": [{ "type": "module", "module": "./.openagent-plugin/before-end.mjs" }] }]
+  }
+}

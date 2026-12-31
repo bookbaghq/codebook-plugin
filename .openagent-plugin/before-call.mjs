@@ -4,7 +4,7 @@ import { fileReason } from '../hooks/shared/new-files.mjs'
 import { completed } from '../hooks/shared/calls.mjs'
 import { TOOLS, claimOfRun, guides, live, pending, workOn } from './runs.mjs'
 
-/** As in Claude Code: the host's own count, never the model's, and only for a claim that asked for it. When AgentSmith
+/** As in Claude Code: the host's own count, never the model's, and only for a claim that asked for it. When OpenAgent
  *  itself reports this whole run to TokenFox, the station says who did it and leaves the counting to that report. */
 function counted(input, run) {
   const claim = claimOfRun(input.run)
@@ -12,12 +12,12 @@ function counted(input, run) {
   const next = { ...input }
   if (claim.monitored) {
     const done = workOn(claim, run.activity)
-    next.activity = run.reports_usage ? { agent: 'agentsmith', ...(done.model ? { model: done.model } : {}) } : done
+    next.activity = run.reports_usage ? { agent: 'openagent', ...(done.model ? { model: done.model } : {}) } : done
     if (done.model) next.model = done.model
   } else delete next.activity
   if (next.verification) {
     const { harness, ...verification } = next.verification
-    next.verification = claim.harness ? { ...verification, harness: harness ?? 'agentsmith' } : verification
+    next.verification = claim.harness ? { ...verification, harness: harness ?? 'openagent' } : verification
   }
   return next
 }

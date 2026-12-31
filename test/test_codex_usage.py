@@ -449,7 +449,7 @@ class MeterTests(unittest.TestCase):
         rows = self.rows.copy()
         rows[4] = call(4, clipped=True, contract=dict(meter.CASES, harness=True))
         item = rows[8]["payload"]["item"]
-        item["arguments"]["verification"] = dict(harness="agentsmith", commit_sha="a"*40,
+        item["arguments"]["verification"] = dict(harness="openagent", commit_sha="a"*40,
             cases=[{"name": "subtotal", "status": "passed"}]*50, checks=[{"type": "tests", "status": "passed"}])
         for order in [item, {"tool": item["tool"], **item}]:
             rows[8]["payload"]["item"] = order

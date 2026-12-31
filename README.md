@@ -217,7 +217,7 @@ If the claim supports cases, use `verification.cases[].suite` for a descriptive 
 the name of the feature.
 
 On claims with `verification_contract.harness: true`, use `verification.harness` for the executor
-of the checks, such as `agentsmith`. Keep `activity.agent` with the Claude Code or Codex session
+of the checks, such as `openagent`. Keep `activity.agent` with the Claude Code or Codex session
 that held the lease. Omit the separate harness field on other claims.
 
 ### Upload a recorded skill comparison
@@ -251,9 +251,9 @@ You can also install in one shell command with `claude plugin install codebook -
 
 An owner or admin opens **Plugins** and installs **CodeBook**. Then connect your CodeBook account and switch the plugin on for an agent, on the agent's own **Plugins** tab. OpenAgent reads this repository itself and takes each new version by itself, so there is nothing to update by hand.
 
-An agent there gets the skills, the factory worker and the governance reviewer as helper agents, all of CodeBook's tools, and the plugin's hooks. It has its factory and its workflow from OpenAgent. What is different is in [`.agentsmith-plugin/`](.agentsmith-plugin): a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
+An agent there gets the skills, the factory worker and the governance reviewer as helper agents, all of CodeBook's tools, and the plugin's hooks. It has its factory and its workflow from OpenAgent. What is different is in [`.openagent-plugin/`](.openagent-plugin): a short note for the agent, and the hooks. The Factory pane, the `/factory` commands and saved build folders belong to Claude Code's own window and are not there.
 
-See [OpenAgent and AgentSmith](docs/story-workflows.md#openagent-and-agentsmith) for live questions, helper handoffs and updates.
+See [OpenAgent](docs/story-workflows.md#openagent) for live questions, helper handoffs and updates.
 
 ### In Codex
 
@@ -806,7 +806,7 @@ before it runs, which takes a few seconds.
 | `hooks/` | Claude Code: the Factory pane, `/factory`, the questions, what changed with every story, the guard on pushes. |
 | `hooks/shared/` | Shared JavaScript exports and types for the runtime in `codex/shared/`. |
 | `.codex-plugin/`, `codex/`, `.agents/plugins/` | Codex: the manifest, the hook, the marketplace. |
-| `.agentsmith-plugin/` | OpenAgent: the hooks and a note for its agents. |
+| `.openagent-plugin/` | OpenAgent: the hooks and a note for its agents. |
 | `.claude-plugin/`, `types/` | Claude Code: the manifest, the marketplace, the icon and the pane's state. |
 | `.mcp.json` | The CodeBook connector (`https://app.codebook.work/mcp`), with no credentials. |
 | `scripts/` | The local Codex manager and its usage reporter. |

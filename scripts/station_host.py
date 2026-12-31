@@ -19,7 +19,7 @@ def station_guidance(receipt):
                      "Use the full commit_sha and numeric checks with type, status and metrics. Omit logs and source. ")
         contract = receipt.get("verification_contract") or {}
         if contract.get("harness") is True:
-            guidance += ("Set verification.harness to agentsmith for returned AgentSmith checks or codex for your own. "
+            guidance += ("Set verification.harness to openagent for returned OpenAgent checks or codex for your own. "
                          "Keep activity.agent as codex for the station session. ")
         if contract.get("cases") is True:
             guidance += ("Include sanitized cases, tester, plan and where_ran. Check verification_queued, cases_queued "

@@ -13,7 +13,7 @@ capability = {"verification_contract": {"harness": True}}
 for receipt in (legacy, capability, dict(legacy, verification_contract={"harness": False}), dict(legacy, **capability, reporting_version=1)):
     assert "verification.harness" not in guide(receipt)
 hosted = guide(dict(legacy, **capability))
-assert "verification.harness to agentsmith" in hosted and "activity.agent as codex" in hosted
+assert "verification.harness to openagent" in hosted and "activity.agent as codex" in hosted
 native = dict(legacy, native_usage_version=1)
 note = guide(native)
 for phrase in ("cumulative", "interruption", "restart", "reconnect", "once", "replacement", "separate", "unknown", "never submit tokens"):

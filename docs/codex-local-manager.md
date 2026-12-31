@@ -251,8 +251,8 @@ replaces the previous reading for the same run and fence. CodeBook credits the d
 network timeout hid its first acknowledgement. The local supervisor can also replay a confirmed
 partial turn after restart from its saved station thread, including when no terminal event survived.
 Restart the same supervisor with its existing settings. Its status lists `usage_pending`.
-Keep `activity.agent` as `codex` when submitting AgentSmith results on a Codex claim. Include
-`verification.harness` set to `agentsmith` only when `verification_contract.harness` is true.
+Keep `activity.agent` as `codex` when submitting OpenAgent results on a Codex claim. Include
+`verification.harness` set to `openagent` only when `verification_contract.harness` is true.
 The reporter accepts the original v2 verification contract and its harness and evidence extensions.
 When you request a compact completion, the reporter matches its story, run, lease fence, outcome
 and completion detail to the monitored claim and tool call. These checks keep the story and detail local.
