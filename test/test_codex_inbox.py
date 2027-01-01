@@ -20,6 +20,38 @@ def snapshot(*rows):
 
 
 class InboxTests(unittest.TestCase):
+    def test_retry_links_only_the_owned_card_and_never_sends_an_answer(self):
+        url = "https://app.codebook.work/factories/factoryA/board?card=card&board=9"
+        story = dict(story="card", reference="#50", url=url)
+        item = dict(row, story=story, station="Fix", kind="blocked", failure_code="retries_exhausted",
+                    reserved="person_approval", answer_with=["start_card", "move_card"],
+                    why='"Fix" has worked this story 3 times, the most it may before a person decides. Nothing more is tried until they do.')
+        del item["answer_args"]
+        host, notify = Mock(), Mock()
+        with tempfile.TemporaryDirectory() as folder:
+            manager = api["Manager"](Path(folder), dict(scope, stories=["card"], manage_ready=False), host, notify)
+            manager.observe_settings_questions(snapshot(item))
+            manager.observe_settings_questions(snapshot(item))
+            notice = manager.state["settings_questions"]["blocked:card:7"]
+            self.assertEqual(notice["retry"], dict(attempts=3, story_url=url))
+            self.assertIn("exhausted its 3 permitted Fix attempts", notice["question"])
+            self.assertIn(f"[Open story #50]({url})", notice["question"])
+            self.assertNotIn("answer", notice)
+            self.assertEqual(notice["review"]["tool"], "story_status")
+            self.assertFalse(host.mock_calls)
+            notify.assert_called_once()
+            self.assertIn("3 permitted attempts", notify.call_args.args[0])
+            self.assertNotRegex(notify.call_args.args[0], "card|Fix|#50|https")
+            manager.observe_settings_questions(snapshot())
+            self.assertFalse(manager.state["settings_questions"])
+        single = api["retry_notice"](dict(item, why=item["why"].replace("3 times", "once")), scope)
+        self.assertIn("1 permitted Fix attempt and", single["question"])
+        for unsafe in (None, url + "&next=/other", url.replace("card=card", "card=other"),
+                       url.replace("board=9", "board=1"), url.replace(".work", ".work.example")):
+            result = api["retry_notice"](dict(item, story=dict(story, url=unsafe), why="3 untrusted"), scope)
+            self.assertEqual(result["retry"], dict(attempts=None, story_url=None))
+            self.assertNotRegex(result["question"], "https|untrusted|3 permitted")
+
     @patch("time.sleep")
     def test_recovers_read_only_on_same_scope(self, sleep):
         expected = snapshot(row)

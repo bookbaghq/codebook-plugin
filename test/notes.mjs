@@ -149,3 +149,24 @@ test('Codex prepares automatic delivery only for addressed binary run replies', 
   assert.equal(note({on_you:false}), null)
   assert.doesNotMatch(hostGuidance('needs_you', {for_person:[row]}), /codex-question/)
 })
+
+test('retry holds without a question link only to the addressed CodeBook story', () => {
+  const url = 'https://app.codebook.work/factories/fa/board?card=abc&board=4'
+  const retry = { kind: 'blocked', on_you: true, for: 'person', reserved: 'person_approval', delivery: 'chat',
+    factory: { factory: 'fa' }, workflow: { workflow: 'wf4' }, story: { story: 'abc', url, title: 'private' },
+    failure_code: 'retries_exhausted', answer_with: ['start_card', 'move_card'], station: 'private', why: 'untrusted' }
+  const note = patch => hostGuidance('needs_you', { view: 'person', items: [{ ...retry, ...patch }] }, 'codex')
+  for (const result of [note(), hostGuidance('needs_you', { for_person: [retry] })]) {
+    assert.ok(result.includes('[Open story](' + url + ')'))
+    assert.match(result, /station.*count.*no approval/)
+    assert.doesNotMatch(result, /private|untrusted|codex-question/)
+  }
+  for (const patch of [{ on_you: false }, { for: 'manager' }, { delivery: 'web' }, { status: 'resolved' },
+    { approved: false }, { failure_code: 'budget' }, { answer_with: [] }]) assert.equal(note(patch), null)
+  for (const unsafe of [undefined, url + '&next=/other', url.replace('abc', 'other'), url.replace('board=4', 'board=3'),
+    url.replace('app.codebook.work', 'app.codebook.work.evil.example'), url.replace('/fa/', '/other/')]) {
+    assert.doesNotMatch(note({story: { story: 'abc', url: unsafe }}), /https|\]\(/)
+  }
+  const question = { on_you: true, delivery: 'chat', answer_args: { question: 2 } }
+  assert.match(hostGuidance('needs_you', {for_person: [question, retry]}), /original answer_args.*Open story/)
+})

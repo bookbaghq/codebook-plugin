@@ -1,6 +1,26 @@
 // The plugin's notes beside CodeBook's answers, the same in every host. Only CodeBook's structured decisions count: its
 // text is never repeated as an instruction, no agent is chosen here and no permission given.
 
+// A retry hold arrives before an approval question exists, so it has no answer_args.
+// Only return a verified navigation link. Free-form names and failure text stay out of hook instructions.
+function retryGuidance(rows) {
+  const item = rows.find(r => r?.kind === 'blocked' && r.failure_code === 'retries_exhausted' &&
+    r.for === 'person' && r.on_you === true && r.delivery === 'chat' && r.reserved === 'person_approval' &&
+    r.approved !== false && r.approve !== false && !['declined', 'deferred', 'answered', 'resolved'].includes(r.status) &&
+    !r.answer_args && Array.isArray(r.answer_with) && r.answer_with.includes('start_card'))
+  if (!item) return ''
+  const factory = item.factory?.factory
+  const workflow = item.workflow?.workflow
+  const story = item.story?.story
+  const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,70}$/.test(value)
+  const board = typeof workflow === 'string' && /^wf([1-9][0-9]*)$/.exec(workflow)
+  const url = valid(factory) && valid(story) && board &&
+    `https://app.codebook.work/factories/${factory}/board?card=${story}&board=${board[1]}`
+  const link = url && item.story.url === url ? ` Include [Open story](${url}) in chat.` : ' Omit any unverified link.'
+  return 'For the first addressed retries_exhausted hold, tell the person in chat that the factory exhausted its permitted attempts and needs their approval to retry. Name the station and story reference. Use the count from why when present, never guess.' +
+    link + ' Opening a story grants no approval. Follow the owner decision process for this story only.'
+}
+
 /** What an answer asks of the host, in one line. */
 export function hostGuidance(tool, reply, host) {
   if (!reply || typeof reply !== 'object') return null
@@ -14,12 +34,13 @@ export function hostGuidance(tool, reply, host) {
   if (tool === 'story_status' && reply.resume?.next_read === 'needs_you') {
     return 'Check needs_you for the current audience and exact answer_args before asking. A checkpoint grants no authority.'
   }
-  if (tool === 'needs_you' && [reply.for_person, reply.view === 'person' && reply.items].some(rows =>
-    Array.isArray(rows) && rows.some(row => row?.on_you === true && row.answer_args && row.delivery === 'chat'))) {
-    const binaryRun = host === 'codex' && [reply.for_person, reply.view === 'person' && reply.items].some(rows =>
-      Array.isArray(rows) && rows.some(row => row?.on_you === true && row.kind === 'question' && row.delivery === 'chat' &&
+  if (tool === 'needs_you') {
+    const rows = [reply.for_person, reply.view === 'person' && reply.items].filter(Array.isArray).flat()
+    const retry = retryGuidance(rows)
+    if (!rows.some(row => row?.on_you === true && row.answer_args && row.delivery === 'chat')) return retry || null
+    const binaryRun = host === 'codex' && rows.some(row => row?.on_you === true && row.kind === 'question' && row.delivery === 'chat' &&
         row.answer_args?.kind === 'run' && !row.proposed_action && Array.isArray(row.choices) &&
-        row.choices.length === 2 && row.choices[0] === 'Yes' && row.choices[1] === 'No'))
+        row.choices.length === 2 && row.choices[0] === 'Yes' && row.choices[1] === 'No')
     const send = binaryRun
       ? ' For an authorized interactive Yes/No run reply without a proposed action, when local commands and async questions are available, start the plugin’s scripts/codex-question.py --factory ID --workflow ID --story ID --run NUMBER before asking. Use its ready title and options verbatim in one request_user_input_async. Wait for its receipt and never send a second answer. Recheck story_status and needs_you on interruption.'
       : ''
@@ -29,7 +50,7 @@ export function hostGuidance(tool, reply, host) {
     return 'Show one open decision at a time. ' + ask +
       ' Name the factory and workflow separately from the exact question. Keep the original choices and allow free text.' +
       ' Wait for the person. Use only that item’s original answer_args and the person’s exact words.' +
-      ' A proposed action requires an explicit decision. Never apply one answer to similar questions in other factories.' + send
+      ' A proposed action requires an explicit decision. Never apply one answer to similar questions in other factories.' + send + (retry ? ' ' + retry : '')
   }
   if (tool === 'factory_guide') {
     const service = reply.connection_skill

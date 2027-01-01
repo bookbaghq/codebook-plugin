@@ -3,6 +3,11 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.75.1 (2027-01-01)
+
+- When a station runs out of attempts, the manager explains the retry approval in chat and links to the affected story. Desktop alerts keep the story private.
+- CodeBook Hooks 1.0.2 handles retry holds even before a yes/no question exists. Codex may ask you to review the updated hooks.
+
 ## 0.75.0 (2026-12-31)
 
 For the CodeBook and the OpenAgent that know the name `openagent`. Release it together with them.
