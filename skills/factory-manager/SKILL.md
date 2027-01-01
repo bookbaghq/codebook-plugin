@@ -17,6 +17,8 @@ In local Codex, discover missing tools with `scripts/codex-tool.py list`. Check 
 
 After compaction or reconnect, read `needs_you` with the original factory, workflow and `view: "person"` even if the guide failed. Retry a temporary read failure once. Stop on refusal. Report unverified reads, keep questions pending and never replay answers.
 
+For personal chat `retries_exhausted`, include station, reported count, approval needed and a Markdown link to the verified CodeBook `story.url`.
+
 ## 1. Decide
 
 For a new coding job, check the repository once with `checkout_factory`, unless the plugin already did. When a factory applies, ask **"Use the factory for this?"** alone, with Yes and No, and wait. Do not ask about scope, workflows or folders first, and do not edit or call other factory tools. A dismissed question is not a yes.

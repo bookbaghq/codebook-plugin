@@ -1036,7 +1036,8 @@ def station_question_handoff():
     for ready in (False, True):
         receipts, reads = collect([retry, retry], manage_ready=ready)
         assert not reads and receipts == {"blocked:owned:11": {
-            "story": "owned", "run": 11, "question": "#375 used all its tries. May it be tried again?",
+            "story": "owned", "run": 11, "retry": {"attempts": None, "story_url": None},
+            "question": "The factory exhausted all permitted attempts and is waiting for your approval to retry. Review story #375 in CodeBook.",
             "review": {"tool": "story_status", "arguments": dict(scope, story="owned", limit=1)}}}
     invalid = [dict(retry, **patch) for patch in (
         {"for": "manager"}, {"reserved": "spending"}, {"delivery": "web"}, {"on_you": False},

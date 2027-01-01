@@ -370,10 +370,50 @@ def personal_items(needs):
     return rows if isinstance(rows, list) else None
 
 
-def has_new_question(previous, current):
+def retry_notice(item, scope):
+    """Render the current CodeBook limit message, never the supervisor's own retry limit."""
+    card = item["story"]
+    station = item.get("station")
+    if not isinstance(station, str) or not re.fullmatch(r"[\w -]{1,60}", station):
+        station = ""
+    why = item.get("why")
+    match = re.fullmatch(r'"' + re.escape(station) + r'" has worked this story (once|([1-9][0-9]{0,5}) times), '
+                         r'the most it may before a person decides\.(?: Nothing more is tried until they do\.)?',
+                         why if isinstance(why, str) else "")
+    count = int(match[2] or 1) if match else None
+    label = f" {station}" if station else ""
+    limit = (f"its {count} permitted{label} attempt{'s' if count != 1 else ''}" if count
+             else f"all permitted{label} attempts")
+    ref = card.get("reference")
+    title = f"story {ref}" if isinstance(ref, str) and re.fullmatch(r"#[1-9][0-9]*", ref) else "story"
+    # Only link to this exact card on this workflow. Never use a supplied redirect or action URL.
+    workflow = re.fullmatch(r"wf([1-9][0-9]*)", scope["workflow"])
+    story = card["story"]
+    link = None
+    if workflow and IDENT.fullmatch(scope["factory"]) and IDENT.fullmatch(story):
+        expected = (f"https://app.codebook.work/factories/{scope['factory']}/board"
+                    f"?card={story}&board={workflow[1]}")
+        if card.get("url") == expected:
+            link = expected
+    subject = f"[Open {title}]({link})" if link else f"Review {title} in CodeBook."
+    return {"question": f"The factory exhausted {limit} and is waiting for your approval to retry. {subject}",
+            "retry": {"attempts": count, "story_url": link}}
+
+
+def changed_questions(previous, current):
     # Older records can lack the redundant top-level answer_args.
     fields = ("question", "answer", "proposed_action", "review")
-    return any(any(previous.get(key, {}).get(f) != row.get(f) for f in fields) for key, row in current.items())
+    return [row for key, row in current.items() if any(previous.get(key, {}).get(f) != row.get(f) for f in fields)]
+
+
+def notify_changes(notify, changes):
+    # Keep card URLs, station names and owner questions off the lock screen.
+    if len(changes) == 1 and "retry" in changes[0]:
+        count = changes[0]["retry"]["attempts"]
+        attempts = f"{count} permitted attempt{'s' if count != 1 else ''}" if count else "all permitted attempts"
+        notify(f"The factory exhausted {attempts}. Open your manager chat for the story link and retry approval.")
+    else:
+        notify()
 
 
 def followed(row, stories):
@@ -786,7 +826,8 @@ def operator_hold_ended(status, held):
 
 def notify_manager_question(message="Your Factory manager has a question for you. Continue your connected Codex or ChatGPT manager chat to see it."):
     if sys.platform == "darwin":
-        command = ["osascript", "-e", 'display notification "' + message + '" with title "CodeBook"']
+        command = ["osascript", "-e", 'on run argv', "-e", 'display notification (item 1 of argv) with title "CodeBook"',
+                   "-e", 'end run', "--", message]
     elif sys.platform.startswith("linux"):
         command = ["notify-send", "CodeBook", message]
     else:
@@ -895,14 +936,14 @@ class Manager:
         self.state.update(inbox="current", inbox_last_success=int(time.time()), inbox_failures=0)
         questions = self.scoped_questions(self.host, scope, rows, set(self.config["stories"]) | set(self.state["adopted"]),
                                           self.config["manage_ready"])
-        new_question = has_new_question(self.state["settings_questions"], questions)
+        new_question = changed_questions(self.state["settings_questions"], questions)
         self.state["settings_questions"] = questions
         self.refresh_interaction()
         if new_question and self.notify_question:
             self.record("The Factory manager has a question for you.")
             watcher = self.folder / "questions"
             if not watcher.is_dir() or not running(watcher) or read(watcher / "status.json", {}).get("phase") != "watching":
-                self.notify_question()
+                notify_changes(self.notify_question, new_question)
 
     @staticmethod
     def scoped_questions(host, scope, rows, owned, manage_ready):
@@ -958,10 +999,9 @@ class Manager:
                 if story_in_scope and type(run) is int and run > 0 and any(action in answers for action in actions):
                     question = (item.get("why") or "Which next action do you authorize?") if blocked else (
                         f"How should {first.get('reference') or story} proceed at {item.get('station') or 'this station'}?")
-                    if retry:
-                        question = f"{first.get('reference') or story} used all its tries. May it be tried again?"
+                    notice = retry_notice(item, scope) if retry else {"question": question}
                     key = "station" if kind == "person" else "blocked"
-                    questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, "question": question,
+                    questions[f"{key}:{story}:{run}"] = {"story": story, "run": run, **notice,
                         "review": {"tool": "story_status", "arguments": {**scope, "story": story, "limit": 1}}}
                 continue
             if kind != "question":
@@ -1834,12 +1874,12 @@ def watch_questions(watcher):
                 owned = set(config.get("stories", [])) | set(station.get("adopted", []))
                 questions = Manager.scoped_questions(host, scope, rows, owned, config.get("manage_ready", False))
                 previous = state.get("settings_questions", {})
-                new_questions = has_new_question(previous, questions)
+                new_questions = changed_questions(previous, questions)
                 state.update(phase="watching", settings_questions=questions, last_read=int(time.time()))
                 state.pop("reason", None)
                 save(watcher / "status.json", state)
                 if new_questions:
-                    notify_manager_question()
+                    notify_changes(notify_manager_question, new_questions)
             except (OSError, Hold) as error:
                 if host:
                     host.close()
