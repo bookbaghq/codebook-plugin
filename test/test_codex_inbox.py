@@ -52,6 +52,50 @@ class InboxTests(unittest.TestCase):
             self.assertEqual(result["retry"], dict(attempts=None, story_url=None))
             self.assertNotRegex(result["question"], "https|untrusted|3 permitted")
 
+    def test_watch_retry_through_web_question_queue_and_active_claim(self):
+        url = "https://app.codebook.work/factories/factoryA/board?card=card&board=9"
+        story = dict(story="card", reference="#50", url=url)
+        args = dict(scope, story="card")
+        action = dict(tool="start_card", args=args)
+        binding = dict(story="card", question=7, kind="escalation")
+        live = dict(row, story=story, run=None, answer_args=binding, proposed_action=action)
+        host = Mock()
+        def collect(item):
+            return api["Manager"].scoped_questions(host, scope, [item], {"#50"}, False)
+        questions = collect(live)
+        approval = questions["question:card:escalation:7"]
+        self.assertIn(url, approval["retry_link"])
+        self.assertIn("**Yes**", approval["retry_link"])
+        self.assertEqual(approval["question"], row["question"])
+        self.assertEqual(approval["answer_args"], binding)
+        for other in (dict(action, args=dict(args, workflow="wf1")), dict(action, tool="move_card")):
+            wrong = collect(dict(live, proposed_action=other))
+            self.assertNotIn("retry_link", next(iter(wrong.values())))
+        def watch(previous, items):
+            return api["watch_retries"](host, scope, previous, items, {"#50"}, False)
+        def status(number, state, station="fix"):
+            host.tool.return_value = dict(factory=row["factory"], workflow=row["workflow"], story=story,
+                station=dict(station=station), run=dict(run=number, status=state, activity=dict(
+                    state=state, active=state == "claimed")))
+        status(50, "blocked")
+        pending, seen = watch({}, {"blocked": dict(story="card", run=50, retry={})})
+        self.assertEqual(seen, [])
+        self.assertEqual(watch(pending, questions), (pending, []))
+        self.assertEqual(watch({}, questions), (pending, []))
+        self.assertEqual(watch(pending, {}), ({}, []))  # declined, no replacement
+        status(51, "claimed", station="other")
+        self.assertEqual(watch(pending, {}), ({}, []))
+        for phase in ("queued", "waiting_agent"):
+            status(51, phase)
+            self.assertEqual(watch(pending, {}), (pending, []))
+        host.tool.side_effect = OSError()
+        self.assertEqual(watch(pending, {}), (pending, []))
+        host.tool.side_effect = None
+        status(51, "claimed")
+        self.assertEqual(watch(pending, {}), ({}, [{"story":"card", "station":"fix", "run":51}]))
+        self.assertEqual(watch({}, {}), ({}, []))
+        self.assertTrue(all(c == call("story_status", **args, limit=1) for c in host.tool.call_args_list))
+
     @patch("time.sleep")
     def test_recovers_read_only_on_same_scope(self, sleep):
         expected = snapshot(row)
