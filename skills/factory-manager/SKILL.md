@@ -17,7 +17,7 @@ In local Codex, discover missing tools with `scripts/codex-tool.py list`. Check 
 
 After compaction or reconnect, read `needs_you` with the original factory, workflow and `view: "person"` even if the guide failed. Retry a temporary read failure once. Stop on refusal. Report unverified reads, keep questions pending and never replay answers.
 
-For personal chat `retries_exhausted`, include station, reported count, approval needed and a Markdown link to the verified CodeBook `story.url`.
+For `retries_exhausted` or a retry approval, follow [link and confirm the retry](../../docs/codex-local-manager.md#retry-approval) in chat.
 
 ## 1. Decide
 

@@ -370,6 +370,19 @@ def personal_items(needs):
     return rows if isinstance(rows, list) else None
 
 
+def story_link(card, scope):
+    # Only link to this exact card on this workflow. Never use a supplied redirect or action URL.
+    workflow = re.fullmatch(r"wf([1-9][0-9]*)", scope["workflow"])
+    story = card["story"]
+    link = None
+    if workflow and IDENT.fullmatch(scope["factory"]) and IDENT.fullmatch(story):
+        expected = (f"https://app.codebook.work/factories/{scope['factory']}/board"
+                    f"?card={story}&board={workflow[1]}")
+        if card.get("url") == expected:
+            link = expected
+    return link
+
+
 def retry_notice(item, scope):
     """Render the current CodeBook limit message, never the supervisor's own retry limit."""
     card = item["story"]
@@ -386,15 +399,7 @@ def retry_notice(item, scope):
              else f"all permitted{label} attempts")
     ref = card.get("reference")
     title = f"story {ref}" if isinstance(ref, str) and re.fullmatch(r"#[1-9][0-9]*", ref) else "story"
-    # Only link to this exact card on this workflow. Never use a supplied redirect or action URL.
-    workflow = re.fullmatch(r"wf([1-9][0-9]*)", scope["workflow"])
-    story = card["story"]
-    link = None
-    if workflow and IDENT.fullmatch(scope["factory"]) and IDENT.fullmatch(story):
-        expected = (f"https://app.codebook.work/factories/{scope['factory']}/board"
-                    f"?card={story}&board={workflow[1]}")
-        if card.get("url") == expected:
-            link = expected
+    link = story_link(card, scope)
     subject = f"[Open {title}]({link})" if link else f"Review {title} in CodeBook."
     return {"question": f"The factory exhausted {limit} and is waiting for your approval to retry. {subject}",
             "retry": {"attempts": count, "story_url": link}}
@@ -402,7 +407,7 @@ def retry_notice(item, scope):
 
 def changed_questions(previous, current):
     # Older records can lack the redundant top-level answer_args.
-    fields = ("question", "answer", "proposed_action", "review")
+    fields = ("question", "answer", "proposed_action", "review", "retry_link")
     return [row for key, row in current.items() if any(previous.get(key, {}).get(f) != row.get(f) for f in fields)]
 
 
@@ -985,6 +990,13 @@ class Manager:
                     key = f"question:{story}:{question_kind}:{question_id}"
                     questions[key] = owner_question(item, question, binding, story=story, question_id=question_id,
                                                     answer_args=binding)
+                    proposal = questions[key].get("proposed_action") or {}
+                    args = proposal.get("args") or {}
+                    if (question_kind == "escalation" and proposal.get("tool") == "start_card"
+                            and all(args.get(k) == v for k, v in {**scope, "story": story}.items())):
+                        link = story_link(first, scope)
+                        if link:
+                            questions[key]["retry_link"] = f'[Open story]({link}) and choose **Yes** under **Question for you** to retry.'
                     if item.get("situation") == "manager_blocker":
                         questions[key]["situation"] = "manager_blocker"
                 continue
@@ -1852,6 +1864,45 @@ def question_config(folder):
     return config
 
 
+def watch_retries(host, scope, watches, questions, owned, manage_ready):
+    """Read-only. A closed question is never evidence of approval or a restart."""
+    pending, resumed, statuses = {}, [], {}
+    for entry in questions.values():
+        if "retry" not in entry and "retry_link" not in entry:
+            continue
+        story = entry["story"]
+        # Record the exact blocked run and station. Keep watching when CodeBook
+        # replaces the hold with the approval question on the same card.
+        previous = watches.get(story)
+        if previous and entry.get("run", previous["run"]) == previous["run"]:
+            pending[story] = previous
+            continue
+        status = scoped_story_status(host, scope, story, statuses) or {}
+        run = status.get("run") or {}
+        station = (status.get("station") or {}).get("station")
+        if (run.get("status") == "blocked" and type(run.get("run")) is int and station
+                and entry.get("run", run["run"]) == run["run"]):
+            pending[story] = {"run": run["run"], "station": station,
+                              "reference": status["story"].get("reference")}
+    for story, watch in watches.items():
+        if story in pending or not owns_story({**watch, "story": story}, owned, manage_ready):
+            continue
+        status = scoped_story_status(host, scope, story, statuses)
+        if status is None:
+            pending[story] = watch
+            continue
+        run = status.get("run") or {}
+        if ((status.get("station") or {}).get("station") != watch["station"]
+                or type(run.get("run")) is not int or run["run"] <= watch["run"]):
+            continue
+        activity = run.get("activity") or {}
+        if activity.get("active") is True:
+            resumed.append({"story": story, "run": run["run"], "station": watch["station"]})
+        elif activity.get("state") in ("queued", "waiting_agent"):
+            pending[story] = watch
+    return pending, resumed
+
+
 def watch_questions(watcher):
     folder = watcher.parent
     scope = {"factory": folder.parent.name, "workflow": folder.name}
@@ -1875,11 +1926,18 @@ def watch_questions(watcher):
                 questions = Manager.scoped_questions(host, scope, rows, owned, config.get("manage_ready", False))
                 previous = state.get("settings_questions", {})
                 new_questions = changed_questions(previous, questions)
-                state.update(phase="watching", settings_questions=questions, last_read=int(time.time()))
+                watches, resumed = watch_retries(host, scope, state.get("retry_watches", {}), questions,
+                                                 owned, config.get("manage_ready", False))
+                state.update(phase="watching", settings_questions=questions, retry_watches=watches,
+                             last_read=int(time.time()))
+                if resumed:
+                    state["last_retries"] = resumed
                 state.pop("reason", None)
                 save(watcher / "status.json", state)
                 if new_questions:
                     notify_changes(notify_manager_question, new_questions)
+                if resumed:
+                    notify_manager_question("The factory started a new attempt. Open your manager chat for details.")
             except (OSError, Hold) as error:
                 if host:
                     host.close()

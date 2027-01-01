@@ -50,6 +50,15 @@ The command and the native reply helper check the view and counts. Each retries 
 
 Supervisor status reports `health.inbox` and `health.inbox_last_success`. Only a current read confirms what is pending. During a failure the supervisor retains the previous list, retries on the next monitoring cycle (normally 30 seconds) and warns after two consecutive failures. A successful read clears the warning. Review a changed question again even when its run ID is unchanged.
 
+### Retry approval
+
+1. For a current personal chat hold marked `on_you` with `retries_exhausted`, name the story, station, reported number of attempts and the issue that needs another try. Link to the supplied `story.url` in Markdown only if it matches the exact factory, workflow board and card on https://app.codebook.work. A read-only status request stays read-only. Never infer a limit or invent a link.
+2. While managing authorized work, check `needs_you` and `story_status` for the same blocked run. Reuse an open retry question. If none exists and retry is appropriate, request a decision once with `ask_person` on this card, proposing only `start_card` for that factory, workflow and story with the intended guidance. Never call a start to probe for permission. If CodeBook has already asked, use that question. After an uncertain result, read again without repeating the write.
+3. Only when the live owner question offers that exact action, send the verified link and say “Open the story and choose **Yes** under **Question for you** to retry. You can also answer here. I’ll keep checking and let you know when work resumes.” Describe the exact action and preserve the original choices. A click alone does nothing. If the person answers in chat, recheck that question and pass their words once using the original `answer_args`. Never submit a second answer for a web decision.
+4. During active monitoring, use bounded waits and refresh `needs_you` and `story_status`. Check `story_trail` for the exact decision and replacement run after a change. Distinguish an approval, a queued retry and a worker actually starting. Report the verified new run number, station and status promptly with the link. A missing question alone proves nothing. Report a decline, a failed action or a lost connection accurately. Stop watching the decision once resolved. After reconnection, reconcile before acting.
+
+The background watcher reads only. It can notify you when it verifies a new run at the same station. It never creates or approves a request and cannot post into an idle chat.
+
 ### Native replies
 
 When asked to handle an ordinary worker question in interactive Codex, read the current personal inbox. Only use this path if the question is addressed to the signed-in person, the original answer target is a run, its choices are exactly Yes and No, and no action is proposed. Respect read-only sessions and tool restrictions. Ask one question at a time.

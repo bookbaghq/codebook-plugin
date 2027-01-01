@@ -3,6 +3,10 @@
 What changed in the CodeBook plugin, newest first. A change listed under "Unreleased" is in this package's source and
 not yet in a released version.
 
+## 0.75.2 (2027-01-01)
+
+- A pending retry request links to **Question for you** on the story. The manager checks for a replacement run and reports when work resumes. The background watcher only reads CodeBook. No hook changes.
+
 ## 0.75.1 (2027-01-01)
 
 - When a station runs out of attempts, the manager explains the retry approval in chat and links to the affected story. Desktop alerts keep the story private.
